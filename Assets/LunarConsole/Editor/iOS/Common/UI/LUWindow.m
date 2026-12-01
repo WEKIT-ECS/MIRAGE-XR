@@ -26,6 +26,23 @@
 
 @implementation LUWindow
 
+- (instancetype)initWithFrame:(CGRect)frame
+{
+    self = [super initWithFrame:frame];
+    if (self)
+    {
+        if (@available(iOS 13.0, *))
+        {
+            // Under the UIScene lifecycle (Unity 6000.0.71+ / 6000.3.8+) a window without a scene is never shown (upstream #235/#243).
+            if (self.windowScene == nil)
+            {
+                self.windowScene = LUGetActiveWindowScene();
+            }
+        }
+    }
+    return self;
+}
+
 - (BOOL)pointInside:(CGPoint)point withEvent:(UIEvent *)event
 {
     return [self.rootViewController.view pointInside:point withEvent:event];

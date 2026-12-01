@@ -132,10 +132,13 @@
 + (CGRect)safeAreaRect
 {
 	if (@available(iOS 11.0, *)) {
-		return [UIApplication sharedApplication].keyWindow.safeAreaLayoutGuide.layoutFrame;
+		UIWindow *window = LUGetKeyWindow();
+		if (window != nil) {
+			return window.safeAreaLayoutGuide.layoutFrame;
+		}
 	}
 	
-	return [UIScreen mainScreen].bounds;
+	return LUGetScreenBounds();
 }
 
 @end
