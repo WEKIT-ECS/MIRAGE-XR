@@ -230,7 +230,7 @@ namespace MirageXR
 
             foreach (var itemView in _contentsItemViews)
             {
-                itemView.Interactable = value;
+                itemView.IsEditable = value;
             }
 
             foreach (var itemView in _mediaListItemViews)
@@ -869,6 +869,7 @@ namespace MirageXR
 
         private void UpdateAugmentationsView()
         {
+            var isEditorMode = RootObject.Instance.LEE.ActivityManager.IsEditorMode;
             var container = View.GetStepContainer();
             var prefab = View.GetContetItemViewPrefab();
 
@@ -882,17 +883,28 @@ namespace MirageXR
             {
                 var item = Instantiate(prefab, container);
                 item.Initialize(content, OnStepItemClick, OnStepItemDeleteClick);
+                item.IsEditable = isEditorMode;
                 _contentsItemViews.Add(item);
             }
         }
 
         private void OnStepItemDeleteClick(Content content)
         {
+            if (!RootObject.Instance.LEE.ActivityManager.IsEditorMode)
+            {
+                return;
+            }
+
             RootObject.Instance.LEE.ContentManager.RemoveContent(content.Id);
         }
 
         private void OnStepItemClick(Content content)
         {
+            if (!RootObject.Instance.LEE.ActivityManager.IsEditorMode)
+            {
+                return;
+            }
+
             var prefab = MenuManager.Instance.GetEditorPrefab(content.Type);
             PopupsViewer.Instance.Show(prefab, GetWorldPosition(), content);
         }

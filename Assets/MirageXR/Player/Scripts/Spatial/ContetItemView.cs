@@ -19,16 +19,19 @@ namespace MirageXR
         [SerializeField] private TMP_Text _textType;
         [SerializeField] private TMP_Text _textTitle;
 
-        public bool Interactable
+        /// <summary>
+        /// Shows or hides the authoring buttons (edit, delete, lock), which have no purpose in view mode.
+        /// </summary>
+        public bool IsEditable
         {
-            get => _button.interactable;
+            get => _button.gameObject.activeSelf;
             set
             {
-                _button.interactable = value;
-                _buttonDelete.interactable = value;
+                _button.gameObject.SetActive(value);
+                _buttonDelete.gameObject.SetActive(value);
                 if (_buttonLock != null)
                 {
-                    _buttonLock.interactable = value;
+                    _buttonLock.gameObject.SetActive(value);
                 }
             }
         }
