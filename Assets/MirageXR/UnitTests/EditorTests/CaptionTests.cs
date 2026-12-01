@@ -22,9 +22,9 @@ namespace Tests
         {
             UserSettings.showCaptions = _originalCaptionSetting;
 
-            if (CaptionController.Instance != null)
+            if (CaptionManager.Instance != null)
             {
-                UnityEngine.Object.DestroyImmediate(CaptionController.Instance.gameObject);
+                UnityEngine.Object.DestroyImmediate(CaptionManager.Instance.gameObject);
             }
         }
 
@@ -112,32 +112,44 @@ namespace Tests
         }
 
         [Test]
-        public void CaptionController_Instantiates_AndHandlesShowCaption()
+        public void CaptionManager_Instantiates_AndHandlesShowCaption()
         {
             UserSettings.showCaptions = true;
 
-            var controller = CaptionController.EnsureExists();
-            Assert.IsNotNull(controller);
-            Assert.AreEqual(controller, CaptionController.Instance);
+            var manager = CaptionManager.Initialize();
+            Assert.IsNotNull(manager);
+            Assert.AreEqual(manager, CaptionManager.Instance);
 
             // Trigger ShowCaption
-            controller.ShowCaption("Welcome to the procedure.", 3f, "Virtual Instructor");
+            manager.ShowCaption("Welcome to the procedure.", 3f, "Virtual Instructor");
 
             // Verify clean hide
-            controller.HideCaption();
-            controller.Clear();
+            manager.HideCaption();
+            manager.Clear();
         }
 
         [Test]
-        public void CaptionController_WhenDisabledInSettings_DoesNotShow()
+        public void CaptionManager_WhenDisabledInSettings_DoesNotShow()
         {
             UserSettings.showCaptions = false;
 
-            var controller = CaptionController.EnsureExists();
-            Assert.IsNotNull(controller);
+            var manager = CaptionManager.Initialize();
+            Assert.IsNotNull(manager);
 
             // Show caption when disabled should be a no-op
-            controller.ShowCaption("This should not show", 3f, "Instructor");
+            manager.ShowCaption("This should not show", 3f, "Instructor");
+        }
+
+        [Test]
+        public void CaptionViewPrefabs_ExistInResources_WithCaptionManager()
+        {
+            var mobilePrefab = Resources.Load<GameObject>("Prefabs/UI/Mobile/CaptionMobileView");
+            Assert.IsNotNull(mobilePrefab, "CaptionMobileView prefab should exist in Resources.");
+            Assert.IsNotNull(mobilePrefab.GetComponent<CaptionManager>(), "CaptionMobileView should have a CaptionManager component.");
+
+            var spatialPrefab = Resources.Load<GameObject>("Prefabs/UI/Spatial/CaptionSpatialView");
+            Assert.IsNotNull(spatialPrefab, "CaptionSpatialView prefab should exist in Resources.");
+            Assert.IsNotNull(spatialPrefab.GetComponent<CaptionManager>(), "CaptionSpatialView should have a CaptionManager component.");
         }
     }
 }

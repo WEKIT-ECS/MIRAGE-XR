@@ -61,6 +61,7 @@ namespace MirageXR
             {
                 EnsureClearCacheController();
                 UpdateClearCacheRow();
+                View.SetCaptionsToggleValue(LearningExperienceEngine.UserSettings.showCaptions);
             }
         }
 
@@ -112,15 +113,6 @@ namespace MirageXR
             configManager.OnNetworkWebsocketPortChanged += OnNetworkWebsocketPortChanged;
         }
         
-        protected override void OnScreenChanged(ScreenName screenName, string args)
-        {
-            base.OnScreenChanged(screenName, args);
-            if (screenName == ScreenName)
-            {
-                View.SetCaptionsToggleValue(LearningExperienceEngine.UserSettings.showCaptions);
-            }
-        }
-
         private void OnToggleConsoleValueChanged(bool value)
         {
             if (value)

@@ -1,4 +1,3 @@
-using System;
 using System.Collections;
 using TMPro;
 using UnityEngine;
@@ -7,20 +6,21 @@ using UnityEngine.UI;
 namespace MirageXR
 {
     /// <summary>
-    /// System-wide caption controller responsible for rendering captions across MirageXR.
-    /// Supports a hybrid display mode:
-    /// - Screen space HUD overlay on Mobile (anchored to bottom-center of the viewport)
-    /// - Smooth head-following (tag-along) World Space canvas on Spatial / XR headsets (VisionOS, HoloLens, OpenXR)
-    /// 
+    /// System-wide caption manager responsible for rendering captions across MirageXR.
+    /// Supports a hybrid display mode via platform-specific view prefabs:
+    /// - Screen space HUD overlay on Mobile (CaptionMobileView)
+    /// - Smooth head-following (tag-along) World Space canvas on Spatial / XR headsets (CaptionSpatialView)
+    ///
     /// Any component in the system can trigger captions via:
-    /// - CaptionController.Instance.ShowCaption(text, duration, speaker)
+    /// - CaptionManager.Instance.ShowCaption(text, duration, speaker)
     /// - EventManager.ShowCaption(text, duration, speaker)
     /// </summary>
-    public class CaptionController : MonoBehaviour
+    public class CaptionManager : MonoBehaviour
     {
-        private const string PrefabResourcePath = "Prefabs/CaptionController";
+        private const string MobilePrefabResourcePath = "Prefabs/UI/Mobile/CaptionMobileView";
+        private const string SpatialPrefabResourcePath = "Prefabs/UI/Spatial/CaptionSpatialView";
 
-        public static CaptionController Instance { get; private set; }
+        public static CaptionManager Instance { get; private set; }
 
         [Header("UI Components")]
         [SerializeField] private Canvas _canvas;
@@ -43,35 +43,45 @@ namespace MirageXR
         private Coroutine _displayCoroutine;
         private Coroutine _fadeCoroutine;
 
+        private static bool IsSpatialUi()
+        {
+            return RootObject.Instance?.PlatformManager?.GetUiType() == UiType.Spatial;
+        }
+
         /// <summary>
-        /// Ensures a CaptionController instance exists in the scene, instantiating from Resources if necessary.
+        /// Initializes the CaptionManager singleton by locating an existing instance or
+        /// instantiating the platform-appropriate caption view prefab from Resources.
         /// </summary>
-        public static CaptionController EnsureExists()
+        public static CaptionManager Initialize()
         {
             if (Instance != null)
             {
                 return Instance;
             }
 
-            var existing = FindObjectOfType<CaptionController>();
+            var existing = FindObjectOfType<CaptionManager>();
             if (existing != null)
             {
                 Instance = existing;
                 return Instance;
             }
 
-            var prefab = Resources.Load<GameObject>(PrefabResourcePath);
-            if (prefab != null)
+            var prefabPath = IsSpatialUi() ? SpatialPrefabResourcePath : MobilePrefabResourcePath;
+            var prefab = Resources.Load<GameObject>(prefabPath);
+            if (prefab == null)
             {
-                var go = Instantiate(prefab);
-                go.name = "CaptionController";
-                Instance = go.GetComponent<CaptionController>();
-                return Instance;
+                Debug.LogError($"[CaptionManager] Failed to load caption view prefab at Resources/{prefabPath}.");
+                return null;
             }
 
-            // Fallback: Create dynamically
-            var root = new GameObject("CaptionController");
-            Instance = root.AddComponent<CaptionController>();
+            var go = Instantiate(prefab);
+            go.name = prefab.name;
+            Instance = go.GetComponent<CaptionManager>();
+            if (Instance == null)
+            {
+                Debug.LogError($"[CaptionManager] Prefab '{prefab.name}' does not have a CaptionManager component.");
+            }
+
             return Instance;
         }
 
@@ -84,8 +94,6 @@ namespace MirageXR
             }
 
             Instance = this;
-
-            EnsureUIHierarchy();
 
             EventManager.OnShowCaption += ShowCaption;
             EventManager.OnHideCaption += HideCaption;
@@ -112,17 +120,7 @@ namespace MirageXR
 
         private void InitializePlatformMode()
         {
-            _isSpatial = false;
-
-            if (RootObject.Instance?.PlatformManager != null)
-            {
-                _isSpatial = RootObject.Instance.PlatformManager.WorldSpaceUi || 
-                             RootObject.Instance.PlatformManager.GetUiType() == UiType.Spatial;
-            }
-
-#if VISION_OS
-            _isSpatial = true;
-#endif
+            _isSpatial = IsSpatialUi();
 
             UpdateActiveCamera();
 
@@ -169,13 +167,13 @@ namespace MirageXR
                 return;
             }
 
-            Vector3 targetPosition = _cameraTransform.position + 
-                                     _cameraTransform.forward * _spatialDistance - 
+            Vector3 targetPosition = _cameraTransform.position +
+                                     _cameraTransform.forward * _spatialDistance -
                                      _cameraTransform.up * _spatialVerticalOffset;
 
             Vector3 toCamera = transform.position - _cameraTransform.position;
-            Quaternion targetRotation = toCamera.sqrMagnitude > 0.001f 
-                ? Quaternion.LookRotation(toCamera.normalized, Vector3.up) 
+            Quaternion targetRotation = toCamera.sqrMagnitude > 0.001f
+                ? Quaternion.LookRotation(toCamera.normalized, Vector3.up)
                 : transform.rotation;
 
             transform.position = Vector3.Lerp(transform.position, targetPosition, Time.deltaTime * _followSpeed);
@@ -209,10 +207,14 @@ namespace MirageXR
                 return;
             }
 
-            EnsureUIHierarchy();
+            if (_captionText == null)
+            {
+                Debug.LogError("[CaptionManager] CaptionText reference is not assigned on the view prefab.");
+                return;
+            }
 
-            string formattedText = !string.IsNullOrEmpty(speaker) 
-                ? $"<b>{speaker}:</b> {text.Trim()}" 
+            string formattedText = !string.IsNullOrEmpty(speaker)
+                ? $"<b>{speaker}:</b> {text.Trim()}"
                 : text.Trim();
 
             _captionText.text = formattedText;
@@ -318,75 +320,6 @@ namespace MirageXR
             if (_canvasGroup != null)
             {
                 _canvasGroup.alpha = 0f;
-            }
-        }
-
-        private void EnsureUIHierarchy()
-        {
-            if (_canvas == null)
-            {
-                _canvas = GetComponent<Canvas>();
-                if (_canvas == null)
-                {
-                    _canvas = gameObject.AddComponent<Canvas>();
-                }
-            }
-
-            if (_canvasGroup == null)
-            {
-                _canvasGroup = GetComponent<CanvasGroup>();
-                if (_canvasGroup == null)
-                {
-                    _canvasGroup = gameObject.AddComponent<CanvasGroup>();
-                }
-            }
-
-            if (_panelRectTransform == null)
-            {
-                var panelObj = transform.Find("CaptionPanel")?.gameObject;
-                if (panelObj == null)
-                {
-                    panelObj = new GameObject("CaptionPanel", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
-                    panelObj.transform.SetParent(transform, false);
-                }
-
-                _panelRectTransform = panelObj.GetComponent<RectTransform>();
-                _backgroundImage = panelObj.GetComponent<Image>();
-                if (_backgroundImage != null)
-                {
-                    _backgroundImage.color = new Color(0.08f, 0.08f, 0.10f, 0.85f);
-                }
-            }
-
-            // Setup panel constraints & anchors for bottom-center reading
-            _panelRectTransform.anchorMin = new Vector2(0.5f, 0f);
-            _panelRectTransform.anchorMax = new Vector2(0.5f, 0f);
-            _panelRectTransform.pivot = new Vector2(0.5f, 0f);
-            _panelRectTransform.anchoredPosition = new Vector2(0f, 80f);
-            _panelRectTransform.sizeDelta = new Vector2(800f, 140f);
-
-            if (_captionText == null)
-            {
-                var textObj = _panelRectTransform.Find("CaptionText")?.gameObject;
-                if (textObj == null)
-                {
-                    textObj = new GameObject("CaptionText", typeof(RectTransform), typeof(CanvasRenderer), typeof(TextMeshProUGUI));
-                    textObj.transform.SetParent(_panelRectTransform, false);
-                }
-
-                _captionText = textObj.GetComponent<TextMeshProUGUI>();
-                _captionText.alignment = TextAlignmentOptions.Center;
-                _captionText.color = Color.white;
-                _captionText.fontSize = 24f;
-                _captionText.enableWordWrapping = true;
-                _captionText.overflowMode = TextOverflowModes.Ellipsis;
-
-                var textRect = textObj.GetComponent<RectTransform>();
-                textRect.anchorMin = Vector2.zero;
-                textRect.anchorMax = Vector2.one;
-                textRect.pivot = new Vector2(0.5f, 0.5f);
-                textRect.offsetMin = new Vector2(24f, 16f);
-                textRect.offsetMax = new Vector2(-24f, -16f);
             }
         }
     }

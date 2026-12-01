@@ -276,7 +276,7 @@ namespace MirageXR.View
                 string speaker = !string.IsNullOrEmpty(_instructorContent?.ContentData?.CharacterName) 
                     ? _instructorContent.ContentData.CharacterName 
                     : "Virtual Instructor";
-                CaptionController.Instance?.ShowCaption(_lastSpokenText, duration, speaker);
+                CaptionManager.Instance?.ShowCaption(_lastSpokenText, duration, speaker);
                 EventManager.ShowCaption(_lastSpokenText, duration, speaker);
                 OnInstructorSpokenText?.Invoke(_lastSpokenText, duration);
             }

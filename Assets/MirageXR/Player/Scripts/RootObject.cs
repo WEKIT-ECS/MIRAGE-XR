@@ -160,7 +160,7 @@ namespace MirageXR
 				_gridManager.Initialization();
 				_cameraCalibrationChecker.Initialization(_viewManager);
 				_platformManager.Initialization();
-				CaptionController.EnsureExists();
+				CaptionManager.Initialize();
 				await _roomTwinManager.InitializationAsync(_lee.AuthorizationManager, _fileCacheService);
 				await _openAIManager.InitializeAsync();
 				_avatarLoadManager.Initialize(_lee.AuthorizationManager, _fileCacheService);
