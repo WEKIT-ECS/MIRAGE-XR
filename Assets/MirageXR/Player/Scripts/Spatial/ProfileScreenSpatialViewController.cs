@@ -29,6 +29,8 @@ namespace MirageXR
             View.SetActionOnButtonSketchfabClick(OnSketchfabSignInButtonClicked);
             View.SetActionOnButtonAvatarClick(ShowChangeUserAvatarView);
             View.SetActionOnToggleConsoleValueChanged(OnToggleConsoleValueChanged);
+            View.SetCaptionsToggleValue(LearningExperienceEngine.UserSettings.showCaptions);
+            View.SetActionOnToggleCaptionsValueChanged(OnToggleCaptionsValueChanged);
 
             View.SetActionOnButtonServerAddressClick(ShowChangeServerAddressPanel);
             View.SetActionOnButtonServerPortClick(ShowChangeServerPortPanel);
@@ -59,6 +61,7 @@ namespace MirageXR
             {
                 EnsureClearCacheController();
                 UpdateClearCacheRow();
+                View.SetCaptionsToggleValue(LearningExperienceEngine.UserSettings.showCaptions);
             }
         }
 
@@ -120,6 +123,11 @@ namespace MirageXR
             {
                 MenuManager.Instance.HideInGameConsole();
             }
+        }
+
+        private void OnToggleCaptionsValueChanged(bool value)
+        {
+            LearningExperienceEngine.UserSettings.showCaptions = value;
         }
 
         private void OnSketchfabUserDataChanged(SketchfabUserInfo userInfo)
