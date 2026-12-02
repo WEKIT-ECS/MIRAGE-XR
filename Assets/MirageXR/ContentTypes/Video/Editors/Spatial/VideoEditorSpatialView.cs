@@ -214,7 +214,7 @@ namespace MirageXR
         
         private void PickVideo()
         {
-            NativeGallery.Permission permission = NativeGallery.GetVideoFromGallery((path) =>
+            NativeGallery.GetVideoFromGallery((path) =>
             {
                 if (!string.IsNullOrEmpty(path))
                 {

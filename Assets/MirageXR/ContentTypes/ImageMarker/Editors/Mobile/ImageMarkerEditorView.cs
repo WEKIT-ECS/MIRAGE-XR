@@ -1,4 +1,4 @@
-﻿using LearningExperienceEngine;
+using LearningExperienceEngine;
 using System;
 using System.Globalization;
 using System.IO;
@@ -111,7 +111,7 @@ public class ImageMarkerEditorView : PopupEditorBase
 
     private void PickImage(int maxSize)
     {
-        NativeGallery.Permission permission = NativeGallery.GetImageFromGallery((path) =>
+        NativeGallery.GetImageFromGallery((path) =>
         {
             Debug.Log("Image path: " + path);
             if (path != null)

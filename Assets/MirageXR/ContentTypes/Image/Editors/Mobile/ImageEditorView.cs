@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using Cysharp.Threading.Tasks;
 using DG.Tweening;
@@ -263,7 +263,7 @@ public class ImageEditorView : PopupEditorBase
 
     private void PickImage(int maxSize)
     {
-        NativeGallery.Permission permission = NativeGallery.GetImageFromGallery((path) =>
+        NativeGallery.GetImageFromGallery((path) =>
         {
             Debug.Log("Image path: " + path);
             if (path != null)

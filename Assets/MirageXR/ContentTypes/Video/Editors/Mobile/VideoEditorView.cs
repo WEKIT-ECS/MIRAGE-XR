@@ -1,4 +1,4 @@
-﻿using LearningExperienceEngine;
+using LearningExperienceEngine;
 using System;
 using System.IO;
 using DG.Tweening;
@@ -223,7 +223,7 @@ public class VideoEditorView : PopupEditorBase
 
     private void PickVideo()
     {
-        NativeGallery.Permission permission = NativeGallery.GetVideoFromGallery((path) =>
+        NativeGallery.GetVideoFromGallery((path) =>
         {
             Debug.Log("Video path: " + path);
             if (path != null)

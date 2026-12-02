@@ -493,7 +493,7 @@ public class AudioEditorView : PopupEditorBase
         {
             return;
         }
-        NativeFilePicker.Permission permission = NativeFilePicker.PickFile(
+        NativeFilePicker.PickFile(
             (path) =>
             {
                 if (path == null)
@@ -506,7 +506,6 @@ public class AudioEditorView : PopupEditorBase
                     StartCoroutine(LoadAudioClip(path));
                 }
             }, _audioFileType );
-        Debug.Log("Permission result: " + permission);
     }
     
     private  IEnumerator LoadAudioClip(string path)

@@ -1332,7 +1332,7 @@ public class StepsListView_v2 : BaseView
 
     private void PickImage(int maxSize)
     {
-        NativeGallery.Permission permission = NativeGallery.GetImageFromGallery((path) =>
+        NativeGallery.GetImageFromGallery((path) =>
         {
             Debug.Log("Image path: " + path);
             if (path != null)
