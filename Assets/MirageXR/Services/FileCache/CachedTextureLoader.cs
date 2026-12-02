@@ -9,7 +9,8 @@ namespace MirageXR.FileCache
 {
     /// <summary>
     /// Loads images from a <see cref="CachedFileProvider"/> into textures. Decoding is done by
-    /// <see cref="UnityWebRequestTexture"/> off the main thread; textures are non-readable (no CPU-side copy).
+    /// <see cref="UnityWebRequestTexture"/> off the main thread. Textures stay readable: PolySpatial (visionOS)
+    /// needs the CPU-side copy to transfer runtime textures to RealityKit (non-readable ones showed up as pink boxes).
     /// </summary>
     public static class CachedTextureLoader
     {
@@ -28,7 +29,7 @@ namespace MirageXR.FileCache
 
         private static async Task<Texture2D> LoadTextureFileAsync(string path, CancellationToken cancellationToken)
         {
-            using var webRequest = UnityWebRequestTexture.GetTexture(new Uri(path).AbsoluteUri, true);
+            using var webRequest = UnityWebRequestTexture.GetTexture(new Uri(path).AbsoluteUri, nonReadable: false);
             try
             {
                 await webRequest.SendWebRequest().WithCancellation(cancellationToken);
