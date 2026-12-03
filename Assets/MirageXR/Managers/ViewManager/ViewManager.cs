@@ -6,6 +6,11 @@ using LearningExperienceEngine.NewDataModel;
 using MirageXR.View;
 using UnityEngine;
 using UnityEngine.Rendering.Universal;
+#if UNITY_VISIONOS && !UNITY_EDITOR
+using UnityEngine.EventSystems;
+using UnityEngine.InputSystem.UI;
+using UnityEngine.XR.Interaction.Toolkit.UI;
+#endif
 
 namespace MirageXR
 {
@@ -71,6 +76,9 @@ namespace MirageXR
             xrManager.OnXRActivated += OnXRActivated;
 
             CreateCamera();
+#if UNITY_VISIONOS && !UNITY_EDITOR
+            ConfigureVisionOSInputModule();
+#endif
             CreateUiView();
             UnityEngine.Debug.Log("Initializing [ViewManager] -->");
         }
@@ -126,6 +134,38 @@ namespace MirageXR
             var prefab = _assetBundleManager.GetUiView(type);
             _uiView = Object.Instantiate(prefab);
         }
+
+#if UNITY_VISIONOS && !UNITY_EDITOR
+        private static void ConfigureVisionOSInputModule()
+        {
+            var eventSystem = EventSystem.current ?? Object.FindFirstObjectByType<EventSystem>();
+            if (eventSystem == null)
+            {
+                UnityEngine.Debug.LogWarning("[ViewManager] No EventSystem found; skipping visionOS InputSystemUIInputModule setup.");
+                return;
+            }
+
+            if (eventSystem.TryGetComponent<XRUIInputModule>(out var xrInputModule))
+            {
+                xrInputModule.enabled = false;
+            }
+
+            if (!eventSystem.TryGetComponent<InputSystemUIInputModule>(out var uiInputModule))
+            {
+                uiInputModule = eventSystem.gameObject.AddComponent<InputSystemUIInputModule>();
+            }
+
+            if (uiInputModule.actionsAsset == null)
+            {
+                uiInputModule.AssignDefaultActions();
+            }
+
+            uiInputModule.pointerBehavior = UIPointerBehavior.AllPointersAsIs;
+            uiInputModule.enabled = true;
+            eventSystem.UpdateModules();
+            UnityEngine.Debug.Log("[ViewManager] Configured InputSystemUIInputModule (AllPointersAsIs) for PolySpatial on visionOS.");
+        }
+#endif
 
         private void CreateNetworkActivityView()
         {
