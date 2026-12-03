@@ -26,6 +26,22 @@ public class SortingView : PopupBase
 
         _btnClose.onClick.AddListener(Close);
 
+        if (_toggleGroupByTags != null)
+        {
+            _toggleGroupByTags.group = null;
+        }
+
+        if (_toggleByDate != null && _toggleByRelevance != null)
+        {
+            var sortGroup = _toggleByDate.group ?? _toggleByRelevance.group;
+            if (sortGroup != null)
+            {
+                sortGroup.allowSwitchOff = false;
+                _toggleByDate.group = sortGroup;
+                _toggleByRelevance.group = sortGroup;
+            }
+        }
+
         SetToggles();
 
         _toggleShowAll.onValueChanged.AddListener(ShowAll);
@@ -34,26 +50,11 @@ public class SortingView : PopupBase
         _toggleByDate.onValueChanged.AddListener(SortByDate);
         _toggleByRelevance.onValueChanged.AddListener(SortByRelevance);
 
-
         _toggleSmallCards.onValueChanged.AddListener(ShowSmallCard);
         _toggleBigCards.onValueChanged.AddListener(ShowBigCard);
 
-        if (_toggleGroupByTags == null && _toggleByDate != null)
-        {
-            var toggleObj = Instantiate(_toggleByDate.gameObject, _toggleByDate.transform.parent);
-            toggleObj.name = "ToggleGroupByTags";
-            var text = toggleObj.GetComponentInChildren<TMP_Text>();
-            if (text != null) text.text = "Group by tags";
-            _toggleGroupByTags = toggleObj.GetComponent<Toggle>();
-            if (_toggleGroupByTags != null)
-            {
-                _toggleGroupByTags.group = null;
-            }
-        }
-
         if (_toggleGroupByTags != null)
         {
-            _toggleGroupByTags.isOn = LearningExperienceEngine.UserSettings.groupByTags;
             _toggleGroupByTags.onValueChanged.AddListener(OnGroupByTagsChanged);
         }
 
@@ -89,45 +90,57 @@ public class SortingView : PopupBase
     private void OnGroupByTagsChanged(bool value)
     {
         LearningExperienceEngine.UserSettings.groupByTags = value;
-        _parentView.OnSortByChanged();
+        PlayerPrefs.Save();
+        _parentView.UpdateView();
     }
 
     private void SetToggles()
     {
-        _toggleSmallCards.isOn = !LearningExperienceEngine.UserSettings.showBigCards;
-        _toggleBigCards.isOn = LearningExperienceEngine.UserSettings.showBigCards;
+        if (LearningExperienceEngine.UserSettings.showBigCards)
+        {
+            _toggleBigCards.SetIsOnWithoutNotify(true);
+            _toggleSmallCards.SetIsOnWithoutNotify(false);
+        }
+        else
+        {
+            _toggleSmallCards.SetIsOnWithoutNotify(true);
+            _toggleBigCards.SetIsOnWithoutNotify(false);
+        }
 
         switch (LearningExperienceEngine.UserSettings.currentShowby)
         {
             case LearningExperienceEngine.UserSettings.ShowBy.ALL:
-                _toggleShowAll.isOn = true;
-                _toggleMyAssignments.isOn = false;
-                _toggleMyActivities.isOn = false;
+                _toggleShowAll.SetIsOnWithoutNotify(true);
+                _toggleMyAssignments.SetIsOnWithoutNotify(false);
+                _toggleMyActivities.SetIsOnWithoutNotify(false);
                 break;
             case LearningExperienceEngine.UserSettings.ShowBy.MYACTIVITIES:
-                _toggleShowAll.isOn = false;
-                _toggleMyActivities.isOn = true;
-                _toggleMyAssignments.isOn = false;
+                _toggleMyActivities.SetIsOnWithoutNotify(true);
+                _toggleShowAll.SetIsOnWithoutNotify(false);
+                _toggleMyAssignments.SetIsOnWithoutNotify(false);
                 break;
             case LearningExperienceEngine.UserSettings.ShowBy.MYASSIGNMENTS:
-                _toggleShowAll.isOn = false;
-                _toggleMyAssignments.isOn = true;
-                _toggleMyActivities.isOn = false;
+                _toggleMyAssignments.SetIsOnWithoutNotify(true);
+                _toggleShowAll.SetIsOnWithoutNotify(false);
+                _toggleMyActivities.SetIsOnWithoutNotify(false);
                 break;
         }
 
         switch (LearningExperienceEngine.UserSettings.currentSortby)
         {
             case LearningExperienceEngine.UserSettings.SortBy.DATE:
-                _toggleByRelevance.isOn = false;
-                _toggleByDate.isOn = true;
-
+                _toggleByDate.SetIsOnWithoutNotify(true);
+                _toggleByRelevance.SetIsOnWithoutNotify(false);
                 break;
             case LearningExperienceEngine.UserSettings.SortBy.RELEVEANCE:
-                _toggleByRelevance.isOn = true;
-                _toggleByDate.isOn = false;
-
+                _toggleByRelevance.SetIsOnWithoutNotify(true);
+                _toggleByDate.SetIsOnWithoutNotify(false);
                 break;
+        }
+
+        if (_toggleGroupByTags != null)
+        {
+            _toggleGroupByTags.SetIsOnWithoutNotify(LearningExperienceEngine.UserSettings.groupByTags);
         }
     }
 
@@ -149,6 +162,8 @@ public class SortingView : PopupBase
         if (value)
         {
             LearningExperienceEngine.UserSettings.showBigCards = false;
+            PlayerPrefs.Save();
+            _toggleBigCards.SetIsOnWithoutNotify(false);
             _parentView.UpdateView();
             Close();
         }
@@ -159,6 +174,8 @@ public class SortingView : PopupBase
         if (value)
         {
             LearningExperienceEngine.UserSettings.showBigCards = true;
+            PlayerPrefs.Save();
+            _toggleSmallCards.SetIsOnWithoutNotify(false);
             _parentView.UpdateView();
             Close();
         }
@@ -169,8 +186,8 @@ public class SortingView : PopupBase
         if (value)
         {
             LearningExperienceEngine.UserSettings.currentShowby = LearningExperienceEngine.UserSettings.ShowBy.ALL;
-            _toggleMyAssignments.isOn = false;
-            _toggleMyActivities.isOn = false;
+            _toggleMyAssignments.SetIsOnWithoutNotify(false);
+            _toggleMyActivities.SetIsOnWithoutNotify(false);
 
             _parentView.OnShowByChanged();
             Close();
@@ -182,8 +199,8 @@ public class SortingView : PopupBase
         if (value)
         {
             LearningExperienceEngine.UserSettings.currentShowby = LearningExperienceEngine.UserSettings.ShowBy.MYASSIGNMENTS;
-            _toggleShowAll.isOn = false;
-            _toggleMyActivities.isOn = false;
+            _toggleShowAll.SetIsOnWithoutNotify(false);
+            _toggleMyActivities.SetIsOnWithoutNotify(false);
 
             _parentView.OnShowByChanged();
             Close();
@@ -195,8 +212,8 @@ public class SortingView : PopupBase
         if (value)
         {
             LearningExperienceEngine.UserSettings.currentShowby = LearningExperienceEngine.UserSettings.ShowBy.MYACTIVITIES;
-            _toggleShowAll.isOn = false;
-            _toggleMyAssignments.isOn = false;
+            _toggleShowAll.SetIsOnWithoutNotify(false);
+            _toggleMyAssignments.SetIsOnWithoutNotify(false);
 
             _parentView.OnShowByChanged();
             Close();
@@ -208,7 +225,7 @@ public class SortingView : PopupBase
         if (value)
         {
             LearningExperienceEngine.UserSettings.currentSortby = LearningExperienceEngine.UserSettings.SortBy.DATE;
-            _toggleByRelevance.isOn = false;
+            _toggleByRelevance.SetIsOnWithoutNotify(false);
 
             _parentView.OnSortByChanged();
             Close();
@@ -220,7 +237,7 @@ public class SortingView : PopupBase
         if (value)
         {
             LearningExperienceEngine.UserSettings.currentSortby = LearningExperienceEngine.UserSettings.SortBy.RELEVEANCE;
-            _toggleByDate.isOn = false;
+            _toggleByDate.SetIsOnWithoutNotify(false);
 
             _parentView.OnSortByChanged();
             Close();

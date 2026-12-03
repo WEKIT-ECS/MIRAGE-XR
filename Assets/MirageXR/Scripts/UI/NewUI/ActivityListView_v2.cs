@@ -103,24 +103,73 @@ public class ActivityListView_v2 : BaseView
         _items.ForEach(item => Destroy(item.gameObject));
         _items.Clear();
 
-        IEnumerable<Activity> activities = activityResponse.Activities;
+        IEnumerable<Activity> activities = activityResponse?.Activities ?? Enumerable.Empty<Activity>();
         if (!string.IsNullOrEmpty(_activeTagFilter))
         {
             activities = activities.Where(a => a.Tags != null && a.Tags.Contains(_activeTagFilter));
         }
 
+        IOrderedEnumerable<Activity> ordered;
         if (LearningExperienceEngine.UserSettings.groupByTags)
         {
-            activities = activities.OrderBy(a => a.Tags != null && a.Tags.Count > 0 ? a.Tags[0] : "zzz_untagged");
+            ordered = activities
+                .OrderBy(a => HasPrimaryTag(a) ? 0 : 1)
+                .ThenBy(a => GetPrimaryTag(a), StringComparer.OrdinalIgnoreCase);
+
+            if (LearningExperienceEngine.UserSettings.currentSortby == LearningExperienceEngine.UserSettings.SortBy.RELEVEANCE)
+            {
+                ordered = ordered
+                    .ThenByDescending(ActivityListItem_v2.IsCurrentUserAssigned)
+                    .ThenByDescending(ActivityListItem_v2.IsCurrentUserAuthor)
+                    .ThenByDescending(a => a.CreationDate);
+            }
+            else
+            {
+                ordered = ordered.ThenByDescending(a => a.CreationDate);
+            }
+        }
+        else if (LearningExperienceEngine.UserSettings.currentSortby == LearningExperienceEngine.UserSettings.SortBy.RELEVEANCE)
+        {
+            ordered = activities
+                .OrderByDescending(ActivityListItem_v2.IsCurrentUserAssigned)
+                .ThenByDescending(ActivityListItem_v2.IsCurrentUserAuthor)
+                .ThenByDescending(a => a.CreationDate);
+        }
+        else
+        {
+            ordered = activities.OrderByDescending(a => a.CreationDate);
         }
 
         var prefab = !LearningExperienceEngine.UserSettings.showBigCards ? _smallItemPrefab : _bigItemPrefab;
-        foreach (var activity in activities)
+        foreach (var activity in ordered)
         {
             var item = Instantiate(prefab, _listTransform);
             item.Init(activity, OnActivityClick, OnActivityDelete, OnTagClicked);
             _items.Add(item);
         }
+
+        UpdateSortLabel();
+        OnShowByChanged();
+    }
+
+    private static bool HasPrimaryTag(Activity activity)
+    {
+        return activity?.Tags != null && activity.Tags.Any(t => !string.IsNullOrWhiteSpace(t));
+    }
+
+    private static string GetPrimaryTag(Activity activity)
+    {
+        if (activity?.Tags == null) return string.Empty;
+        var first = activity.Tags.FirstOrDefault(t => !string.IsNullOrWhiteSpace(t));
+        return first != null ? first.Trim() : string.Empty;
+    }
+
+    private void UpdateSortLabel()
+    {
+        if (_txtSortby == null) return;
+        _txtSortby.text = LearningExperienceEngine.UserSettings.currentSortby == LearningExperienceEngine.UserSettings.SortBy.RELEVEANCE
+            ? "By Relevance"
+            : "By Date";
     }
 
     private void OnTagClicked(string tag)
@@ -268,22 +317,14 @@ public class ActivityListView_v2 : BaseView
 
     public void UpdateView()
     {
-/*#if UNITY_EDITOR
-        if (!EditorApplication.isPlaying)
+        if (_lastResponse != null)
         {
-            return;
+            OnActivitiesFetched(_lastResponse);
         }
-#endif
-        _items.ForEach(item => Destroy(item.gameObject));
-        _items.Clear();
-
-        var prefab = !LearningExperienceEngine.UserSettings.showBigCards ? _smallItemPrefab : _bigItemPrefab;
-        _content.ForEach(contentItem =>
+        else
         {
-            var item = Instantiate(prefab, _listTransform);
-            item.Init(contentItem);
-            _items.Add(item);
-        });*/
+            FetchAndUpdateView().Forget();
+        }
     }
 
     private void OnByDateClick()
@@ -391,21 +432,37 @@ public class ActivityListView_v2 : BaseView
 
     public void OnShowByChanged()
     {
-        foreach (var item in _items)
+        var showBy = LearningExperienceEngine.UserSettings.currentShowby;
+
+        if (_txtShowby != null)
         {
-            switch (LearningExperienceEngine.UserSettings.currentShowby)
+            switch (showBy)
             {
                 case LearningExperienceEngine.UserSettings.ShowBy.ALL:
-                    item.gameObject.SetActive(true);
                     _txtShowby.text = "Show All";
                     break;
                 case LearningExperienceEngine.UserSettings.ShowBy.MYACTIVITIES:
-                    item.gameObject.SetActive(item.GetComponent<ActivityListItem_v2>().userIsAuthor);
                     _txtShowby.text = "My Activities";
                     break;
                 case LearningExperienceEngine.UserSettings.ShowBy.MYASSIGNMENTS:
-                    item.gameObject.SetActive(item.GetComponent<ActivityListItem_v2>().userIsEnroled);
                     _txtShowby.text = "My Assignments";
+                    break;
+            }
+        }
+
+        foreach (var item in _items)
+        {
+            if (item == null) continue;
+            switch (showBy)
+            {
+                case LearningExperienceEngine.UserSettings.ShowBy.ALL:
+                    item.gameObject.SetActive(true);
+                    break;
+                case LearningExperienceEngine.UserSettings.ShowBy.MYACTIVITIES:
+                    item.gameObject.SetActive(item.userIsAuthor);
+                    break;
+                case LearningExperienceEngine.UserSettings.ShowBy.MYASSIGNMENTS:
+                    item.gameObject.SetActive(item.userIsEnroled);
                     break;
             }
         }
@@ -413,23 +470,9 @@ public class ActivityListView_v2 : BaseView
 
     public void OnSortByChanged()
     {
-        switch (LearningExperienceEngine.UserSettings.currentSortby)
-        {
-            case LearningExperienceEngine.UserSettings.SortBy.DATE:
-                _orderByRelavance = false;
-                _txtSortby.text = "By Date";
-                FetchAndUpdateView().Forget();
-                break;
-            case LearningExperienceEngine.UserSettings.SortBy.RELEVEANCE:
-                _orderByRelavance = true;
-                _txtSortby.text = "By Relevence";
-                FetchAndUpdateView().Forget();
-                break;
-        }
-
-        LearningExperienceEngine.UserSettings.currentShowby = LearningExperienceEngine.UserSettings.ShowBy.ALL;
-
-        OnShowByChanged();
+        _orderByRelavance = LearningExperienceEngine.UserSettings.currentSortby == LearningExperienceEngine.UserSettings.SortBy.RELEVEANCE;
+        UpdateSortLabel();
+        UpdateView();
     }
 
     private static Dictionary<string, LearningExperienceEngine.SessionContainer> OrderByRelavance(List<LearningExperienceEngine.Session> activityList)
