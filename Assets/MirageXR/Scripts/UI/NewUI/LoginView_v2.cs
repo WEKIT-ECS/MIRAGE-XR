@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using Cysharp.Threading.Tasks;
@@ -107,6 +107,10 @@ public class LoginView_v2 : PopupBase
 
         Toast.Instance.Show("Login succeeded");
         Close();
+        if (!_dontShowLoginMenu && _onboardingTutorialViewPrefab != null)
+        {
+            PopupsViewer.Instance.Show(_onboardingTutorialViewPrefab);
+        }
     }
 
     private void OnGoToLoginPressed()
