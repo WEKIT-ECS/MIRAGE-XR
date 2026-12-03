@@ -1,14 +1,77 @@
+using System;
+using System.Collections.Generic;
 using System.Threading.Tasks;
 using MirageXR;
 using UnityEngine;
 using UnityEngine.XR.ARFoundation;
 
+public enum SpatialMeshPlatform
+{
+    iOS = 0,
+    Android = 1,
+    Quest = 2,
+    VisionOS = 3,
+}
+
 public class PointCloudManager : MonoBehaviour
 {
     [SerializeField] private GameObject _prefabPointCloud;
     [SerializeField] private MeshFilter _prefabSpatialMapMesh;
-    [SerializeField] private Material _occlusionMaterial;
-    [SerializeField] private Material _wireframeMaterial;
+
+    [Tooltip("Indexed by SpatialMeshPlatform: 0 = iOS, 1 = Android, 2 = Quest, 3 = VisionOS")]
+    [SerializeField] private List<Material> _wireframeMaterials = new();
+
+    [Tooltip("Indexed by SpatialMeshPlatform: 0 = iOS, 1 = Android, 2 = Quest, 3 = VisionOS")]
+    [SerializeField] private List<Material> _occlusionMaterials = new();
+
+    private Material ActiveOcclusionMaterial => GetMaterialForCurrentPlatform(_occlusionMaterials);
+
+    private Material ActiveWireframeMaterial => GetMaterialForCurrentPlatform(_wireframeMaterials);
+
+    public static SpatialMeshPlatform? GetCurrentPlatform()
+    {
+#if UNITY_VISIONOS || VISION_OS
+        return SpatialMeshPlatform.VisionOS;
+#elif UNITY_META_QUEST || META_QUEST
+        return SpatialMeshPlatform.Quest;
+#elif UNITY_IOS
+        return SpatialMeshPlatform.iOS;
+#elif UNITY_ANDROID
+        return SpatialMeshPlatform.Android;
+#else
+        return null;
+#endif
+    }
+
+    private static Material GetMaterialForCurrentPlatform(List<Material> materials)
+    {
+        var platform = GetCurrentPlatform();
+        if (!platform.HasValue || materials == null)
+        {
+            return null;
+        }
+
+        var index = (int)platform.Value;
+        return index >= 0 && index < materials.Count ? materials[index] : null;
+    }
+
+#if UNITY_EDITOR
+    private void OnValidate()
+    {
+        EnsurePlatformListSize(_wireframeMaterials);
+        EnsurePlatformListSize(_occlusionMaterials);
+    }
+
+    private static void EnsurePlatformListSize(List<Material> materials)
+    {
+        if (materials == null) return;
+        var platformCount = Enum.GetValues(typeof(SpatialMeshPlatform)).Length;
+        while (materials.Count < platformCount)
+        {
+            materials.Add(null);
+        }
+    }
+#endif
 
     private ARSession _arSession;
     private ARPointCloudManager _arPointCloudManager;
@@ -207,15 +270,18 @@ public class PointCloudManager : MonoBehaviour
                     var renderer = child.GetComponent<MeshRenderer>();
                     if (renderer != null)
                     {
+                        var wireframeMat = ActiveWireframeMaterial;
+                        var occlusionMat = ActiveOcclusionMaterial;
+
                         if (_isMeshActive)
                         {
                             renderer.enabled = true;
-                            if (_wireframeMaterial != null) renderer.sharedMaterial = _wireframeMaterial;
+                            if (wireframeMat != null) renderer.sharedMaterial = wireframeMat;
                         }
-                        else if (!suppressOcclusion && _occlusionMaterial != null)
+                        else if (!suppressOcclusion && occlusionMat != null)
                         {
                             renderer.enabled = true;
-                            renderer.sharedMaterial = _occlusionMaterial;
+                            renderer.sharedMaterial = occlusionMat;
                         }
                         else
                         {

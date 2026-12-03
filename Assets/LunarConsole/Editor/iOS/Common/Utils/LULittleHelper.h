@@ -26,6 +26,9 @@
 void   LUDisplayAlertView(NSString *title, NSString *message);
 CGRect LUGetScreenBounds(void);
 
+UIWindowScene *LUGetActiveWindowScene(void) API_AVAILABLE(ios(13.0));
+UIWindow *LUGetKeyWindow(void);
+
 UIInterfaceOrientation LUGetInterfaceOrientation(void);
 BOOL LUIsPortraitInterfaceOrientation(void);
 BOOL LUIsLandscapeInterfaceOrientation(void);

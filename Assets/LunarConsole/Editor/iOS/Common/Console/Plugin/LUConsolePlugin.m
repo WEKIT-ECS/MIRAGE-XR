@@ -477,7 +477,7 @@ static NSString *const kScriptMessageTrackEvent = @"track_event";
 
 - (UIWindow *)keyWindow
 {
-    return [UIApplication sharedApplication].keyWindow;
+    return LUGetKeyWindow();
 }
 
 - (NSInteger)capacity

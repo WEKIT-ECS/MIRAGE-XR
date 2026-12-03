@@ -50,11 +50,99 @@ namespace MirageXR
 
         public string activityName => _activity.Name;
 
-        public string activityAuthor => _activity.Creator.Name;
+        public string activityAuthor => _activity.Creator?.Name;
 
-        public bool userIsAuthor => false; //TODO: _activity.Creator.Id == RootObject.Instance.LEE.AuthorizationManager.UserId;
+        public bool userIsAuthor => IsCurrentUserAuthor(_activity);
 
-        public bool userIsEnroled => false;//_container.hasDeadline;
+        public bool userIsEnroled => IsCurrentUserAssigned(_activity);
+
+        public static bool IsCurrentUserAuthor(Activity activity)
+        {
+            var auth = RootObject.Instance?.LEE?.AuthorizationManager;
+            if (activity == null || auth == null)
+            {
+                return false;
+            }
+
+            if (!string.IsNullOrEmpty(auth.UserSub))
+            {
+                if (activity.Creator != null && string.Equals(activity.Creator.Id.ToString(), auth.UserSub, StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+
+                if (!string.IsNullOrEmpty(activity.Owner) && string.Equals(activity.Owner, auth.UserSub, StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+
+            if (!string.IsNullOrEmpty(auth.UserName) && !string.IsNullOrEmpty(activity.Owner) &&
+                string.Equals(activity.Owner, auth.UserName, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            if (!string.IsNullOrEmpty(auth.UserFullName) && activity.Creator != null &&
+                string.Equals(activity.Creator.Name, auth.UserFullName, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            return false;
+        }
+
+        public static bool IsCurrentUserAssigned(Activity activity)
+        {
+            var auth = RootObject.Instance?.LEE?.AuthorizationManager;
+            if (activity?.Grants == null || activity.Grants.Count == 0 || auth == null)
+            {
+                return false;
+            }
+
+            if (IsCurrentUserAuthor(activity))
+            {
+                return false;
+            }
+
+            foreach (var grant in activity.Grants)
+            {
+                if (grant == null || string.IsNullOrWhiteSpace(grant.GranteeId))
+                {
+                    continue;
+                }
+
+                var granteeId = grant.GranteeId.Trim();
+                if (string.Equals(grant.GranteeType, "group", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (auth.UserGroups != null)
+                    {
+                        foreach (var group in auth.UserGroups)
+                        {
+                            if (string.IsNullOrWhiteSpace(group)) continue;
+                            var trimmedGroup = group.Trim();
+                            var lastSegment = trimmedGroup.Contains("/") ? trimmedGroup.Substring(trimmedGroup.LastIndexOf('/') + 1) : trimmedGroup;
+                            if (string.Equals(trimmedGroup, granteeId, StringComparison.OrdinalIgnoreCase) ||
+                                string.Equals(lastSegment, granteeId, StringComparison.OrdinalIgnoreCase))
+                            {
+                                return true;
+                            }
+                        }
+                    }
+                }
+                else
+                {
+                    if ((!string.IsNullOrEmpty(auth.UserSub) && string.Equals(auth.UserSub, granteeId, StringComparison.OrdinalIgnoreCase)) ||
+                        (!string.IsNullOrEmpty(auth.UserName) && string.Equals(auth.UserName, granteeId, StringComparison.OrdinalIgnoreCase)) ||
+                        (!string.IsNullOrEmpty(auth.UserEmail) && string.Equals(auth.UserEmail, granteeId, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        }
 
         public Button BtnMain => _btnMain;
 

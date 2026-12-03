@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using Cysharp.Threading.Tasks;
 using i5.Toolkit.Core.VerboseLogging;
@@ -124,6 +124,7 @@ public class ModelEditorView : PopupEditorBase
             }
 
             InitializeLocalModelsAsync().Forget();
+            EnsureTutorialItemsInitialized();
         }
         catch (Exception e)
         {
@@ -293,5 +294,37 @@ public class ModelEditorView : PopupEditorBase
     private void OnDestroy()
     {
         RootView_v2.Instance.ShowBaseView();
+    }
+
+    private void EnsureTutorialItemsInitialized()
+    {
+        if (_toggleLocal != null)
+        {
+            EnsureTutorialItem(_toggleLocal.gameObject, "augmentation_model_local_tab");
+        }
+        if (_toggleSketchfab != null)
+        {
+            EnsureTutorialItem(_toggleSketchfab.gameObject, "augmentation_model_sketchfab_tab", _toggleSketchfab.gameObject);
+        }
+        if (_inputSearch != null)
+        {
+            EnsureTutorialItem(_inputSearch.gameObject, "augmentation_model_search", _inputSearch.gameObject);
+        }
+        if (_scroll != null)
+        {
+            EnsureTutorialItem(_scroll.gameObject, "augmentation_model_list");
+        }
+    }
+
+    private static void EnsureTutorialItem(GameObject target, string id, GameObject interactable = null)
+    {
+        if (target == null) return;
+        var item = target.GetComponent<TutorialItem>();
+        if (item == null)
+        {
+            item = target.AddComponent<TutorialItem>();
+        }
+        item.SetId(id);
+        item.SetInteractableObject(interactable);
     }
 }

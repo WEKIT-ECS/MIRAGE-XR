@@ -413,7 +413,7 @@ public class AudioEditorSpatialView : EditorSpatialView
         {
             return;
         }
-        NativeFilePicker.Permission permission = NativeFilePicker.PickFile(
+        NativeFilePicker.PickFile(
             (path) =>
             {
                 if (path == null)
@@ -426,7 +426,6 @@ public class AudioEditorSpatialView : EditorSpatialView
                     StartCoroutine(LoadAudioClip(path));
                 }
             }, _audioFileType );
-        Debug.Log("Permission result: " + permission);
     }
 
     private  IEnumerator LoadAudioClip(string path)

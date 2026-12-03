@@ -17,6 +17,7 @@ namespace MirageXR
 
         private string _email;
         private string _password;
+        private bool _isSigningIn;
 
         public override void Initialization(Action<PopupBase> onClose, params object[] args)
         {
@@ -32,15 +33,42 @@ namespace MirageXR
 
         private async UniTask SignInToSketchfabAsync()
         {
-            var response = await RootObject.Instance.LEE.SketchfabManager.AuthorizeWithLoginPasswordAsync(_email, _password);
-            if (response.Success)
+            if (_isSigningIn)
             {
-                Toast.Instance.Show("Logged in successfully");
-                Close();
+                return;
             }
-            else
+
+            _isSigningIn = true;
+            if (buttonLogin != null)
             {
-                Toast.Instance.Show(response.ErrorMessage);
+                buttonLogin.interactable = false;
+            }
+
+            try
+            {
+                var response = await RootObject.Instance.LEE.SketchfabManager.AuthorizeWithLoginPasswordAsync(_email, _password);
+                if (this == null || isMarkedToDelete)
+                {
+                    return;
+                }
+
+                if (response.Success)
+                {
+                    Toast.Instance.Show("Logged in successfully");
+                    Close();
+                }
+                else
+                {
+                    Toast.Instance.Show(response.ErrorMessage);
+                }
+            }
+            finally
+            {
+                _isSigningIn = false;
+                if (this != null && buttonLogin != null)
+                {
+                    buttonLogin.interactable = true;
+                }
             }
         }
 

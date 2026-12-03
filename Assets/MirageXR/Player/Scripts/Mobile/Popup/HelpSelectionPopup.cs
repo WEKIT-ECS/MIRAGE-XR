@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using UnityEngine;
 using UnityEngine.UI;
@@ -84,16 +84,22 @@ namespace MirageXR
                             continue;
                         }
 
+                        if (model.StartsTutorial == "mobile_editing")
+                        {
+                            var canCreate = RootObject.Instance?.LEE?.AuthorizationManager?.CanCreateActivity ?? false;
+                            if (!canCreate)
+                            {
+                                continue;
+                            }
+                        }
+
                         var button = CreateNewSelectionButton(model.SelectionText);
-                        if (model.StartsTutorial.Count() > 0)
+                        if (!string.IsNullOrEmpty(model.StartsTutorial))
                         {
                             switch (model.StartsTutorial)
                             {
                                 case "mobile_editing":
                                     button.onClick.AddListener(StartMobileEditingTutorial);
-                                    break;
-                                case "mobile_viewing":
-                                    button.onClick.AddListener(StartMobileViewingTutorial);
                                     break;
                             }
                         }
@@ -158,12 +164,6 @@ namespace MirageXR
         {
             this.Close();
             TutorialManager.Instance.StartNewMobileEditingTutorial();
-        }
-
-        private void StartMobileViewingTutorial()
-        {
-            this.Close();
-            TutorialManager.Instance.StartNewMobileViewingTutorial();
         }
     }
 }

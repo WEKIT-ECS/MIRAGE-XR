@@ -1,4 +1,4 @@
-﻿using System.Threading.Tasks;
+using System.Threading.Tasks;
 using UnityEngine;
 using UnityEngine.Rendering.Universal;
 
@@ -58,8 +58,16 @@ namespace MirageXR
         {
             var canvas = RootView_v2.Instance.canvas;
             canvas.enabled = false;
-            Screen.orientation = ScreenOrientation.LandscapeLeft;
-            await WaitForLandscapeOrientation();
+            Screen.autorotateToPortrait = false;
+            Screen.autorotateToPortraitUpsideDown = false;
+            Screen.autorotateToLandscapeLeft = true;
+            Screen.autorotateToLandscapeRight = true;
+            if (Screen.width < Screen.height)
+            {
+                Screen.orientation = ScreenOrientation.LandscapeLeft;
+                await WaitForLandscapeOrientation();
+            }
+            Screen.orientation = ScreenOrientation.AutoRotation;
             _camera.rect = _rectTablet;
             canvas.enabled = true;
             await Task.Delay(250);
@@ -70,6 +78,10 @@ namespace MirageXR
         {
             var canvas = RootView_v2.Instance.canvas;
             canvas.enabled = false;
+            Screen.autorotateToPortrait = true;
+            Screen.autorotateToPortraitUpsideDown = false;
+            Screen.autorotateToLandscapeLeft = false;
+            Screen.autorotateToLandscapeRight = false;
             Screen.orientation = ScreenOrientation.Portrait;
             await WaitForPortraitOrientation();
             _camera.rect = _rectPhone;

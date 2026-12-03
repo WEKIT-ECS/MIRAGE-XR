@@ -37,8 +37,69 @@ void LUDisplayAlertView(NSString *title, NSString *message)
 #pragma clang diagnostic pop
 }
 
+UIWindowScene *LUGetActiveWindowScene(void) API_AVAILABLE(ios(13.0))
+{
+    UIWindowScene *pick = nil;
+    for (UIScene *scene in [UIApplication sharedApplication].connectedScenes)
+    {
+        if (![scene isKindOfClass:[UIWindowScene class]]) continue;
+        if (scene.activationState == UISceneActivationStateForegroundActive)
+        {
+            return (UIWindowScene *)scene;
+        }
+        if (pick == nil)
+        {
+            pick = (UIWindowScene *)scene;
+        }
+    }
+    return pick;
+}
+
+UIWindow *LUGetKeyWindow(void)
+{
+    if (@available(iOS 13.0, *))
+    {
+        UIWindowScene *scene = LUGetActiveWindowScene();
+        if (scene != nil)
+        {
+            UIWindow *fallback = nil;
+            for (UIWindow *window in scene.windows)
+            {
+                if (window.isKeyWindow)
+                {
+                    return window;
+                }
+                if (fallback == nil && !window.isHidden)
+                {
+                    fallback = window;
+                }
+            }
+            if (fallback != nil)
+            {
+                return fallback;
+            }
+        }
+    }
+
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+    return [UIApplication sharedApplication].keyWindow;
+#pragma clang diagnostic pop
+}
+
 CGRect LUGetScreenBounds()
 {
+    if (@available(iOS 13.0, *))
+    {
+        UIWindowScene *scene = LUGetActiveWindowScene();
+        if (scene != nil)
+        {
+            return scene.coordinateSpace.bounds;
+        }
+    }
+
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
     if (LU_IOS_VERSION_AVAILABLE(__IPHONE_8_0)) {
         return [UIScreen mainScreen].bounds;
     }
@@ -51,11 +112,24 @@ CGRect LUGetScreenBounds()
     }
 
     return screenSize;
+#pragma clang diagnostic pop
 }
 
 UIInterfaceOrientation LUGetInterfaceOrientation()
 {
+    if (@available(iOS 13.0, *))
+    {
+        UIWindowScene *scene = LUGetActiveWindowScene();
+        if (scene != nil)
+        {
+            return scene.interfaceOrientation;
+        }
+    }
+
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
     return [UIApplication sharedApplication].statusBarOrientation;
+#pragma clang diagnostic pop
 }
 
 BOOL LUIsPortraitInterfaceOrientation(void)

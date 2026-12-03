@@ -1,4 +1,4 @@
-﻿using MirageXR;
+using MirageXR;
 using System;
 using TMPro;
 using UnityEngine;
@@ -67,6 +67,14 @@ public class TutorialMessageView : MonoBehaviour
         }
 
         return parentSize.y * k;
+    }
+
+    public void SetNextInteractable(bool interactable)
+    {
+        if (_btnGotIt != null)
+        {
+            _btnGotIt.interactable = interactable;
+        }
     }
 
     private void OnGotItButtonClicked()
