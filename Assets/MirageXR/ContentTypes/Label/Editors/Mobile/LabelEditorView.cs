@@ -116,13 +116,23 @@ public class LabelEditorView : PopupEditorBase
     private void OnInputValueChanged(string value)
     {
         _labelText = value;
+        UpdateAcceptButtonState();
+    }
+
+    private void UpdateAcceptButtonState()
+    {
+        if (_btnAccept != null)
+        {
+            _btnAccept.interactable = !string.IsNullOrWhiteSpace(_labelText);
+        }
     }
 
     protected override void OnAccept()
     {
-        if (string.IsNullOrEmpty(_labelText))
+        if (string.IsNullOrWhiteSpace(_labelText))
         {
             AppLog.LogWarning("Text field is empty");
+            Toast.Instance?.Show("Please enter text for the label.");
             return;
         }
 
@@ -168,6 +178,7 @@ public class LabelEditorView : PopupEditorBase
         _examplePlaceholderLabel.fontSize = _sizeFont;
         _fontSizeText.text = _sizeFont.ToString();
         _inputField.text = _labelText;
+        UpdateAcceptButtonState();
         //_textGazeValue.text = _gazeTime.ToString();
 
         //clampedScrollRectFontSize.SetCurrentItem(_sizeFont - MinFontSize);

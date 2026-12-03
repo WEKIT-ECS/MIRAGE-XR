@@ -131,9 +131,39 @@ public class RootView_v2 : BaseView
         LoadView.Instance.Hide();
         if (!authorizationManager.LoggedIn())
         {
-            var dontShowLoginMenu = false;
-            PopupsViewer.Instance.Show(_loginViewPrefab, dontShowLoginMenu, null);
+            var onboardingPrefab = _loginViewPrefab != null ? _loginViewPrefab.OnboardingTutorialViewPrefab : null;
+            if (onboardingPrefab != null)
+            {
+                PopupsViewer.Instance.Show(onboardingPrefab, (System.Action<bool>)ShowStartupLogin);
+            }
+            else
+            {
+                ShowStartupLogin(false);
+            }
         }
+    }
+
+    private void ShowStartupLogin(bool startEditingTutorial)
+    {
+        System.Action onLoginSucceeded = null;
+        if (startEditingTutorial)
+        {
+            onLoginSucceeded = () =>
+            {
+                var auth = RootObject.Instance?.LEE?.AuthorizationManager;
+                if (auth != null && auth.CanCreateActivity)
+                {
+                    TutorialManager.Instance.StartNewMobileEditingTutorial();
+                }
+                else
+                {
+                    Toast.Instance?.Show("Your account does not have permission to create activities.");
+                }
+            };
+        }
+
+        var dontShowLoginMenu = false;
+        PopupsViewer.Instance.Show(_loginViewPrefab, dontShowLoginMenu, onLoginSucceeded);
     }
 
     private void OnPermissionsGiveButtonClick()

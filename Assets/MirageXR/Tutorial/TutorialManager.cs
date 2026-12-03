@@ -1,6 +1,8 @@
 using System.IO;
 using System.Collections.Generic;
 using System.Threading.Tasks;
+using Cysharp.Threading.Tasks;
+using LearningExperienceEngine.DataModel;
 using UnityEngine;
 using Newtonsoft.Json;
 using System.Collections;
@@ -30,7 +32,6 @@ namespace MirageXR
         /// </summary>
         public const int STATUS_DO_NOT_LOAD_ON_START = 1;
 
-        private const string FILE_NAME_TUTORIAL_MOBILE_VIEWING = "tutorialMobileViewing";
         private const string FILE_NAME_TUTORIAL_MOBILE_EDITING = "tutorialMobileEditing";
         private const string FILE_NAME_TUTORIAL_MOBILE_AUGMENTATION = "AugmentationTutorials/tutorialAugmentation_{0}";
 
@@ -42,7 +43,6 @@ namespace MirageXR
         {
             HOLOLENS,
             MOBILE_EDITING,
-            MOBILE_VIEWING,
             MOBILE_AUGMENTATION
         }
 
@@ -130,14 +130,42 @@ namespace MirageXR
             Instance = this;
         }
 
+        private bool _leeListenersAttached;
+
         private void Start()
         {
             IsTutorialRunning = false;
             _steps = new List<TutorialStep>();
             _handlerWS = new TutorialHandlerWS();
             _currentClosingEvents = new List<TutorialEvent>();
-            LearningExperienceEngine.EventManager.OnEditModeChanged += EditModeListener;
-            LearningExperienceEngine.EventManager.OnActivateAction += StepActivatedListener;
+            InitializeLeeListenersAsync().Forget();
+        }
+
+        private async UniTaskVoid InitializeLeeListenersAsync()
+        {
+            await UniTask.WaitUntil(() => RootObject.Instance?.LEE?.ActivityManager != null && RootObject.Instance.LEE.StepManager != null);
+            await RootObject.Instance.LEE.ActivityManager.WaitForInitialization();
+            if (this == null) return;
+
+            RootObject.Instance.LEE.ActivityManager.OnEditorModeChanged += EditModeListener;
+            RootObject.Instance.LEE.StepManager.OnStepChanged += StepChangedListener;
+            _leeListenersAttached = true;
+        }
+
+        private void OnDestroy()
+        {
+            if (_leeListenersAttached && RootObject.Instance?.LEE != null)
+            {
+                if (RootObject.Instance.LEE.ActivityManager != null)
+                {
+                    RootObject.Instance.LEE.ActivityManager.OnEditorModeChanged -= EditModeListener;
+                }
+                if (RootObject.Instance.LEE.StepManager != null)
+                {
+                    RootObject.Instance.LEE.StepManager.OnStepChanged -= StepChangedListener;
+                }
+                _leeListenersAttached = false;
+            }
         }
 
         private void EditModeListener(bool value)
@@ -146,7 +174,7 @@ namespace MirageXR
             InvokeEvent(TutorialEvent.EDIT_MODE_CHANGED);
         }
 
-        private void StepActivatedListener(string action)
+        private void StepChangedListener(ActivityStep step)
         {
             InvokeEvent(TutorialEvent.ACTION_STEP_ACTIVATED);
         }
@@ -216,7 +244,7 @@ namespace MirageXR
         public void ShowHelpSelection(RootView_v2.HelpPage page)
         {
             var popup = (HelpSelectionPopup)PopupsViewer.Instance.Show(HelpSelectionPopup);
-            bool isEditModeOn = LearningExperienceEngine.LearningExperienceEngine.Instance.ActivityManagerOld.EditModeActive;
+            bool isEditModeOn = RootObject.Instance?.LEE?.ActivityManager?.IsEditorMode ?? false;
 
             popup.LoadHelpSelection(page, isEditModeOn);
         }
@@ -226,29 +254,14 @@ namespace MirageXR
         /// </summary>
         public void StartNewMobileEditingTutorial()
         {
+            var canCreate = RootObject.Instance?.LEE?.AuthorizationManager?.CanCreateActivity ?? false;
+            if (!canCreate)
+            {
+                Debug.LogWarning("[TutorialManager] Cannot start editing tutorial: user lacks create activity permission.");
+                return;
+            }
+
             NewStartTutorial(TutorialType.MOBILE_EDITING);
-        }
-
-        /// <summary>
-        /// Starts the mobile viewing tutorial, which is a mix of the
-        /// UI-based system and the world-space one. It needs to be async
-        /// because certain parts are delayed.
-        /// </summary>
-        public async void StartNewMobileViewingTutorial()
-        {
-            ActivityListView_v2 alv = RootView_v2.Instance.activityListView;
-            await alv.CreateTutorialActivity();
-            await Task.Delay(1000);
-
-            // Here it is necessary that the Tutorial Activity is the first in the list
-            ActivityListItem_v2 tutorialActivityCard = alv.GetComponentsInChildren<ActivityListItem_v2>()[0];
-
-            // Add TutorialItem to the dynamically created activity UI element
-            TutorialItem titem = tutorialActivityCard.gameObject.AddComponent(typeof(TutorialItem)) as TutorialItem;
-            titem.SetId("tutorial_activity");
-            titem.SetInteractableObject(tutorialActivityCard.gameObject);
-
-            NewStartTutorial(TutorialType.MOBILE_VIEWING);
         }
 
 
@@ -269,16 +282,12 @@ namespace MirageXR
             string neededFile = "";
             switch (type)
             {
-                case TutorialType.MOBILE_VIEWING:
-                    neededFile = FILE_NAME_TUTORIAL_MOBILE_VIEWING;
-                    break;
                 case TutorialType.MOBILE_EDITING:
                     neededFile = FILE_NAME_TUTORIAL_MOBILE_EDITING;
                     break;
                 case TutorialType.MOBILE_AUGMENTATION:
                     neededFile = string.Format(FILE_NAME_TUTORIAL_MOBILE_AUGMENTATION, option);
                     break;
-                    // TODO: put others here as well
             }
 
             if (neededFile == "")
@@ -402,7 +411,9 @@ namespace MirageXR
 
             if (wsStep.FocusObject == "<<LAST_AUGMENTATION_CREATED>>")
             {
-                wsStep.FocusObject = LearningExperienceEngine.LearningExperienceEngine.Instance.ActivityManagerOld.GetLastCreatedAugmentationId();
+                var contents = RootObject.Instance?.LEE?.ContentManager?.GetContents();
+                var lastContent = contents != null && contents.Count > 0 ? contents[contents.Count - 1] : null;
+                wsStep.FocusObject = lastContent != null ? $"Content_{lastContent.Type}_{lastContent.Id}" : string.Empty;
             }
 
             // Show by WS step handler
@@ -497,10 +508,36 @@ namespace MirageXR
             return false;
         }
 
-        public void StartAugmentationTutorial(LearningExperienceEngine.ContentType contentType)
+        public void StartAugmentationTutorial(ContentType contentType)
         {
-            Debug.LogDebug("Starting Augmentation Tutorial: " + LearningExperienceEngine.ContentTypeExtension.GetName(contentType));
-            NewStartTutorial(TutorialType.MOBILE_AUGMENTATION, LearningExperienceEngine.ContentTypeExtension.GetName(contentType));
+            var tutorialName = GetAugmentationTutorialName(contentType);
+            if (string.IsNullOrEmpty(tutorialName))
+            {
+                Debug.LogWarning($"[TutorialManager] No augmentation tutorial available for content type: {contentType}");
+                return;
+            }
+
+            Debug.LogDebug("Starting Augmentation Tutorial: " + tutorialName);
+            NewStartTutorial(TutorialType.MOBILE_AUGMENTATION, tutorialName);
+        }
+
+        private static string GetAugmentationTutorialName(ContentType contentType)
+        {
+            switch (contentType)
+            {
+                case ContentType.Audio:
+                    return "Audio";
+                case ContentType.Image:
+                    return "Image";
+                case ContentType.Label:
+                    return "Label";
+                case ContentType.Model:
+                    return "Model";
+                case ContentType.Instructor:
+                    return "Virtual instructor";
+                default:
+                    return null;
+            }
         }
     }
 }

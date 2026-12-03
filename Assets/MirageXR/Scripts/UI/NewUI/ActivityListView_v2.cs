@@ -16,7 +16,6 @@ public class ActivityListView_v2 : BaseView
 {
     private const float HIDED_SIZE = 80f;
     private const float HIDE_ANIMATION_TIME = 0.5f;
-    private const string TUTORIAL_ACTIVITY_ID = "session-2023-02-24_11-18-29";
 
     [SerializeField] private Button _btnFilter;
     [SerializeField] private Transform _listTransform;
@@ -528,97 +527,5 @@ public class ActivityListView_v2 : BaseView
         }
 
         return dictionary;
-    }
-
-    public async Task CreateTutorialActivity()
-    {
-        await DeleteTutorialActivity();
-#if UNITY_ANDROID || UNITY_EDITOR
-        await MoveTutorialActivityToLocalFilesAndroidAsync();
-#elif UNITY_IOS
-        await MoveTutorialActivityToLocalFilesIOS();
-#endif
-    }
-
-    private async Task DeleteTutorialActivity()
-    {
-        var tutorialActivity = await TryGetTutorialFromLocalFiles();
-
-        if (tutorialActivity != null)
-        {
-            LearningExperienceEngine.LocalFiles.TryDeleteActivity(tutorialActivity.id);
-            UpdateView();
-        }
-    }
-
-    private async Task MoveTutorialActivityToLocalFilesAndroidAsync()
-    {
-        var zipPath = Path.Combine(Application.streamingAssetsPath, "TutorialActivity.zip");
-        Debug.Log($"[ActivityListView_v2] Loading tutorial zip from location '{zipPath}'");
-
-        using var www = UnityWebRequest.Get(zipPath);
-        var operation = www.SendWebRequest();
-
-        while (!operation.isDone)
-        {
-            await Task.Yield();
-        }
-
-        if (www.result == UnityWebRequest.Result.ConnectionError || www.result == UnityWebRequest.Result.ProtocolError)
-        {
-            Debug.LogError($"Error: {www.error}");
-        }
-        else
-        {
-            MoveAndUnpackTutorialZipFileAndroid(www).AsAsyncVoid();
-        }
-    }
-
-    private async Task MoveAndUnpackTutorialZipFileAndroid(UnityWebRequest www)
-    {
-        var savePath = Path.Combine(Application.persistentDataPath, "TutorialActivity.zip");
-        Debug.Log($"[ActivityListView_v2] Copying file to location '{savePath}'");
-
-        // clear out any previous download attempts
-        if (File.Exists(savePath))
-        {
-            File.Delete(savePath);
-        }
-
-        var stream = new FileStream(savePath, FileMode.OpenOrCreate);
-        await stream.WriteAsync(www.downloadHandler.data);
-        await LearningExperienceEngine.ZipUtilities.ExtractZipFileAsync(stream, Application.persistentDataPath);
-        await stream.DisposeAsync();
-        File.Delete(savePath);
-
-        CreateTutorialActivityCard().AsAsyncVoid();
-    }
-
-    private async Task MoveTutorialActivityToLocalFilesIOS() // was void
-    {
-        var stream = new FileStream(Path.Combine(Application.streamingAssetsPath, "TutorialActivity.zip"), FileMode.Open);
-        await LearningExperienceEngine.ZipUtilities.ExtractZipFileAsync(stream, Application.persistentDataPath);
-        await stream.DisposeAsync();
-        CreateTutorialActivityCard().AsAsyncVoid();
-    }
-
-    private async Task CreateTutorialActivityCard()
-    {
-        var t = await TryGetTutorialFromLocalFiles();
-
-        if (t != null)
-        {
-            var sessionContainer = new LearningExperienceEngine.SessionContainer { Activity = t };
-
-            _content.Insert(0, sessionContainer);
-            UpdateView();
-        }
-    }
-
-    private async Task<LearningExperienceEngine.Activity> TryGetTutorialFromLocalFiles()
-    {
-        var filePath = Path.Combine(Application.persistentDataPath, $"{TUTORIAL_ACTIVITY_ID}.json");
-        var activity = await LearningExperienceEngine.LocalFiles.ReadActivityAsync(filePath);
-        return activity;
     }
 }

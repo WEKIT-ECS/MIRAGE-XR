@@ -56,14 +56,6 @@
         },
         {
             "StepType": "UI",
-            "Id": "augmentation_audio_trigger",
-            "Message": "We can also set that when the audio finishes playing, we jump to a specific step. Let's leave that option of for now and click Next.",
-            "Position": "Top",
-            "BtnText": "Next",
-            "CanGoNext": true
-        },
-        {
-            "StepType": "UI",
             "Id": "augmentation_audio_accept",
             "Message": "Let's load the audio into the scene. To do that, just click the Done button below.",
             "Position": "Top" 
@@ -78,8 +70,8 @@
             "DelayInMilliseconds": 100.0,
             "StepType": "World",
             "FocusObject": "<<LAST_AUGMENTATION_CREATED>>",
-            "ActualTarget": "audio",
-            "Message": "This orb represents the point of origin (source) of your created audio. You can now hold the middle of it to reposition it. That's it for the tutorial!",
+            "ActualTarget": "",
+            "Message": "This represents the point of origin (source) of your created audio. You can reposition it while in Edit Mode. That's it for the tutorial!",
             "FinishEvent": "ACTION_STEP_ACTIVATED",
             "arrowRotationOffset": {
                 "x": 0.0,

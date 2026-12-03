@@ -61,12 +61,14 @@ namespace MirageXR
         private string _voiceInstruction;
 
         private VirtualInstructorSubMenu _shownSubMenu = VirtualInstructorSubMenu.GeneralSettings;
+        private bool _pausedTutorial;
 
         private VirtualInstructorSubMenu ShownSubMenu
         {
             get => _shownSubMenu;
             set
             {
+                var previous = _shownSubMenu;
                 settingsPanel.SetActive(value == VirtualInstructorSubMenu.GeneralSettings);
                 avatarModelSettingsPanel.gameObject.SetActive(value == VirtualInstructorSubMenu.CharacterModelSettings);
                 promptSettingsPanel.SetActive(value == VirtualInstructorSubMenu.PromptSettings);
@@ -74,6 +76,36 @@ namespace MirageXR
                 llmModelSettingsPanel.SetActive(value == VirtualInstructorSubMenu.AIModelSettings);
                 languageSettingsPanel.SetActive(value == VirtualInstructorSubMenu.LanguageSettings);
                 _shownSubMenu = value;
+
+                HandleTutorialForSubMenuTransition(previous, value);
+            }
+        }
+
+        private void HandleTutorialForSubMenuTransition(VirtualInstructorSubMenu previous, VirtualInstructorSubMenu next)
+        {
+            var mobileTutorial = TutorialManager.Instance != null && RootView_v2.Instance != null
+                ? TutorialManager.Instance.MobileTutorial
+                : null;
+            if (mobileTutorial == null)
+            {
+                return;
+            }
+
+            if (previous == VirtualInstructorSubMenu.GeneralSettings && next != VirtualInstructorSubMenu.GeneralSettings)
+            {
+                if (mobileTutorial.IsActivated && !mobileTutorial.IsPaused)
+                {
+                    mobileTutorial.Pause();
+                    _pausedTutorial = true;
+                }
+            }
+            else if (previous != VirtualInstructorSubMenu.GeneralSettings && next == VirtualInstructorSubMenu.GeneralSettings)
+            {
+                if (_pausedTutorial)
+                {
+                    _pausedTutorial = false;
+                    mobileTutorial.Resume(advanceStep: true);
+                }
             }
         }
 
@@ -112,6 +144,7 @@ namespace MirageXR
             ShownSubMenu = VirtualInstructorSubMenu.GeneralSettings;
 
             EnsureTogglesInitialized();
+            EnsureTutorialItemsInitialized();
 
             if (IsContentUpdate && Content is Content<InstructorContentData> instructorContent && instructorContent.ContentData != null)
             {
@@ -174,6 +207,11 @@ namespace MirageXR
             }
             else
             {
+                _prefabName = defaultCharacter;
+                if (characterModelSelectionElement != null && characterModelSelectionElement.Thumbnail != null && !string.IsNullOrEmpty(_prefabName))
+                {
+                    characterModelSelectionElement.Thumbnail.ElementId = _prefabName;
+                }
                 if (_toggleStandOnFloorPlane != null) _toggleStandOnFloorPlane.isOn = true;
             }
         }
@@ -324,6 +362,15 @@ namespace MirageXR
 
         private void OnDestroy()
         {
+            if (_pausedTutorial)
+            {
+                _pausedTutorial = false;
+                if (TutorialManager.Instance != null && RootView_v2.Instance != null && TutorialManager.Instance.MobileTutorial != null)
+                {
+                    TutorialManager.Instance.MobileTutorial.Hide();
+                }
+            }
+
             RootView_v2.Instance.ShowBaseView();
         }
 
@@ -383,6 +430,51 @@ namespace MirageXR
             if (_toggleFollowUser == null) _toggleFollowUser = FindToggleInSettings("Follow user");
             if (_toggleEyesFollowUser == null) _toggleEyesFollowUser = FindToggleInSettings("Eyes follow user");
             if (_toggleStandOnFloorPlane == null) _toggleStandOnFloorPlane = FindToggleInSettings("Stand on floor plane");
+        }
+
+        private void EnsureTutorialItemsInitialized()
+        {
+            if (characterModelSelectionElement != null)
+            {
+                EnsureTutorialItem(characterModelSelectionElement.gameObject, "augmentation_instructor_avatar");
+            }
+            if (promptSettingsElement != null)
+            {
+                EnsureTutorialItem(promptSettingsElement.gameObject, "augmentation_instructor_prompt");
+            }
+            if (voiceSettingsElement != null)
+            {
+                EnsureTutorialItem(voiceSettingsElement.gameObject, "augmentation_instructor_voice");
+            }
+            if (llmModelSettingsElement != null)
+            {
+                EnsureTutorialItem(llmModelSettingsElement.gameObject, "augmentation_instructor_llm");
+            }
+            if (languageSettingsElement != null)
+            {
+                EnsureTutorialItem(languageSettingsElement.gameObject, "augmentation_instructor_language");
+            }
+            if (_togglePersistentThread != null && _togglePersistentThread.transform.parent != null)
+            {
+                EnsureTutorialItem(_togglePersistentThread.transform.parent.gameObject, "augmentation_instructor_options");
+            }
+            if (_btnAccept != null)
+            {
+                EnsureTutorialItem(_btnAccept.gameObject, "augmentation_instructor_accept", _btnAccept.gameObject);
+            }
+        }
+
+        private static void EnsureTutorialItem(GameObject target, string id, GameObject interactable = null, bool isPartOfScrollView = true)
+        {
+            if (target == null) return;
+            var item = target.GetComponent<TutorialItem>();
+            if (item == null)
+            {
+                item = target.AddComponent<TutorialItem>();
+            }
+            item.SetId(id);
+            item.SetInteractableObject(interactable);
+            item.SetIsPartOfScrollView(isPartOfScrollView);
         }
 
         private Toggle FindToggleInSettings(string label)

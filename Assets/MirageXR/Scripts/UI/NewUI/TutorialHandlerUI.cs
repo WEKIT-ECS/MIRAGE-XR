@@ -29,9 +29,12 @@ public class TutorialHandlerUI : MonoBehaviour
 
     private bool _toggleIsFirstPass;
     private bool _isActivated;
+    private bool _isPaused;
+    private bool _stepCompleted;
     private TutorialItem _currentTutorialItem;
 
     public bool IsActivated => _isActivated;
+    public bool IsPaused => _isPaused;
 
     protected void Start()
     {
@@ -56,6 +59,7 @@ public class TutorialHandlerUI : MonoBehaviour
         _background.SetActive(true);
         _panel.gameObject.SetActive(true);
         _isActivated = true;
+        _isPaused = false;
         _queue = queue;
         _currentTutorialItem = null;
         Debug.LogDebug("Showing TutorialHandlerUI, status: " + this.gameObject.activeSelf);
@@ -84,7 +88,81 @@ public class TutorialHandlerUI : MonoBehaviour
         _unmaskPanel.gameObject.SetActive(false);
         _maskingImage.enabled = false;
         _isActivated = false;
+        _isPaused = false;
         Debug.LogDebug("Hiding TutorialHandlerUI, status: " + this.gameObject.activeSelf);
+    }
+
+    /// <summary>
+    /// Temporarily hides the tutorial overlay while a nested sub-menu is open,
+    /// without cancelling the active tutorial.
+    /// </summary>
+    public void Pause()
+    {
+        if (!_isActivated || _isPaused)
+        {
+            return;
+        }
+
+        _isPaused = true;
+        _background.SetActive(false);
+        _panel.gameObject.SetActive(false);
+        _unmaskPanel.gameObject.SetActive(false);
+        _maskingImage.enabled = false;
+    }
+
+    /// <summary>
+    /// Restores a paused tutorial overlay, optionally advancing to the next step.
+    /// </summary>
+    public void Resume(bool advanceStep = false)
+    {
+        if (!_isPaused)
+        {
+            return;
+        }
+
+        _isPaused = false;
+
+        if (advanceStep)
+        {
+            if (_stepCompleted)
+            {
+                return;
+            }
+            _stepCompleted = true;
+
+            UnbindCurrentTarget();
+            _currentTutorialItem = null;
+
+            if (_lastMessageView)
+            {
+                Destroy(_lastMessageView.gameObject);
+                _lastMessageView = null;
+            }
+
+            if (_lastCopy)
+            {
+                Destroy(_lastCopy.gameObject);
+                _lastCopy = null;
+            }
+
+            if (_queue != null && _queue.Count > 0)
+            {
+                _maskingImage.enabled = true;
+                _background.SetActive(true);
+                _panel.gameObject.SetActive(true);
+            }
+
+            Next();
+            return;
+        }
+
+        _maskingImage.enabled = true;
+        _background.SetActive(true);
+        _panel.gameObject.SetActive(true);
+        if (_currentTutorialItem != null)
+        {
+            _unmaskPanel.gameObject.SetActive(true);
+        }
     }
 
     private void Next()
@@ -112,6 +190,8 @@ public class TutorialHandlerUI : MonoBehaviour
     /// <param name="model">Information for showing the step.</param>
     private async Task ShowItem(TutorialStepModelUI model)
     {
+        _stepCompleted = false;
+
         if (model.HasId)
         {
             Debug.LogDebug("New show item: " + model.Id);
@@ -124,10 +204,16 @@ public class TutorialHandlerUI : MonoBehaviour
                     await Task.Delay(TimeSpan.FromSeconds(item.Delay));
                 }
 
+                if (item.IsPartOfScrollView)
+                {
+                    item.ScrollIntoView(model.Position);
+                    await Task.Yield();
+                }
+
                 _unmaskPanel.fitTarget = (RectTransform)item.transform;
                 _unmaskPanel.fitOnLateUpdate = true;
                 _unmaskPanel.gameObject.SetActive(true);
-                MarkTarget(item);
+                MarkTarget(item, model.CanGoNext);
                 _currentTutorialItem = item;
             }
             else
@@ -150,7 +236,19 @@ public class TutorialHandlerUI : MonoBehaviour
 
         if (model.HasMessage)
         {
+            if (_lastMessageView)
+            {
+                Destroy(_lastMessageView.gameObject);
+                _lastMessageView = null;
+            }
             _lastMessageView = ShowMessage(model);
+
+            if (model.RequireInput && _currentTutorialItem != null && _currentTutorialItem.InputField != null)
+            {
+                var inputField = _currentTutorialItem.InputField;
+                _lastMessageView.SetNextInteractable(!string.IsNullOrWhiteSpace(inputField.text));
+                inputField.onValueChanged.AddListener(OnRequiredInputValueChanged);
+            }
         }
     }
 
@@ -167,52 +265,38 @@ public class TutorialHandlerUI : MonoBehaviour
     }
 
     /// <summary>
-    /// Handles what happens if the "Got it" button is clicked.
+    /// Handles what happens if the "Got it" / "Next" button is clicked.
     /// </summary>
     /// <param name="model">The model that was shown.</param>
     private void OnMessageViewNextClicked(TutorialStepModelUI model)
     {
-        if (model.HasId)
+        if (_stepCompleted)
         {
-            if (_currentTutorialItem.Button)
-            {
-                _currentTutorialItem.Button.onClick.RemoveListener(OnButtonClicked);
-            }
-
-            if (_currentTutorialItem.Toggle)
-            {
-                _currentTutorialItem.Toggle.onValueChanged.RemoveListener(OnToggleValueChanged);
-            }
-
-            if (_currentTutorialItem.InputField)
-            {
-                _currentTutorialItem.InputField.onValueChanged.RemoveListener(OnInputFieldValueChanged);
-            }
+            return;
         }
-        Hide();
+        _stepCompleted = true;
+
+        UnbindCurrentTarget();
+        _currentTutorialItem = null;
+
+        if (_lastMessageView)
+        {
+            Destroy(_lastMessageView.gameObject);
+            _lastMessageView = null;
+        }
+
+        if (_lastCopy)
+        {
+            Destroy(_lastCopy.gameObject);
+            _lastCopy = null;
+        }
 
         Next();
     }
 
     private void OnMessageViewExitClicked(TutorialStepModelUI model)
     {
-        if (model.HasId)
-        {
-            if (_currentTutorialItem.Button)
-            {
-                _currentTutorialItem.Button.onClick.RemoveListener(OnButtonClicked);
-            }
-
-            if (_currentTutorialItem.Toggle)
-            {
-                _currentTutorialItem.Toggle.onValueChanged.RemoveListener(OnToggleValueChanged);
-            }
-
-            if (_currentTutorialItem.InputField)
-            {
-                _currentTutorialItem.InputField.onValueChanged.RemoveListener(OnInputFieldValueChanged);
-            }
-        }
+        UnbindCurrentTarget();
         Hide();
 
         TutorialManager.Instance.InvokeEvent(TutorialManager.TutorialEvent.UI_GOT_IT);
@@ -230,6 +314,11 @@ public class TutorialHandlerUI : MonoBehaviour
         {
             foreach (var searchRoot in _searchRoots)
             {
+                if (searchRoot == null)
+                {
+                    continue;
+                }
+
                 var items = searchRoot.GetComponentsInChildren<TutorialItem>();
                 if (items == null)
                 {
@@ -253,8 +342,13 @@ public class TutorialHandlerUI : MonoBehaviour
     /// Sets up listeners for the given UI item.
     /// </summary>
     /// <param name="item">Model for the needed UI item.</param>
-    private void MarkTarget(TutorialItem item)
+    private void MarkTarget(TutorialItem item, bool canGoNext)
     {
+        if (item == null)
+        {
+            return;
+        }
+
         if (item.Button)
         {
             item.Button.onClick.AddListener(OnButtonClicked);
@@ -267,54 +361,86 @@ public class TutorialHandlerUI : MonoBehaviour
             Debug.LogDebug("Marked toggle: " + item.Id);
         }
 
-        if (item.InputField)
+        // Only auto-advance on InputField edit completion when the step does not provide an explicit Next button.
+        if (item.InputField && !canGoNext)
         {
-            item.InputField.onValueChanged.AddListener(OnInputFieldValueChanged);
+            item.InputField.onEndEdit.AddListener(OnInputFieldEndEdit);
             Debug.LogDebug("Marked input field: " + item.Id);
+        }
+    }
+
+    private void UnbindCurrentTarget()
+    {
+        if (_currentTutorialItem == null)
+        {
+            return;
+        }
+
+        if (_currentTutorialItem.Button)
+        {
+            _currentTutorialItem.Button.onClick.RemoveListener(OnButtonClicked);
+        }
+
+        if (_currentTutorialItem.Toggle)
+        {
+            _currentTutorialItem.Toggle.onValueChanged.RemoveListener(OnToggleValueChanged);
+        }
+
+        if (_currentTutorialItem.InputField)
+        {
+            _currentTutorialItem.InputField.onEndEdit.RemoveListener(OnInputFieldEndEdit);
+            _currentTutorialItem.InputField.onValueChanged.RemoveListener(OnRequiredInputValueChanged);
+        }
+    }
+
+    private void OnRequiredInputValueChanged(string value)
+    {
+        if (_lastMessageView != null)
+        {
+            _lastMessageView.SetNextInteractable(!string.IsNullOrWhiteSpace(value));
         }
     }
 
     private void OnButtonClicked()
     {
-        if (_currentTutorialItem.Button)
-        {
-            _currentTutorialItem.Button.onClick.RemoveListener(OnButtonClicked);
-            Debug.LogDebug("Removed listener from button: " + _currentTutorialItem.Id);
-        }
-
+        UnbindCurrentTarget();
         OnFinishedTargetInteraction();
     }
 
     private void OnToggleValueChanged(bool isOn)
     {
-        if (_currentTutorialItem.Toggle)
-        {
-            _currentTutorialItem.Toggle.onValueChanged.RemoveListener(OnToggleValueChanged);
-            Debug.LogDebug("Removed listener from toggle: " + _currentTutorialItem.Id);
-        }
-
+        UnbindCurrentTarget();
         OnFinishedTargetInteraction();
     }
-    private void OnInputFieldValueChanged(string value)
+
+    private void OnInputFieldEndEdit(string value)
     {
-        if (_currentTutorialItem.InputField)
+        if (string.IsNullOrWhiteSpace(value))
         {
-            _currentTutorialItem.InputField.onValueChanged.RemoveListener(OnInputFieldValueChanged);
-            Debug.LogDebug("Removed listener from input field: " + _currentTutorialItem.Id);
+            return;
         }
 
+        UnbindCurrentTarget();
         OnFinishedTargetInteraction();
     }
 
     private void OnFinishedTargetInteraction()
     {
+        if (_stepCompleted)
+        {
+            return;
+        }
+        _stepCompleted = true;
+
         if (_lastMessageView)
         {
             Destroy(_lastMessageView.gameObject);
             _lastMessageView = null;
         }
 
-        Debug.LogDebug("Finisihed interaction with: " + _currentTutorialItem.Id);
+        var finishedId = _currentTutorialItem != null ? _currentTutorialItem.Id : "(null)";
+        _currentTutorialItem = null;
+        Debug.LogDebug("Finished interaction with: " + finishedId);
         Next();
     }
 }

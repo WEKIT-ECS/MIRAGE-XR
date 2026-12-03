@@ -22,6 +22,8 @@ public class LoginView_v2 : PopupBase
     [SerializeField] private Button _btnBack;
     [SerializeField] private OnboardingTutorialView _onboardingTutorialViewPrefab;
 
+    public OnboardingTutorialView OnboardingTutorialViewPrefab => _onboardingTutorialViewPrefab;
+
     private System.Action _onLoginStatusChanged;
     private bool _dontShowLoginMenu;
 
@@ -66,7 +68,6 @@ public class LoginView_v2 : PopupBase
         {
             OnLoginSucceed(username, password);
             Close();
-            PopupsViewer.Instance.Show(_onboardingTutorialViewPrefab);
         }
         else
         {
@@ -88,7 +89,6 @@ public class LoginView_v2 : PopupBase
 
     private void OnEnterAsGuest()
     {
-        PopupsViewer.Instance.Show(_onboardingTutorialViewPrefab);
         Close();
     }
 
@@ -102,15 +102,9 @@ public class LoginView_v2 : PopupBase
     {
         RootObject.Instance.LEE.AuthorizationManager.OnLoginCompleted -= OnOidcLoginCompleted;
 
-        // if the activity view is loading activities already in the background, this might also require:
-        // RootView_v2.Instance.activityListView.FetchAndUpdateView();
-
         Toast.Instance.Show("Login succeeded");
         Close();
-        if (!_dontShowLoginMenu && _onboardingTutorialViewPrefab != null)
-        {
-            PopupsViewer.Instance.Show(_onboardingTutorialViewPrefab);
-        }
+        _onLoginStatusChanged?.Invoke();
     }
 
     private void OnGoToLoginPressed()

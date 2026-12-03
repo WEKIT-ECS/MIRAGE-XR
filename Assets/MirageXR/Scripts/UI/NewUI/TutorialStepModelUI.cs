@@ -69,6 +69,13 @@ public class TutorialStepModelUI : TutorialStepModel
     public bool CanGoNext { get; set; } = false;
 
     /// <summary>
+    /// When true and the targeted item has a TMP_InputField, keeps the Next button
+    /// disabled until the user enters non-whitespace text.
+    /// </summary>
+    [JsonProperty]
+    public bool RequireInput { get; set; } = false;
+
+    /// <summary>
     /// Is the Id field given. If not, no attempt will be made to find or 
     /// highlight a UI item.
     /// </summary>

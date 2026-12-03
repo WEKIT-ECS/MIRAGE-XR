@@ -1,14 +1,69 @@
 {
-    "Name": "Instructor Guide",
+    "Name": "Virtual Instructor Guide",
     "IntendedPlatform": "Mobile",
     "Steps": [
         {
             "DelayInMilliseconds": 100.0,
             "StepType": "UI",
-            "Id": "",
-            "Message": "Tutorial coming soon!",
+            "Id": "augmentation_instructor_avatar",
+            "Message": "A Virtual Instructor is an AI-powered avatar that can guide learners and answer voice questions. Tap here to choose a different avatar, or press Next to keep the default.",
             "Position": "Bottom",
-            "BtnText": "Got it"
+            "BtnText": "Next",
+            "CanGoNext": true
+        },
+        {
+            "StepType": "UI",
+            "Id": "augmentation_instructor_prompt",
+            "Message": "Tap here to set the system prompt defining your instructor's role and knowledge (then use the Back button to return), or press Next to keep the default.",
+            "Position": "Top",
+            "BtnText": "Next",
+            "CanGoNext": true
+        },
+        {
+            "StepType": "UI",
+            "Id": "augmentation_instructor_voice",
+            "Message": "Tap here to choose the text-to-speech voice and optional opening voice instruction, or press Next to continue.",
+            "Position": "Top",
+            "BtnText": "Next",
+            "CanGoNext": true
+        },
+        {
+            "StepType": "UI",
+            "Id": "augmentation_instructor_llm",
+            "Message": "Tap here to select which AI language model powers your instructor's responses, or press Next.",
+            "Position": "Top",
+            "BtnText": "Next",
+            "CanGoNext": true
+        },
+        {
+            "StepType": "UI",
+            "Id": "augmentation_instructor_language",
+            "Message": "Tap here to choose the speech recognition language used when learners speak to the instructor, or press Next.",
+            "Position": "Top",
+            "BtnText": "Next",
+            "CanGoNext": true
+        },
+        {
+            "StepType": "UI",
+            "Id": "augmentation_instructor_options",
+            "Message": "Use these behavior toggles to configure persistent conversation threads, auto-starting conversations, following the user, eye tracking, and standing on the floor plane. Press Next when ready.",
+            "Position": "Top",
+            "BtnText": "Next",
+            "CanGoNext": true
+        },
+        {
+            "StepType": "UI",
+            "Id": "augmentation_instructor_accept",
+            "Message": "All set! Tap Apply to place the Virtual Instructor into your step.",
+            "Position": "Top"
+        },
+        {
+            "StepType": "UI",
+            "Id": "ui_toggle",
+            "Message": "Tap here to lower the menu and see your Virtual Instructor in the scene. While in Edit Mode you can reposition it in 3D space.",
+            "Position": "Bottom",
+            "BtnText": "Got it",
+            "CanGoNext": true
         }
     ]
 }

@@ -22,11 +22,24 @@ public class TutorialItem : MonoBehaviour
         set => _id = value;
     }
 
-    public Button Button => _interactableObject.GetComponentInChildren<Button>();
+    public Button Button => _interactableObject != null ? _interactableObject.GetComponentInChildren<Button>() : null;
 
-    public Toggle Toggle => _interactableObject.GetComponent<Toggle>();
+    public Toggle Toggle => _interactableObject != null ? _interactableObject.GetComponent<Toggle>() : null;
 
-    public TMP_InputField InputField => _interactableObject.GetComponent<TMP_InputField>();
+    public TMP_InputField InputField
+    {
+        get
+        {
+            if (_interactableObject != null)
+            {
+                var input = _interactableObject.GetComponent<TMP_InputField>();
+                if (input != null) return input;
+                input = _interactableObject.GetComponentInParent<TMP_InputField>();
+                if (input != null) return input;
+            }
+            return GetComponent<TMP_InputField>();
+        }
+    }
 
     public bool IsPartOfScrollView => _isPartOfScrollView;
 
@@ -45,6 +58,11 @@ public class TutorialItem : MonoBehaviour
     public void SetDelay(float delay)
     {
         this._delay = delay;
+    }
+
+    public void SetIsPartOfScrollView(bool isPartOfScrollView)
+    {
+        this._isPartOfScrollView = isPartOfScrollView;
     }
 
     private void Update()
@@ -90,5 +108,58 @@ public class TutorialItem : MonoBehaviour
                 scrollRect.verticalNormalizedPosition = 1f;
             }
         }
+    }
+
+    public void ScrollIntoView(TutorialStepModelUI.MessagePosition messagePosition)
+    {
+        if (!IsPartOfScrollView)
+        {
+            return;
+        }
+
+        var scrollRect = GetComponentInParent<ScrollRect>();
+        if (scrollRect == null || !scrollRect.vertical || scrollRect.content == null)
+        {
+            return;
+        }
+
+        var viewport = scrollRect.viewport != null ? scrollRect.viewport : (RectTransform)scrollRect.transform;
+        var itemRect = transform as RectTransform;
+        if (viewport == null || itemRect == null)
+        {
+            return;
+        }
+
+        Canvas.ForceUpdateCanvases();
+
+        var content = scrollRect.content;
+        var scrollableHeight = content.rect.height - viewport.rect.height;
+        if (scrollableHeight <= 0f)
+        {
+            return;
+        }
+
+        var itemBounds = RectTransformUtility.CalculateRelativeRectTransformBounds(content, itemRect);
+        var itemCenterFromTop = content.rect.yMax - itemBounds.center.y;
+
+        float viewportFractionFromTop;
+        switch (messagePosition)
+        {
+            case TutorialStepModelUI.MessagePosition.Top:
+                viewportFractionFromTop = 0.68f;
+                break;
+            case TutorialStepModelUI.MessagePosition.Bottom:
+                viewportFractionFromTop = 0.30f;
+                break;
+            default:
+                viewportFractionFromTop = 0.50f;
+                break;
+        }
+
+        var desiredScrollFromTop = itemCenterFromTop - (viewport.rect.height * viewportFractionFromTop);
+        var clampedScrollFromTop = Mathf.Clamp(desiredScrollFromTop, 0f, scrollableHeight);
+        scrollRect.StopMovement();
+        scrollRect.verticalNormalizedPosition = Mathf.Clamp01(1f - (clampedScrollFromTop / scrollableHeight));
+        Canvas.ForceUpdateCanvases();
     }
 }

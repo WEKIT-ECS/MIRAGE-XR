@@ -5,10 +5,34 @@
         {
             "DelayInMilliseconds": 100.0,
             "StepType": "UI",
-            "Id": "",
-            "Message": "Tutorial coming soon!",
+            "Id": "augmentation_model_local_tab",
+            "Message": "3D Model augmentations let you place interactive 3D objects into your step. The Local tab shows models already downloaded to your device. Tap Next to see how to find new models online.",
             "Position": "Bottom",
-            "BtnText": "Got it"
+            "BtnText": "Next",
+            "CanGoNext": true
+        },
+        {
+            "StepType": "UI",
+            "Id": "augmentation_model_sketchfab_tab",
+            "Message": "Tap the Sketchfab tab to browse and search online 3D models.",
+            "Position": "Bottom"
+        },
+        {
+            "DelayInMilliseconds": 100.0,
+            "StepType": "UI",
+            "Id": "augmentation_model_search",
+            "Message": "Type a keyword here and submit to search Sketchfab for 3D models. Tap Next once you've searched or to continue.",
+            "Position": "Bottom",
+            "BtnText": "Next",
+            "CanGoNext": true
+        },
+        {
+            "StepType": "UI",
+            "Id": "augmentation_model_list",
+            "Message": "Tap a model once to download it to your device, then tap it again to place it into the step. In Edit Mode you can grab and scale it in 3D space. That's it for the Model guide!",
+            "Position": "Top",
+            "BtnText": "Got it",
+            "CanGoNext": true
         }
     ]
 }

@@ -15,8 +15,9 @@ public class OnboardingTutorialView : PopupBase
     [SerializeField] private Button _btnNext;
     [SerializeField] private Button _btnSkip;
     [SerializeField] private Button _btnSkipTutorials;
-    [SerializeField] private Button _btnViewingTutorial;
     [SerializeField] private Button _btnEditingTutorial;
+
+    private Action<bool> _onFinished;
 
     public override void Initialization(Action<PopupBase> onClose, params object[] args)
     {
@@ -26,10 +27,13 @@ public class OnboardingTutorialView : PopupBase
         _btnNext.onClick.AddListener(OnNextButtonPressed);
         _btnSkip.onClick.AddListener(OnSkipButtonPressed);
         _btnSkipTutorials.onClick.AddListener(OnSkipButtonPressed);
-        _btnViewingTutorial.onClick.AddListener(OnViewingTutorialButtonPressed);
         _btnEditingTutorial.onClick.AddListener(OnEditingTutorialButtonPressed);
         _pageView.onMoveBegin.AddListener(OnPageMoveBegin);
         _pageView.onMoveEnd.AddListener(OnPageMoveEnd);
+
+        var auth = RootObject.Instance?.LEE?.AuthorizationManager;
+        var isLoggedIn = auth != null && auth.LoggedIn();
+        _btnEditingTutorial.gameObject.SetActive(!isLoggedIn || auth.CanCreateActivity);
 
         _btnPrevious.gameObject.SetActive(false);
         _btnNext.gameObject.SetActive(true);
@@ -39,6 +43,11 @@ public class OnboardingTutorialView : PopupBase
 
     protected override bool TryToGetArguments(params object[] args)
     {
+        _onFinished = null;
+        if (args != null && args.Length > 0 && args[0] is Action<bool> onFinished)
+        {
+            _onFinished = onFinished;
+        }
         return true;
     }
 
@@ -54,19 +63,27 @@ public class OnboardingTutorialView : PopupBase
 
     private void OnSkipButtonPressed()
     {
+        var callback = _onFinished;
+        _onFinished = null;
         Close();
-    }
-
-    private void OnViewingTutorialButtonPressed()
-    {
-        Close();
-        TutorialManager.Instance.StartNewMobileViewingTutorial();
+        callback?.Invoke(false);
     }
 
     private void OnEditingTutorialButtonPressed()
     {
+        var auth = RootObject.Instance?.LEE?.AuthorizationManager;
+        var isLoggedIn = auth != null && auth.LoggedIn();
+        var callback = _onFinished;
+        _onFinished = null;
         Close();
-        TutorialManager.Instance.StartNewMobileEditingTutorial();
+        if (isLoggedIn)
+        {
+            TutorialManager.Instance.StartNewMobileEditingTutorial();
+        }
+        else
+        {
+            callback?.Invoke(true);
+        }
     }
 
     private async void OnPageMoveBegin(int index)
