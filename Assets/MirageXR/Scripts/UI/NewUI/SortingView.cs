@@ -18,6 +18,7 @@ public class SortingView : PopupBase
     [SerializeField] private Toggle _toggleGroupByTags;
 
     private ActivityListView_v2 _parentView;
+    private int _baseBottomPadding = -1;
 
     public override void Initialization(Action<PopupBase> onClose, params object[] args)
     {
@@ -55,6 +56,34 @@ public class SortingView : PopupBase
             _toggleGroupByTags.isOn = LearningExperienceEngine.UserSettings.groupByTags;
             _toggleGroupByTags.onValueChanged.AddListener(OnGroupByTagsChanged);
         }
+
+        ApplyBottomSafeAreaPadding();
+    }
+
+    private void ApplyBottomSafeAreaPadding()
+    {
+        var layoutGroup = GetComponent<VerticalLayoutGroup>();
+        if (layoutGroup == null)
+        {
+            return;
+        }
+
+        if (_baseBottomPadding < 0)
+        {
+            _baseBottomPadding = layoutGroup.padding.bottom;
+        }
+
+        float bottomInsetPixels = Screen.safeArea.yMin;
+        int extraBottomPadding = 0;
+        if (bottomInsetPixels > 0f)
+        {
+            var canvas = GetComponentInParent<Canvas>();
+            float scaleFactor = canvas != null && canvas.scaleFactor > 0f ? canvas.scaleFactor : 1f;
+            extraBottomPadding = Mathf.CeilToInt(bottomInsetPixels / scaleFactor);
+        }
+
+        layoutGroup.padding.bottom = _baseBottomPadding + extraBottomPadding;
+        LayoutRebuilder.ForceRebuildLayoutImmediate((RectTransform)transform);
     }
 
     private void OnGroupByTagsChanged(bool value)

@@ -498,12 +498,34 @@ public class NativeCameraController
             int targetWidth = Mathf.Max(1, Mathf.RoundToInt(width * scale));
             int targetHeight = Mathf.Max(1, Mathf.RoundToInt(height * scale));
 
+            ScreenOrientation orientation = Screen.orientation;
+            bool isPortrait = Screen.width < Screen.height;
+            bool shouldRotate = isPortrait && targetWidth > targetHeight;
+
+            XRCpuImage.Transformation transformation;
+            if (shouldRotate)
+            {
+                // Portrait rotation is applied in the CPU loop below from native top-down rows.
+                transformation = XRCpuImage.Transformation.None;
+            }
+            else if (orientation == ScreenOrientation.LandscapeRight)
+            {
+                // LandscapeRight is rotated 180 deg from native LandscapeLeft sensor; combined with
+                // top-down -> bottom-up Texture2D conversion, only horizontal mirroring is needed.
+                transformation = XRCpuImage.Transformation.MirrorY;
+            }
+            else
+            {
+                // Native XRCpuImage rows are top-down while Texture2D rows are bottom-up.
+                transformation = XRCpuImage.Transformation.MirrorX;
+            }
+
             var conversionParams = new XRCpuImage.ConversionParams
             {
                 inputRect = new RectInt(0, 0, width, height),
                 outputDimensions = new Vector2Int(targetWidth, targetHeight),
                 outputFormat = TextureFormat.RGBA32,
-                transformation = XRCpuImage.Transformation.None
+                transformation = transformation
             };
 
             int size = cpuImage.GetConvertedDataSize(conversionParams);
@@ -511,11 +533,11 @@ public class NativeCameraController
             {
                 cpuImage.Convert(conversionParams, nativeBuffer);
 
-                bool shouldRotate = Screen.width < Screen.height && targetWidth > targetHeight;
                 if (shouldRotate)
                 {
                     int finalWidth = targetHeight;
                     int finalHeight = targetWidth;
+                    bool upsideDown = orientation == ScreenOrientation.PortraitUpsideDown;
 
                     using (var rotatedBuffer = new NativeArray<byte>(size, Allocator.Temp))
                     {
@@ -524,13 +546,27 @@ public class NativeCameraController
                             uint* src = (uint*)NativeArrayUnsafeUtility.GetUnsafeReadOnlyPtr(nativeBuffer);
                             uint* dst = (uint*)NativeArrayUnsafeUtility.GetUnsafePtr(rotatedBuffer);
 
-                            for (int y = 0; y < targetHeight; y++)
+                            if (upsideDown)
                             {
-                                int srcRowOffset = y * targetWidth;
-                                int dstCol = targetHeight - 1 - y;
-                                for (int x = 0; x < targetWidth; x++)
+                                for (int y = 0; y < targetHeight; y++)
                                 {
-                                    dst[(targetWidth - 1 - x) * finalWidth + dstCol] = src[srcRowOffset + x];
+                                    int srcRowOffset = y * targetWidth;
+                                    for (int x = 0; x < targetWidth; x++)
+                                    {
+                                        dst[x * finalWidth + y] = src[srcRowOffset + x];
+                                    }
+                                }
+                            }
+                            else
+                            {
+                                for (int y = 0; y < targetHeight; y++)
+                                {
+                                    int srcRowOffset = y * targetWidth;
+                                    int dstCol = targetHeight - 1 - y;
+                                    for (int x = 0; x < targetWidth; x++)
+                                    {
+                                        dst[(targetWidth - 1 - x) * finalWidth + dstCol] = src[srcRowOffset + x];
+                                    }
                                 }
                             }
                         }
