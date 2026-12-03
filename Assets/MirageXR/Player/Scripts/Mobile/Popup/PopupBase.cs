@@ -26,6 +26,11 @@ public abstract class PopupBase : MonoBehaviour
 
     public virtual void Close()
     {
+        if (_isMarkedToDelete)
+        {
+            return;
+        }
+
         _isMarkedToDelete = true;
         _onClose?.Invoke(this);
     }

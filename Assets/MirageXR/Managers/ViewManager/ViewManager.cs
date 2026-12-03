@@ -6,7 +6,7 @@ using LearningExperienceEngine.NewDataModel;
 using MirageXR.View;
 using UnityEngine;
 using UnityEngine.Rendering.Universal;
-#if UNITY_VISIONOS && !UNITY_EDITOR
+#if UNITY_VISIONOS
 using UnityEngine.EventSystems;
 using UnityEngine.InputSystem.UI;
 using UnityEngine.XR.Interaction.Toolkit.UI;
@@ -76,7 +76,7 @@ namespace MirageXR
             xrManager.OnXRActivated += OnXRActivated;
 
             CreateCamera();
-#if UNITY_VISIONOS && !UNITY_EDITOR
+#if UNITY_VISIONOS
             ConfigureVisionOSInputModule();
 #endif
             CreateUiView();
@@ -135,7 +135,7 @@ namespace MirageXR
             _uiView = Object.Instantiate(prefab);
         }
 
-#if UNITY_VISIONOS && !UNITY_EDITOR
+#if UNITY_VISIONOS
         private static void ConfigureVisionOSInputModule()
         {
             var eventSystem = EventSystem.current ?? Object.FindFirstObjectByType<EventSystem>();

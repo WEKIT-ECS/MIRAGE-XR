@@ -15,6 +15,8 @@ MonoBehaviour:
   <Enabled>k__BackingField: 1
   <Dsn>k__BackingField: https://b23911205078e7a81bf1489e8aa0fabe@o4506320008118272.ingest.us.sentry.io/4506320009428992
   <CaptureInEditor>k__BackingField: 0
+  <EnableErrorEventThrottling>k__BackingField: 0
+  <ThrottleDedupeWindow>k__BackingField: 1000
   <EnableLogDebouncing>k__BackingField: 0
   <DebounceTimeLog>k__BackingField: 1000
   <DebounceTimeWarning>k__BackingField: 1000
@@ -35,11 +37,26 @@ MonoBehaviour:
   <MaxViewHierarchyRootObjects>k__BackingField: 100
   <MaxViewHierarchyObjectChildCount>k__BackingField: 20
   <MaxViewHierarchyDepth>k__BackingField: 10
+  <AutoFrameMetrics>k__BackingField: 0
+  <FrameMetricsIntervalSeconds>k__BackingField: 1
+  <AutoMemoryMetrics>k__BackingField: 0
+  <AutoGcMetrics>k__BackingField: 0
+  <AutoNetworkMetrics>k__BackingField: 0
+  <MemoryMetricsIntervalSeconds>k__BackingField: 60
+  <GcMetricsIntervalSeconds>k__BackingField: 60
+  <NetworkMetricsIntervalSeconds>k__BackingField: 10
+  <EnableStructuredLogging>k__BackingField: 0
+  <StructuredLogOnDebugLog>k__BackingField: 0
+  <StructuredLogOnDebugLogWarning>k__BackingField: 1
+  <StructuredLogOnDebugLogAssertion>k__BackingField: 1
+  <StructuredLogOnDebugLogError>k__BackingField: 1
+  <StructuredLogOnDebugLogException>k__BackingField: 1
+  <AddBreadcrumbsWithStructuredLogs>k__BackingField: 0
   <BreadcrumbsForLogs>k__BackingField: 1
   <BreadcrumbsForWarnings>k__BackingField: 1
   <BreadcrumbsForAsserts>k__BackingField: 1
   <BreadcrumbsForErrors>k__BackingField: 1
-  <BreadcrumbsForExceptions>k__BackingField: 1
+  <CaptureLogErrorEvents>k__BackingField: 1
   <MaxBreadcrumbs>k__BackingField: 100
   <ReportAssembliesMode>k__BackingField: 1
   <SendDefaultPii>k__BackingField: 0
@@ -52,6 +69,8 @@ MonoBehaviour:
   <MaxQueueItems>k__BackingField: 30
   <AnrDetectionEnabled>k__BackingField: 1
   <AnrTimeout>k__BackingField: 5000
+  <EnableAppHangTracking>k__BackingField: 0
+  <AppHangTimeout>k__BackingField: 5000
   <CaptureFailedRequests>k__BackingField: 1
   <FailedRequestStatusCodes>k__BackingField: f401000057020000
   <FilterBadGatewayExceptions>k__BackingField: 1
@@ -61,13 +80,20 @@ MonoBehaviour:
   <AndroidNativeSupportEnabled>k__BackingField: 1
   <NdkIntegrationEnabled>k__BackingField: 1
   <NdkScopeSyncEnabled>k__BackingField: 1
+  <PostGenerateGradleProjectCallbackOrder>k__BackingField: 1
   <WindowsNativeSupportEnabled>k__BackingField: 1
   <MacosNativeSupportEnabled>k__BackingField: 1
   <LinuxNativeSupportEnabled>k__BackingField: 1
+  <XboxNativeSupportEnabled>k__BackingField: 1
+  <PlayStationNativeSupportEnabled>k__BackingField: 1
+  <SwitchNativeSupportEnabled>k__BackingField: 1
   <Il2CppLineNumberSupportEnabled>k__BackingField: 1
-  <RuntimeOptionsConfiguration>k__BackingField: {fileID: 0}
-  <BuildTimeOptionsConfiguration>k__BackingField: {fileID: 11400000, guid: 8f2d5bc4222c44080987761d12a6a4d1,
-    type: 2}
+  <Experimental>k__BackingField:
+    <MacosBackend>k__BackingField: 0
+    <WindowsBackend>k__BackingField: 0
+    <LinuxBackend>k__BackingField: 0
+    <EnableNativeAppHangTracking>k__BackingField: 0
+  <OptionsConfiguration>k__BackingField: {fileID: 0}
   <Debug>k__BackingField: 1
   <DebugOnlyInEditor>k__BackingField: 1
   <DiagnosticLevel>k__BackingField: 2

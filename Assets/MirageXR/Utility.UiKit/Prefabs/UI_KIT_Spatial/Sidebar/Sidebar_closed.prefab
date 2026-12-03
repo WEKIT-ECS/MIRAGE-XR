@@ -404,7 +404,6 @@ GameObject:
   serializedVersion: 6
   m_Component:
   - component: {fileID: 2330576134286935728}
-  - component: {fileID: 8071271441497732009}
   - component: {fileID: 8934195744230915553}
   m_Layer: 0
   m_Name: RecordButtonVITep
@@ -435,26 +434,6 @@ RectTransform:
   m_AnchoredPosition: {x: -227.98834, y: 269.95172}
   m_SizeDelta: {x: 300.6891, y: 100}
   m_Pivot: {x: 0.5, y: 0.5}
---- !u!114 &8071271441497732009
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 3262293064806774195}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 3677ae2ba95894f61adfed25a551da62, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: 
-  _btnRecord: {fileID: 2334851738998719862}
-  _btnSendRecord: {fileID: 1098528378656163020}
-  _Record: {fileID: 2947346328799054746}
-  _SendRecord: {fileID: 558126578670422560}
-  _Loading: {fileID: 1374832971667335141}
-  _maxRecordTime: 15
-  responseClip: {fileID: 8934195744230915553}
-  sampleRate: 44100
 --- !u!82 &8934195744230915553
 AudioSource:
   m_ObjectHideFlags: 0
