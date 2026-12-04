@@ -337,6 +337,45 @@ namespace MirageXR.Tests.EditorTests
         }
 
         [Test]
+        public void ComputeFallbackAvailableBytes_EditorWithHighRss_NeverCollapsesToZero()
+        {
+            // 32 GB workstation, Editor process using 12 GB (previously: min(16 GB, 8 GB) - 12 GB -> 0).
+            long avail32 = PlatformMemoryProvider.ComputeFallbackAvailableBytes(32768L * MB, 12288L * MB, isEditorOrDesktop: true, isVisionOS: false);
+            Assert.AreEqual(24576L * MB - 12288L * MB, avail32);
+
+            // Pathological usage exceeding 75% of RAM still keeps a 25% floor on desktop hosts.
+            long availFloor = PlatformMemoryProvider.ComputeFallbackAvailableBytes(16384L * MB, 15000L * MB, isEditorOrDesktop: true, isVisionOS: false);
+            Assert.AreEqual(4096L * MB, availFloor);
+
+            // Unknown total RAM still yields a positive desktop budget.
+            Assert.Greater(PlatformMemoryProvider.ComputeFallbackAvailableBytes(0, 0, isEditorOrDesktop: true, isVisionOS: false), 0L);
+        }
+
+        [Test]
+        public void ComputeFallbackAvailableBytes_DeviceCapsRespectPlatformLimits()
+        {
+            // visionOS device fallback: 5 GB Jetsam cap minus usage.
+            long vision = PlatformMemoryProvider.ComputeFallbackAvailableBytes(16384L * MB, 2048L * MB, isEditorOrDesktop: false, isVisionOS: true);
+            Assert.AreEqual(5120L * MB - 2048L * MB, vision);
+
+            // Mobile device fallback: 60% of RAM minus usage, clamped to 0.
+            long mobile = PlatformMemoryProvider.ComputeFallbackAvailableBytes(4096L * MB, 3000L * MB, isEditorOrDesktop: false, isVisionOS: false);
+            Assert.AreEqual(0L, mobile);
+        }
+
+        [Test]
+        public void PlatformMemoryProvider_LiveHostQuery_ReturnsPositiveHeadroom()
+        {
+            var snapshot = PlatformMemoryProvider.Default.GetMemorySnapshot();
+            Assert.Greater(snapshot.AvailableBytes, 0L, "Available memory must not be 0 in the Editor/host.");
+            Assert.Greater(snapshot.TotalBytes, 0L, "Total physical memory must be detected.");
+            Assert.LessOrEqual(snapshot.AvailableBytes, snapshot.TotalBytes);
+
+            long budget = AssetMemoryGuard.Default.GetSafeBudgetBytes(out _, out _);
+            Assert.Greater(budget, 0L, "Safe budget must be positive on a host with available memory.");
+        }
+
+        [Test]
         public void CacheRequestAndFetchRequest_PreserveOptionalMaxDownloadBytes()
         {
             var defaultReq = new CacheRequest("https://example.com/a.glb");
