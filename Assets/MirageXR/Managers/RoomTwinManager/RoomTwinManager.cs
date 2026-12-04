@@ -231,6 +231,12 @@ namespace MirageXR
 
         public async UniTask<bool> AssignDigitalTwinAsync(string scanId, bool isDefaultUrl = false)
         {
+            if (string.IsNullOrWhiteSpace(scanId))
+            {
+                Debug.LogWarning("[RoomTwinManager] Ignoring request to assign a digital twin without an id.", this);
+                return false;
+            }
+
             _currentDigitalTwinId = scanId;
             _digitalTwinLocation = LearningExperienceEngine.DataModel.Location.GetIdentityLocation();
             _roomTwinStyle = RoomTwinStyle.FullTwin;
@@ -367,12 +373,13 @@ namespace MirageXR
                 if (webRequest.result == UnityWebRequest.Result.Success)
                 {
                     AvatarListReponse avatars = JsonConvert.DeserializeObject<AvatarListReponse>(webRequest.downloadHandler.text);
+                    avatars.Data.RemoveAll(string.IsNullOrWhiteSpace);
                     avatars.Data.Sort();
                     return avatars.Data.ToArray();
                 }
                 else
                 {
-                    Debug.LogError("Error fetching avatar list: " + webRequest.error);
+                    Debug.LogError("Error fetching room scan list: " + webRequest.error);
                     return new string[0];
                 }
             }
@@ -393,6 +400,12 @@ namespace MirageXR
             if (_fileCacheService == null)
             {
                 Debug.LogError("[RoomTwinManager] Not initialized, cannot load environment models.", this);
+                return false;
+            }
+
+            if (string.IsNullOrWhiteSpace(id))
+            {
+                Debug.LogWarning("[RoomTwinManager] Ignoring request to load a room model without an id.", this);
                 return false;
             }
 

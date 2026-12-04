@@ -1,7 +1,6 @@
 using Newtonsoft.Json;
 using System.Collections.Generic;
 using System.IO;
-using System.Linq;
 using UnityEngine;
 
 namespace MirageXR
@@ -13,7 +12,11 @@ namespace MirageXR
 
         private string LibraryPath { get => Path.Combine(Application.persistentDataPath, LibraryFileName); }
 
-        public List<string> LibraryContent { get; private set; } = new List<string>();
+        private IdLibrary _library;
+
+        private IdLibrary Library => _library ??= new IdLibrary(GetId);
+
+        public List<string> LibraryContent => Library.Ids;
 
         protected virtual void Awake()
         {
@@ -22,16 +25,16 @@ namespace MirageXR
 
         public virtual void Load()
         {
+            List<string> stored = null;
             if (File.Exists(LibraryPath))
             {
                 string json = File.ReadAllText(LibraryPath);
-                LibraryContent = JsonConvert.DeserializeObject<List<string>>(json);
-                LibraryContent = ConvertToIds(LibraryContent);
+                stored = JsonConvert.DeserializeObject<List<string>>(json);
             }
-            else
+
+            if (Library.Load(stored, DefaultContentId))
             {
-                LibraryContent = new List<string>();
-                Add(DefaultContentId);
+                Save();
             }
         }
 
@@ -41,44 +44,27 @@ namespace MirageXR
             File.WriteAllText(LibraryPath, json);
         }
 
-        // conversion function for backwards compatibility
-        // converts full URLs to the new save format which only stores the IDs
-        private List<string> ConvertToIds(List<string> mixedFormatList)
-        {
-            HashSet<string> uniqueIds = new HashSet<string>();
-            foreach (string entry in mixedFormatList)
-            {
-                string id = GetId(entry);
-                uniqueIds.Add(id);
-            }
-            return uniqueIds.ToList();
-        }
-
         protected abstract string GetId(string entry);
 
         public virtual void Add(string elementId)
         {
-            elementId = GetId(elementId);
-            // if it is already in the list, re-insert it at the front
-            if (LibraryContent.Contains(elementId))
+            if (Library.Add(elementId))
             {
-                LibraryContent.Remove(elementId);
+                Save();
             }
-            LibraryContent.Insert(0, elementId);
-            Save();
         }
 
         public void Remove(string elementId)
         {
-            elementId = GetId(elementId);
-            LibraryContent.Remove(elementId);
-            Save();
+            if (Library.Remove(elementId))
+            {
+                Save();
+            }
         }
 
         public bool Contains(string elementId)
         {
-            elementId = GetId(elementId);
-            return LibraryContent.Contains(elementId);
+            return Library.Contains(elementId);
         }
     }
 }
