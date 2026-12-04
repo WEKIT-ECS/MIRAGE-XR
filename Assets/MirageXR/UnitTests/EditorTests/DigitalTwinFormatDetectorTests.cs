@@ -13,7 +13,7 @@ namespace MirageXR.Tests.EditorTests
         private static byte[] GzipCompress(byte[] payload)
         {
             using var output = new MemoryStream();
-            using (var gzip = new GZipStream(output, CompressionLevel.Fastest, leaveOpen: true))
+            using (var gzip = new GZipStream(output, System.IO.Compression.CompressionLevel.Fastest, leaveOpen: true))
             {
                 gzip.Write(payload, 0, payload.Length);
             }
