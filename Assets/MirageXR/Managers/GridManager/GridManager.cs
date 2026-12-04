@@ -15,13 +15,16 @@ public class GridManager : MonoBehaviour, IDisposable
     [SerializeField] private PlacementGrid _gridPrefab;
     [SerializeField] private GridLines _gridLinesPrefab;
     [SerializeField] private Material _ghostMaterial;
+    [SerializeField] private GameObject _locatorArrowPrefab;
 
     private PlacementGrid _grid;
     private ManipulationController _manipulationController;
+    private TaskStationLocator _taskStationLocator;
     private bool _gridEnabled = true;
     private bool _snapEnabled = true;
     private bool _snapToSurface = false;
     private bool _showMesh = true;
+    private bool _showTaskStationLocator = true;
     private bool _showOriginalObject = false;
     private bool _useObjectCenter = false;
     private float _cellWidth = 10f;
@@ -74,6 +77,8 @@ public class GridManager : MonoBehaviour, IDisposable
 
     public bool showMesh => _showMesh;
 
+    public bool showTaskStationLocator => _showTaskStationLocator;
+
     public bool showOriginalObject => _showOriginalObject;
 
     public bool useObjectCenter => _useObjectCenter;
@@ -107,6 +112,7 @@ public class GridManager : MonoBehaviour, IDisposable
         _snapEnabled = LearningExperienceEngine.UserSettings.snapToGrid;
         _snapToSurface = LearningExperienceEngine.UserSettings.snapToSurface;
         _showMesh = LearningExperienceEngine.UserSettings.showMesh;
+        _showTaskStationLocator = LearningExperienceEngine.UserSettings.showTaskStationLocator;
         _cellWidth = LearningExperienceEngine.UserSettings.gridCellWidth;
         _angleStep = LearningExperienceEngine.UserSettings.gridAngleStep;
         _scaleStep = LearningExperienceEngine.UserSettings.gridScaleStep;
@@ -131,6 +137,13 @@ public class GridManager : MonoBehaviour, IDisposable
 
         _manipulationController = gameObject.AddComponent<ManipulationController>();
         _manipulationController.Initialization(this, _gridLinesPrefab);
+
+        _taskStationLocator = gameObject.GetComponent<TaskStationLocator>();
+        if (_taskStationLocator == null)
+        {
+            _taskStationLocator = gameObject.AddComponent<TaskStationLocator>();
+        }
+        _taskStationLocator.Initialize(_locatorArrowPrefab, _showTaskStationLocator);
 
         UpdateAnchorFallbackFloorLevel();
 
@@ -247,6 +260,13 @@ public class GridManager : MonoBehaviour, IDisposable
         _showMesh = value;
         LearningExperienceEngine.UserSettings.showMesh = _showMesh;
         UpdateMeshVisibility();
+    }
+
+    public void SetShowTaskStationLocator(bool value)
+    {
+        _showTaskStationLocator = value;
+        LearningExperienceEngine.UserSettings.showTaskStationLocator = _showTaskStationLocator;
+        _taskStationLocator?.SetLocatorEnabled(_showTaskStationLocator);
     }
 
     public void UpdateMeshVisibility()
@@ -479,6 +499,7 @@ public class GridManager : MonoBehaviour, IDisposable
             floorManager.OnFloorLevelChanged -= OnFloorLevelChanged;
         }
         _manipulationController?.Dispose();
+        _taskStationLocator?.Dispose();
     }
 
     private void OnDestroy()

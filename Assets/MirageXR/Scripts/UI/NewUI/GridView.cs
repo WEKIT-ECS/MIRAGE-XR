@@ -15,6 +15,7 @@ public class GridView : PopupBase
     [SerializeField] private Toggle _activateGridToggle;
     [SerializeField] private Toggle _snapToGridToggle;
     [SerializeField] private Toggle _showMeshToggle;
+    [SerializeField] private Toggle _taskStationLocatorToggle;
     [SerializeField] private Toggle _showOriginalObjectToggle;
     [SerializeField] private Toggle _useObjectCenterToggle;
     [SerializeField] private GameObject _templatePrefab;
@@ -36,6 +37,10 @@ public class GridView : PopupBase
         {
             _showMeshToggle.isOn = gridManager.showMesh;
         }
+        if (_taskStationLocatorToggle != null)
+        {
+            _taskStationLocatorToggle.isOn = gridManager.showTaskStationLocator;
+        }
         _showOriginalObjectToggle.isOn = gridManager.showOriginalObject;
         _useObjectCenterToggle.isOn = gridManager.useObjectCenter;
 
@@ -49,6 +54,10 @@ public class GridView : PopupBase
         if (_showMeshToggle != null)
         {
             _showMeshToggle.onValueChanged.AddListener(OnShowMeshValueChanged);
+        }
+        if (_taskStationLocatorToggle != null)
+        {
+            _taskStationLocatorToggle.onValueChanged.AddListener(OnTaskStationLocatorValueChanged);
         }
         _showOriginalObjectToggle.onValueChanged.AddListener(OnShowOriginalObjectValueChanged);
         _useObjectCenterToggle.onValueChanged.AddListener(OnUseObjectCenterValueChanged);
@@ -104,6 +113,11 @@ public class GridView : PopupBase
     private void OnShowMeshValueChanged(bool value)
     {
         gridManager.SetShowMesh(value);
+    }
+
+    private void OnTaskStationLocatorValueChanged(bool value)
+    {
+        gridManager.SetShowTaskStationLocator(value);
     }
 
     private void OnUseObjectCenterValueChanged(bool value)
