@@ -41,11 +41,24 @@ public func MirageXR_VisionOS_LoadGaussianSplat(
     _ shDegree: Int32,
     _ strideBytes: Int32,
     _ dataPtr: UnsafeRawPointer?,
-    _ byteLength: Int64
+    _ byteLength: Int64,
+    _ chunkCountsPtr: UnsafePointer<Int32>?,
+    _ chunkCount: Int32
 ) -> Int32 {
     guard let hostClass = resolveHostClass(), let dataPtr, byteLength > 0 else {
         return 0
     }
+
+    var chunks: [NSNumber] = []
+    if let chunkCountsPtr, chunkCount > 0 {
+        chunks.reserveCapacity(Int(chunkCount))
+        for i in 0..<Int(chunkCount) {
+            chunks.append(NSNumber(value: chunkCountsPtr[i]))
+        }
+    } else if splatCount > 0 {
+        chunks.append(NSNumber(value: splatCount))
+    }
+
     let params: NSDictionary = [
         "handleId": NSNumber(value: handleId),
         "parentInstanceId": NSNumber(value: parentInstanceId),
@@ -54,12 +67,34 @@ public func MirageXR_VisionOS_LoadGaussianSplat(
         "strideBytes": NSNumber(value: strideBytes),
         "dataPtr": NSValue(pointer: dataPtr),
         "byteLength": NSNumber(value: byteLength),
+        "chunkCounts": chunks as NSArray,
     ]
     let result = hostClass.perform(
         Selector(("loadGaussianSplat:")),
         with: params
     )?.takeUnretainedValue() as? NSNumber
     return (result?.boolValue ?? false) ? 1 : 0
+}
+
+@_cdecl("MirageXR_VisionOS_GetLastGaussianSplatError")
+public func MirageXR_VisionOS_GetLastGaussianSplatError(
+    _ buffer: UnsafeMutablePointer<CChar>?,
+    _ bufferCapacity: Int32
+) -> Int32 {
+    guard let hostClass = resolveHostClass(), let buffer, bufferCapacity > 1 else {
+        return 0
+    }
+    guard let message = hostClass.perform(Selector(("lastErrorMessage")))?.takeUnretainedValue() as? NSString else {
+        buffer[0] = 0
+        return 0
+    }
+    let utf8 = Array((message as String).utf8)
+    let copyLen = min(utf8.count, Int(bufferCapacity) - 1)
+    for i in 0..<copyLen {
+        buffer[i] = CChar(bitPattern: utf8[i])
+    }
+    buffer[copyLen] = 0
+    return Int32(copyLen)
 }
 
 @_cdecl("MirageXR_VisionOS_SetGaussianSplatVisible")

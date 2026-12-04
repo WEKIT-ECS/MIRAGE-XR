@@ -36,13 +36,20 @@ namespace MirageXR
         /// <summary>Whether the buffer was decoded via the zero-GC streaming GZip path.</summary>
         public bool UsedStreamingDecoder { get; }
 
+        /// <summary>
+        /// Splat counts for each spatially coherent contiguous chunk in the buffer (each &lt;=
+        /// <see cref="VisionOSGaussianSplatBufferPacker.MaxRealityKitSplatsPerChunk"/>, summing to <see cref="Count"/>).
+        /// </summary>
+        public int[] ChunkCounts { get; }
+
         public PackedRealityKitSplatBuffer(
             int count,
             int shDegree,
             int strideBytes,
             long byteLength,
             IntPtr dataPtr,
-            bool usedStreamingDecoder)
+            bool usedStreamingDecoder,
+            int[] chunkCounts = null)
         {
             Count = count;
             ShDegree = shDegree;
@@ -50,6 +57,7 @@ namespace MirageXR
             ByteLength = byteLength;
             _dataPtr = dataPtr;
             UsedStreamingDecoder = usedStreamingDecoder;
+            ChunkCounts = chunkCounts ?? (count > 0 ? new[] { count } : Array.Empty<int>());
         }
 
         public void Dispose()
@@ -76,24 +84,33 @@ namespace MirageXR
     /// Decodes Niantic SPZ Gaussian Splats into a compact, 16-byte-aligned unmanaged buffer in
     /// RealityKit's right-handed RUB frame for <c>VisionOSGaussianSplatHost.swift</c>.
     ///
-    /// Record layout per splat (all non-position attributes stored as IEEE-754 Float16):
+    /// Record layout per splat (all non-position attributes stored as IEEE-754 Float16, cleanly
+    /// 4-/8-/16-byte aligned with zero extra stride overhead):
     /// <list type="bullet">
-    ///   <item>offset 0 (12 B): <c>position</c> (<c>.float3</c>, RUB)</item>
-    ///   <item>offset 12 (6 B): <c>scale</c> (<c>.half3</c>, log-space for <c>scaleActivation = .exponential</c>)</item>
-    ///   <item>offset 18 (2 B): <c>opacity</c> (<c>.half</c>, linear [0, 1] for <c>opacityActivation = .identity</c>)</item>
-    ///   <item>offset 20 (8 B): <c>rotation</c> (<c>.half4</c>, normalized scalar-first w,x,y,z in RUB)</item>
-    ///   <item>offset 28 (6 * (shDegree+1)^2 B): <c>sphericalHarmonics</c> (<c>.half3</c>, channel-major)</item>
+    ///   <item>offset  0 (12 B): <c>position</c> (<c>.float3</c>, RUB, 16-byte aligned)</item>
+    ///   <item>offset 12 ( 2 B): <c>opacity</c> (<c>.half</c>, linear [0, 1], 4-byte aligned + 2 B zero pad)</item>
+    ///   <item>offset 16 ( 8 B): <c>rotation</c> (<c>.half4</c>, normalized scalar-first w,x,y,z in RUB, 16-byte aligned)</item>
+    ///   <item>offset 24 ( 6 B): <c>scale</c> (<c>.half3</c>, log-space for <c>scaleActivation = .exponential</c>, 8-byte aligned + 2 B zero pad)</item>
+    ///   <item>offset 32 (6 * (shDegree+1)^2 B): <c>sphericalHarmonics</c> (<c>.half3</c>, channel-major, 16-byte aligned)</item>
     ///   <item>trailing bytes to 16-byte multiple: zero padding (stride = 48 / 64 / 96 / 128 bytes)</item>
     /// </list>
     /// </summary>
     public static unsafe class VisionOSGaussianSplatBufferPacker
     {
         public const int MaxRealityKitShDegree = 3;
-        public const int OffsetPosition = 0;   // 3 * float  = 12 bytes
-        public const int OffsetScale = 12;     // 3 * half   =  6 bytes (log-space)
-        public const int OffsetOpacity = 18;   // 1 * half   =  2 bytes (linear [0, 1])
-        public const int OffsetRotation = 20;  // 4 * half   =  8 bytes (w, x, y, z)
-        public const int OffsetSh = 28;        // 3 * (deg+1)^2 * half
+
+        /// <summary>
+        /// Maximum splats per <c>GaussianSplatResource.BufferResource</c> enforced by visionOS 27.2 RealityKit
+        /// (<c>ResourceError: "Implementation currently supports a maximum of 400,000 points"</c>).
+        /// Larger clouds are spatially partitioned in-place into contiguous chunks of at most this size.
+        /// </summary>
+        public const int MaxRealityKitSplatsPerChunk = 400_000;
+
+        public const int OffsetPosition = 0;   // 3 * float  = 12 bytes (16-byte aligned)
+        public const int OffsetOpacity = 12;   // 1 * half   =  2 bytes (4-byte aligned, +2 B zero pad)
+        public const int OffsetRotation = 16;  // 4 * half   =  8 bytes (16-byte aligned)
+        public const int OffsetScale = 24;     // 3 * half   =  6 bytes (8-byte aligned, +2 B zero pad)
+        public const int OffsetSh = 32;        // 3 * (deg+1)^2 * half  (16-byte aligned)
 
         // Conservative ceiling to prevent runaway memory allocations from malformed headers.
         public const int DefaultMaxSplatCount = 10_000_000;
@@ -265,11 +282,15 @@ namespace MirageXR
                         }
                     }
 
+                    *(ushort*)(rec + 14) = 0;
+                    *(ushort*)(rec + 30) = 0;
                     for (int p = 0; p < padBytes; p++)
                     {
                         rec[rawRecordBytes + p] = 0;
                     }
                 }
+
+                int[] chunkCounts = PartitionSpatiallyInPlace(ptr, count, strideBytes, MaxRealityKitSplatsPerChunk, CancellationToken.None);
 
                 return new PackedRealityKitSplatBuffer(
                     count,
@@ -277,7 +298,8 @@ namespace MirageXR
                     strideBytes,
                     byteLength,
                     ptr,
-                    usedStreamingDecoder: false);
+                    usedStreamingDecoder: false,
+                    chunkCounts: chunkCounts);
             }
             catch
             {
@@ -366,6 +388,8 @@ namespace MirageXR
                             posPtr[0] = SanitizeFloat(HalfToFloat((ushort)(chunk[src] | (chunk[src + 1] << 8))));
                             posPtr[1] = SanitizeFloat(HalfToFloat((ushort)(chunk[src + 2] | (chunk[src + 3] << 8))));
                             posPtr[2] = SanitizeFloat(HalfToFloat((ushort)(chunk[src + 4] | (chunk[src + 5] << 8))));
+                            *(ushort*)(rec + 14) = 0;
+                            *(ushort*)(rec + 30) = 0;
                             for (int p = 0; p < padBytes; p++)
                             {
                                 rec[rawRecordBytes + p] = 0;
@@ -382,6 +406,8 @@ namespace MirageXR
                             posPtr[0] = Fixed24ToFloat(chunk, src) * fixedScale;
                             posPtr[1] = Fixed24ToFloat(chunk, src + 3) * fixedScale;
                             posPtr[2] = Fixed24ToFloat(chunk, src + 6) * fixedScale;
+                            *(ushort*)(rec + 14) = 0;
+                            *(ushort*)(rec + 30) = 0;
                             for (int p = 0; p < padBytes; p++)
                             {
                                 rec[rawRecordBytes + p] = 0;
@@ -542,18 +568,219 @@ namespace MirageXR
                     }
                 }
 
+                int[] chunkCounts = PartitionSpatiallyInPlace(ptr, count, strideBytes, MaxRealityKitSplatsPerChunk, cancellationToken);
+
                 return new PackedRealityKitSplatBuffer(
                     count,
                     shDegree,
                     strideBytes,
                     byteLength,
                     ptr,
-                    usedStreamingDecoder: true);
+                    usedStreamingDecoder: true,
+                    chunkCounts: chunkCounts);
             }
             catch
             {
                 Marshal.FreeHGlobal(ptr);
                 throw;
+            }
+        }
+
+        /// <summary>
+        /// Partitions packed splat records in-place inside the unmanaged buffer into spatially coherent,
+        /// non-overlapping KD-tree chunks of at most <paramref name="maxSplatsPerChunk"/> splats each.
+        /// Allocates zero additional splat buffer memory and performs zero per-splat GC allocations.
+        /// </summary>
+        public static int[] PartitionSpatiallyInPlace(
+            IntPtr dataPtr,
+            int count,
+            int strideBytes,
+            int maxSplatsPerChunk = MaxRealityKitSplatsPerChunk,
+            CancellationToken cancellationToken = default)
+        {
+            if (count <= 0 || dataPtr == IntPtr.Zero)
+            {
+                return Array.Empty<int>();
+            }
+
+            if (maxSplatsPerChunk <= 0 || count <= maxSplatsPerChunk)
+            {
+                return new[] { count };
+            }
+
+            if (strideBytes <= 0 || (strideBytes & 7) != 0)
+            {
+                throw new ArgumentOutOfRangeException(nameof(strideBytes), "Stride must be a positive multiple of 8 bytes.");
+            }
+
+            int totalChunks = (count + maxSplatsPerChunk - 1) / maxSplatsPerChunk;
+            var result = new int[totalChunks];
+            int resultIndex = 0;
+
+            byte* basePtr = (byte*)dataPtr.ToPointer();
+            int ulongsPerRecord = strideBytes >> 3;
+
+            // Explicit stack for iterative KD-tree splitting (max depth ~ceil(log2(totalChunks)) + 2).
+            var stackStart = new int[64];
+            var stackLength = new int[64];
+            var stackChunks = new int[64];
+            int sp = 0;
+            stackStart[sp] = 0;
+            stackLength[sp] = count;
+            stackChunks[sp] = totalChunks;
+            sp++;
+
+            while (sp > 0)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                sp--;
+                int sliceStart = stackStart[sp];
+                int sliceLength = stackLength[sp];
+                int sliceChunks = stackChunks[sp];
+
+                if (sliceChunks <= 1 || sliceLength <= maxSplatsPerChunk)
+                {
+                    result[resultIndex++] = sliceLength;
+                    continue;
+                }
+
+                int leftChunks = sliceChunks >> 1;
+                int rightChunks = sliceChunks - leftChunks;
+                int leftCount = (int)(((long)sliceLength * leftChunks) / sliceChunks);
+                int maxLeft = leftChunks * maxSplatsPerChunk;
+                int minLeft = Math.Max(1, sliceLength - rightChunks * maxSplatsPerChunk);
+                if (leftCount > maxLeft) leftCount = maxLeft;
+                if (leftCount < minLeft) leftCount = minLeft;
+                int rightCount = sliceLength - leftCount;
+
+                int axis = FindLongestAxis(basePtr, sliceStart, sliceLength, strideBytes);
+                NthElementByAxis(basePtr, sliceStart, sliceStart + sliceLength - 1, sliceStart + leftCount, axis, strideBytes, ulongsPerRecord);
+
+                // Push right first so left is popped first and result[] stays in exact 0..count buffer order.
+                stackStart[sp] = sliceStart + leftCount;
+                stackLength[sp] = rightCount;
+                stackChunks[sp] = rightChunks;
+                sp++;
+
+                stackStart[sp] = sliceStart;
+                stackLength[sp] = leftCount;
+                stackChunks[sp] = leftChunks;
+                sp++;
+            }
+
+            if (resultIndex == totalChunks)
+            {
+                return result;
+            }
+
+            var trimmed = new int[resultIndex];
+            Array.Copy(result, trimmed, resultIndex);
+            return trimmed;
+        }
+
+        private static int FindLongestAxis(byte* basePtr, int start, int length, int strideBytes)
+        {
+            float minX = float.PositiveInfinity, maxX = float.NegativeInfinity;
+            float minY = float.PositiveInfinity, maxY = float.NegativeInfinity;
+            float minZ = float.PositiveInfinity, maxZ = float.NegativeInfinity;
+
+            int end = start + length;
+            for (int i = start; i < end; i++)
+            {
+                float* p = (float*)(basePtr + (long)i * strideBytes + OffsetPosition);
+                float x = p[0];
+                float y = p[1];
+                float z = p[2];
+                if (x < minX) minX = x;
+                if (x > maxX) maxX = x;
+                if (y < minY) minY = y;
+                if (y > maxY) maxY = y;
+                if (z < minZ) minZ = z;
+                if (z > maxZ) maxZ = z;
+            }
+
+            float dx = maxX - minX;
+            float dy = maxY - minY;
+            float dz = maxZ - minZ;
+
+            if (dx >= dy && dx >= dz) return 0;
+            if (dy >= dz) return 1;
+            return 2;
+        }
+
+        private static void NthElementByAxis(
+            byte* basePtr,
+            int lo,
+            int hi,
+            int targetIndex,
+            int axis,
+            int strideBytes,
+            int ulongsPerRecord)
+        {
+            long axisByteOffset = OffsetPosition + axis * sizeof(float);
+
+            while (lo < hi)
+            {
+                int mid = lo + ((hi - lo) >> 1);
+                float a = *(float*)(basePtr + (long)lo * strideBytes + axisByteOffset);
+                float b = *(float*)(basePtr + (long)mid * strideBytes + axisByteOffset);
+                float c = *(float*)(basePtr + (long)hi * strideBytes + axisByteOffset);
+
+                int pivotIdx;
+                if ((a <= b && b <= c) || (c <= b && b <= a)) pivotIdx = mid;
+                else if ((b <= a && a <= c) || (c <= a && a <= b)) pivotIdx = lo;
+                else pivotIdx = hi;
+
+                float pivot = *(float*)(basePtr + (long)pivotIdx * strideBytes + axisByteOffset);
+
+                // 3-way Dutch National Flag partition handles duplicate coordinates in O(N).
+                int lt = lo;
+                int i = lo;
+                int gt = hi;
+                while (i <= gt)
+                {
+                    float val = *(float*)(basePtr + (long)i * strideBytes + axisByteOffset);
+                    if (val < pivot)
+                    {
+                        if (i != lt) SwapRecords(basePtr, i, lt, strideBytes, ulongsPerRecord);
+                        lt++;
+                        i++;
+                    }
+                    else if (val > pivot)
+                    {
+                        if (i != gt) SwapRecords(basePtr, i, gt, strideBytes, ulongsPerRecord);
+                        gt--;
+                    }
+                    else
+                    {
+                        i++;
+                    }
+                }
+
+                if (targetIndex < lt)
+                {
+                    hi = lt - 1;
+                }
+                else if (targetIndex > gt)
+                {
+                    lo = gt + 1;
+                }
+                else
+                {
+                    break;
+                }
+            }
+        }
+
+        private static void SwapRecords(byte* basePtr, int indexA, int indexB, int strideBytes, int ulongsPerRecord)
+        {
+            ulong* a = (ulong*)(basePtr + (long)indexA * strideBytes);
+            ulong* b = (ulong*)(basePtr + (long)indexB * strideBytes);
+            for (int k = 0; k < ulongsPerRecord; k++)
+            {
+                ulong tmp = a[k];
+                a[k] = b[k];
+                b[k] = tmp;
             }
         }
 

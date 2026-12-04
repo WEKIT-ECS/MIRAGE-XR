@@ -2,6 +2,7 @@
 using System;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Threading;
 using Cysharp.Threading.Tasks;
 using MirageXR.MemoryGuard;
@@ -38,7 +39,14 @@ namespace MirageXR
             int shDegree,
             int strideBytes,
             IntPtr dataPtr,
-            long byteLength);
+            long byteLength,
+            int[] chunkCounts,
+            int chunkCount);
+
+        [DllImport("__Internal")]
+        private static extern int MirageXR_VisionOS_GetLastGaussianSplatError(
+            byte[] buffer,
+            int bufferCapacity);
 
         [DllImport("__Internal")]
         private static extern void MirageXR_VisionOS_SetGaussianSplatVisible(int handleId, int visible);
@@ -154,8 +162,10 @@ namespace MirageXR
                     return false;
                 }
 
+                int[] chunkCounts = packed.ChunkCounts ?? new[] { packed.Count };
                 Debug.Log(
-                    $"[VisionOSGaussianSplatRenderer] Decoded '{label}': {packed.Count:N0} splats, SH={packed.ShDegree}, " +
+                    $"[VisionOSGaussianSplatRenderer] Decoded '{label}': {packed.Count:N0} splats, " +
+                    $"{chunkCounts.Length} spatial chunk(s), SH={packed.ShDegree}, " +
                     $"stride={packed.StrideBytes} B, staging={packed.ByteLength / (1024f * 1024f):F1} MB " +
                     $"(streaming={packed.UsedStreamingDecoder}).");
 
@@ -200,18 +210,42 @@ namespace MirageXR
                     packed.ShDegree,
                     packed.StrideBytes,
                     packed.DataPtr,
-                    packed.ByteLength) != 0;
+                    packed.ByteLength,
+                    chunkCounts,
+                    chunkCounts.Length) != 0;
 
                 if (!attached)
                 {
-                    Debug.LogError($"[VisionOSGaussianSplatRenderer] Native RealityKit bridge failed to attach GaussianSplatComponent for '{label}'.");
+                    string nativeError = GetNativeLastError();
+                    string detail = string.IsNullOrEmpty(nativeError) ? string.Empty : $" Reason: {nativeError}";
+                    Debug.LogError($"[VisionOSGaussianSplatRenderer] Native RealityKit bridge failed to attach GaussianSplatComponent for '{label}'.{detail}");
                     return false;
                 }
 
                 _activeHandleId = handleId;
-                Debug.Log($"[VisionOSGaussianSplatRenderer] Attached {packed.Count:N0} splats (SH degree {packed.ShDegree}) to RealityKit Entity for '{label}'.");
+                Debug.Log(
+                    $"[VisionOSGaussianSplatRenderer] Attached {packed.Count:N0} splats across {chunkCounts.Length} spatial chunk(s) " +
+                    $"(SH degree {packed.ShDegree}) to RealityKit Entity for '{label}'.");
                 return true;
             }
+        }
+
+        private static string GetNativeLastError()
+        {
+            try
+            {
+                var buffer = new byte[1024];
+                int len = MirageXR_VisionOS_GetLastGaussianSplatError(buffer, buffer.Length);
+                if (len > 0)
+                {
+                    return Encoding.UTF8.GetString(buffer, 0, Math.Min(len, buffer.Length));
+                }
+            }
+            catch
+            {
+                // Best-effort diagnostics only.
+            }
+            return string.Empty;
         }
 
         public void SetVisible(bool visible)

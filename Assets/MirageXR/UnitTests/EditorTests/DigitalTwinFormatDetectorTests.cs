@@ -234,43 +234,45 @@ namespace MirageXR.Tests.EditorTests
 
             byte[] bytes = CopyBufferBytes(packed);
 
-            // Position (.float3, RUB: flip Z)
+            // Position (.float3, RUB: flip Z) @ offset 0
             Assert.AreEqual(1.5f, BitConverter.ToSingle(bytes, 0), 1e-6f);
             Assert.AreEqual(-2.0f, BitConverter.ToSingle(bytes, 4), 1e-6f);
             Assert.AreEqual(-3.25f, BitConverter.ToSingle(bytes, 8), 1e-6f);
 
-            // Scale (.half3, log-space)
-            Assert.AreEqual(-2.0f, ReadHalf(bytes, 12), 1e-2f);
-            Assert.AreEqual(0.0f, ReadHalf(bytes, 14), 1e-3f);
-            Assert.AreEqual(2.0f, ReadHalf(bytes, 16), 1e-2f);
+            // Opacity (.half, linear) @ offset 12 (+2 B zero pad at 14..16)
+            Assert.AreEqual(0.85f, ReadHalf(bytes, 12), 1e-2f);
+            Assert.AreEqual(0, BitConverter.ToUInt16(bytes, 14));
 
-            // Opacity (.half, linear)
-            Assert.AreEqual(0.85f, ReadHalf(bytes, 18), 1e-2f);
+            // Rotation (.half4, scalar-first WXYZ, Z-flip negates qx and qy) @ offset 16
+            Assert.AreEqual(q.x, ReadHalf(bytes, 16), 1e-2f);
+            Assert.AreEqual(-q.y, ReadHalf(bytes, 18), 1e-2f);
+            Assert.AreEqual(-q.z, ReadHalf(bytes, 20), 1e-2f);
+            Assert.AreEqual(q.w, ReadHalf(bytes, 22), 1e-2f);
 
-            // Rotation (.half4, scalar-first WXYZ, Z-flip negates qx and qy)
-            Assert.AreEqual(q.x, ReadHalf(bytes, 20), 1e-2f);
-            Assert.AreEqual(-q.y, ReadHalf(bytes, 22), 1e-2f);
-            Assert.AreEqual(-q.z, ReadHalf(bytes, 24), 1e-2f);
-            Assert.AreEqual(q.w, ReadHalf(bytes, 26), 1e-2f);
+            // Scale (.half3, log-space) @ offset 24 (+2 B zero pad at 30..32)
+            Assert.AreEqual(-2.0f, ReadHalf(bytes, 24), 1e-2f);
+            Assert.AreEqual(0.0f, ReadHalf(bytes, 26), 1e-3f);
+            Assert.AreEqual(2.0f, ReadHalf(bytes, 28), 1e-2f);
+            Assert.AreEqual(0, BitConverter.ToUInt16(bytes, 30));
 
-            // Channel-major SH (.half3): R[0..3], G[0..3], B[0..3] starting at offset 28
-            Assert.AreEqual(0.4f, ReadHalf(bytes, 28 + 0), 1e-2f);
-            Assert.AreEqual(0.11f, ReadHalf(bytes, 28 + 2), 1e-2f);
-            Assert.AreEqual(-0.12f, ReadHalf(bytes, 28 + 4), 1e-2f);
-            Assert.AreEqual(0.13f, ReadHalf(bytes, 28 + 6), 1e-2f);
+            // Channel-major SH (.half3): R[0..3], G[0..3], B[0..3] starting at offset 32
+            Assert.AreEqual(0.4f, ReadHalf(bytes, 32 + 0), 1e-2f);
+            Assert.AreEqual(0.11f, ReadHalf(bytes, 32 + 2), 1e-2f);
+            Assert.AreEqual(-0.12f, ReadHalf(bytes, 32 + 4), 1e-2f);
+            Assert.AreEqual(0.13f, ReadHalf(bytes, 32 + 6), 1e-2f);
 
-            Assert.AreEqual(0.5f, ReadHalf(bytes, 28 + 8), 1e-2f);
-            Assert.AreEqual(0.21f, ReadHalf(bytes, 28 + 10), 1e-2f);
-            Assert.AreEqual(-0.22f, ReadHalf(bytes, 28 + 12), 1e-2f);
-            Assert.AreEqual(0.23f, ReadHalf(bytes, 28 + 14), 1e-2f);
+            Assert.AreEqual(0.5f, ReadHalf(bytes, 32 + 8), 1e-2f);
+            Assert.AreEqual(0.21f, ReadHalf(bytes, 32 + 10), 1e-2f);
+            Assert.AreEqual(-0.22f, ReadHalf(bytes, 32 + 12), 1e-2f);
+            Assert.AreEqual(0.23f, ReadHalf(bytes, 32 + 14), 1e-2f);
 
-            Assert.AreEqual(0.6f, ReadHalf(bytes, 28 + 16), 1e-2f);
-            Assert.AreEqual(0.31f, ReadHalf(bytes, 28 + 18), 1e-2f);
-            Assert.AreEqual(-0.32f, ReadHalf(bytes, 28 + 20), 1e-2f);
-            Assert.AreEqual(0.33f, ReadHalf(bytes, 28 + 22), 1e-2f);
+            Assert.AreEqual(0.6f, ReadHalf(bytes, 32 + 16), 1e-2f);
+            Assert.AreEqual(0.31f, ReadHalf(bytes, 32 + 18), 1e-2f);
+            Assert.AreEqual(-0.32f, ReadHalf(bytes, 32 + 20), 1e-2f);
+            Assert.AreEqual(0.33f, ReadHalf(bytes, 32 + 22), 1e-2f);
 
-            // Trailing padding bytes [52..64) must be zero.
-            for (int p = 52; p < 64; p++)
+            // Trailing padding bytes [56..64) must be zero.
+            for (int p = 56; p < 64; p++)
             {
                 Assert.AreEqual(0, bytes[p]);
             }
@@ -299,22 +301,24 @@ namespace MirageXR.Tests.EditorTests
             Assert.AreEqual(-2.0f, BitConverter.ToSingle(bytes, 4), 1e-3f);
             Assert.AreEqual(3.25f, BitConverter.ToSingle(bytes, 8), 1e-3f);
 
-            Assert.AreEqual(-2.0f, ReadHalf(bytes, 12), 1e-2f);
-            Assert.AreEqual(0.0f, ReadHalf(bytes, 14), 1e-3f);
-            Assert.AreEqual(2.0f, ReadHalf(bytes, 16), 1e-2f);
+            // Opacity @ 12
+            Assert.AreEqual(204f / 255f, ReadHalf(bytes, 12), 1e-2f);
 
-            Assert.AreEqual(204f / 255f, ReadHalf(bytes, 18), 1e-2f);
-
-            // Identity quaternion scalar-first (1, 0, 0, 0)
-            Assert.AreEqual(1.0f, ReadHalf(bytes, 20), 1e-3f);
+            // Identity quaternion scalar-first (1, 0, 0, 0) @ 16
+            Assert.AreEqual(1.0f, ReadHalf(bytes, 16), 1e-3f);
+            Assert.AreEqual(0.0f, ReadHalf(bytes, 18), 1e-3f);
+            Assert.AreEqual(0.0f, ReadHalf(bytes, 20), 1e-3f);
             Assert.AreEqual(0.0f, ReadHalf(bytes, 22), 1e-3f);
-            Assert.AreEqual(0.0f, ReadHalf(bytes, 24), 1e-3f);
-            Assert.AreEqual(0.0f, ReadHalf(bytes, 26), 1e-3f);
 
-            // DC & first SH rest coeff
-            Assert.AreEqual((178f / 255f - 0.5f) / 0.15f, ReadHalf(bytes, 28 + 0), 1e-2f);
-            Assert.AreEqual(16f / 128f, ReadHalf(bytes, 28 + 2), 1e-2f);
-            Assert.AreEqual(-8f / 128f, ReadHalf(bytes, 28 + 10), 1e-2f);
+            // Scale @ 24
+            Assert.AreEqual(-2.0f, ReadHalf(bytes, 24), 1e-2f);
+            Assert.AreEqual(0.0f, ReadHalf(bytes, 26), 1e-3f);
+            Assert.AreEqual(2.0f, ReadHalf(bytes, 28), 1e-2f);
+
+            // DC & first SH rest coeff @ 32
+            Assert.AreEqual((178f / 255f - 0.5f) / 0.15f, ReadHalf(bytes, 32 + 0), 1e-2f);
+            Assert.AreEqual(16f / 128f, ReadHalf(bytes, 32 + 2), 1e-2f);
+            Assert.AreEqual(-8f / 128f, ReadHalf(bytes, 32 + 10), 1e-2f);
         }
 
         [Test]
@@ -334,7 +338,7 @@ namespace MirageXR.Tests.EditorTests
 
                 byte[] bytes = CopyBufferBytes(packed);
                 Assert.AreEqual(1.5f, BitConverter.ToSingle(bytes, 0), 1e-3f);
-                Assert.AreEqual(1.0f, ReadHalf(bytes, 20), 2e-2f);
+                Assert.AreEqual(1.0f, ReadHalf(bytes, 16), 2e-2f);
             }
             finally
             {
@@ -358,6 +362,109 @@ namespace MirageXR.Tests.EditorTests
             Assert.AreEqual(3, packed.ShDegree);
             Assert.AreEqual(128, packed.StrideBytes);
             Assert.AreEqual(128L, packed.ByteLength);
+        }
+
+        [Test]
+        public void VisionOSBufferPacker_SpatialChunking_PreservesAllSplatsAndSeparatesBoundingBoxes()
+        {
+            const int count = 1000;
+            const int stride = 48;
+            const int maxPerChunk = 110; // yields 10 spatial chunks (mirrors 3.84M / 400k)
+
+            var raw = new byte[count * stride];
+            var rng = new System.Random(42);
+            for (int i = 0; i < count; i++)
+            {
+                int off = i * stride;
+                float x = (float)(rng.NextDouble() * 100.0); // longest axis: X
+                float y = (float)(rng.NextDouble() * 40.0);
+                float z = (float)(rng.NextDouble() * 20.0);
+                Buffer.BlockCopy(BitConverter.GetBytes(x), 0, raw, off + 0, 4);
+                Buffer.BlockCopy(BitConverter.GetBytes(y), 0, raw, off + 4, 4);
+                Buffer.BlockCopy(BitConverter.GetBytes(z), 0, raw, off + 8, 4);
+                // Store unique splat ID in trailing bytes [40..44) to verify lossless permutation.
+                Buffer.BlockCopy(BitConverter.GetBytes(i), 0, raw, off + 40, 4);
+            }
+
+            IntPtr ptr = Marshal.AllocHGlobal(raw.Length);
+            try
+            {
+                Marshal.Copy(raw, 0, ptr, raw.Length);
+                int[] chunks = VisionOSGaussianSplatBufferPacker.PartitionSpatiallyInPlace(ptr, count, stride, maxPerChunk);
+
+                Assert.AreEqual(10, chunks.Length);
+                int sum = 0;
+                foreach (int c in chunks)
+                {
+                    Assert.Greater(c, 0);
+                    Assert.LessOrEqual(c, maxPerChunk);
+                    sum += c;
+                }
+                Assert.AreEqual(count, sum);
+
+                var partitioned = new byte[raw.Length];
+                Marshal.Copy(ptr, partitioned, 0, partitioned.Length);
+
+                // Verify lossless bijection: every original splat ID appears exactly once.
+                var seen = new bool[count];
+                for (int i = 0; i < count; i++)
+                {
+                    int id = BitConverter.ToInt32(partitioned, i * stride + 40);
+                    Assert.GreaterOrEqual(id, 0);
+                    Assert.Less(id, count);
+                    Assert.IsFalse(seen[id], $"Duplicate splat ID {id} after spatial partitioning.");
+                    seen[id] = true;
+                }
+
+                // Verify root KD-tree split along X: max X of left 5 chunks <= min X of right 5 chunks.
+                int leftHalfCount = chunks[0] + chunks[1] + chunks[2] + chunks[3] + chunks[4];
+                float maxLeftX = float.NegativeInfinity;
+                float minRightX = float.PositiveInfinity;
+                for (int i = 0; i < leftHalfCount; i++)
+                {
+                    float x = BitConverter.ToSingle(partitioned, i * stride);
+                    if (x > maxLeftX) maxLeftX = x;
+                }
+                for (int i = leftHalfCount; i < count; i++)
+                {
+                    float x = BitConverter.ToSingle(partitioned, i * stride);
+                    if (x < minRightX) minRightX = x;
+                }
+                Assert.LessOrEqual(maxLeftX, minRightX + 1e-6f);
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(ptr);
+            }
+        }
+
+        [Test]
+        public void VisionOSBufferPacker_SpatialChunking_HandlesIdenticalCoordinates()
+        {
+            const int count = 500;
+            const int stride = 48;
+            const int maxPerChunk = 120;
+
+            IntPtr ptr = Marshal.AllocHGlobal(count * stride);
+            try
+            {
+                var zeros = new byte[count * stride];
+                Marshal.Copy(zeros, 0, ptr, zeros.Length);
+
+                int[] chunks = VisionOSGaussianSplatBufferPacker.PartitionSpatiallyInPlace(ptr, count, stride, maxPerChunk);
+                int sum = 0;
+                foreach (int c in chunks)
+                {
+                    Assert.Greater(c, 0);
+                    Assert.LessOrEqual(c, maxPerChunk);
+                    sum += c;
+                }
+                Assert.AreEqual(count, sum);
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(ptr);
+            }
         }
     }
 }
