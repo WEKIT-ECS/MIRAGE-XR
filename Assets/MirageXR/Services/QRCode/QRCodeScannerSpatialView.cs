@@ -237,7 +237,8 @@ namespace MirageXR
             }
             catch (Exception ex)
             {
-                Debug.LogError($"[QRCodeScannerSpatialView] Error during calibration: {ex.Message}");
+                Debug.LogWarning($"[QRCodeScannerSpatialView] Error during calibration for activity {activityId}");
+                Debug.LogException(ex);
             }
         }
 
