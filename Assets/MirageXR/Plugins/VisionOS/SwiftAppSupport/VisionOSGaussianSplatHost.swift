@@ -1,0 +1,386 @@
+import Foundation
+import Metal
+import PolySpatialRealityKit
+import RealityKit
+
+/// Native visionOS 27.0+ RealityKit Gaussian Splat host compiled into the
+/// `Unity-VisionOS` main app target (via PolySpatial's `SwiftAppSupport` convention),
+/// where `PolySpatialRealityKit.swiftmodule` is available.
+///
+/// Expects compact 16-byte-aligned records produced by `VisionOSGaussianSplatBufferPacker`:
+/// - offset  0 (12 B): position           (`.float3`, RUB, 16-byte aligned)
+/// - offset 12 ( 2 B): opacity            (`.half`,  linear [0, 1], 4-byte aligned, +2 B zero pad)
+/// - offset 16 ( 8 B): rotation           (`.half4`, normalized scalar-first w,x,y,z in RUB, 16-byte aligned)
+/// - offset 24 ( 6 B): scale              (`.half3`, log-space, `scaleActivation = .exponential`, 8-byte aligned, +2 B zero pad)
+/// - offset 32 (6*(deg+1)^2 B): sphericalHarmonics (`.half3`, channel-major, 16-byte aligned)
+///
+/// For point clouds exceeding RealityKit's per-resource limit (currently 400,000 splats on
+/// visionOS 27.2), `VisionOSGaussianSplatBufferPacker` partitions splats in-place into spatially
+/// coherent chunks. Each chunk is attached as a child `Entity` referencing the same single
+/// `LowLevelBuffer` via byte offsets (zero extra GPU memory copy).
+///
+/// Invoked from `UnityFramework` via `VisionOSGaussianSplatBridge.swift` using
+/// `NSClassFromString("MirageXRVisionOSGaussianSplatHost")`.
+@available(visionOS 27.0, *)
+@MainActor
+private final class MirageXRVisionOSGaussianSplatRegistry {
+    static let shared = MirageXRVisionOSGaussianSplatRegistry()
+
+    private static let offsetPosition = 0
+    private static let offsetOpacity = 12
+    private static let offsetRotation = 16
+    private static let offsetScale = 24
+    private static let offsetSh = 32
+    private static let minAdaptiveChunkSize = 50_000
+
+    private struct SplatEntry {
+        let entity: Entity
+        // Retain the single shared LowLevelBuffer for the lifetime of the container Entity because
+        // GaussianSplatResource.BufferResource references it without copying.
+        let buffer: LowLevelBuffer
+    }
+
+    private var entries: [Int32: SplatEntry] = [:]
+    private(set) var lastError: String = ""
+
+    private func recordError(_ message: String) {
+        lastError = message
+        print("[VisionOSGaussianSplatHost] \(message)")
+    }
+
+    func hasPolySpatialEntity(parentInstanceId: Int32) -> Bool {
+        return !PolySpatialWindowManagerAccess.entitiesForUnityInstanceId(id: parentInstanceId).isEmpty
+    }
+
+    func load(
+        handleId: Int32,
+        parentInstanceId: Int32,
+        splatCount: Int,
+        shDegree: Int,
+        strideBytes: Int,
+        dataPtr: UnsafeRawPointer,
+        byteLength: Int,
+        chunkCounts: [Int]
+    ) -> Bool {
+        lastError = ""
+        unload(handleId: handleId)
+
+        let clampedDegree = max(0, min(shDegree, 3))
+        let coeffsPerChannel = (clampedDegree + 1) * (clampedDegree + 1)
+        let minStride = ((Self.offsetSh + coeffsPerChannel * 3 * MemoryLayout<UInt16>.size) + 15) & ~0xF
+
+        guard splatCount > 0, strideBytes >= minStride, (strideBytes & 0xF) == 0, byteLength > 0 else {
+            recordError("Invalid splat payload parameters: count=\(splatCount), stride=\(strideBytes), minStride=\(minStride), byteLength=\(byteLength).")
+            return false
+        }
+
+        let (expectedBytes, overflow) = splatCount.multipliedReportingOverflow(by: strideBytes)
+        guard !overflow, byteLength == expectedBytes else {
+            recordError("Buffer length mismatch: byteLength=\(byteLength), expected=\(expectedBytes).")
+            return false
+        }
+
+        let resolvedChunks: [Int]
+        if chunkCounts.isEmpty {
+            resolvedChunks = [splatCount]
+        } else {
+            let chunkSum = chunkCounts.reduce(0, +)
+            guard chunkSum == splatCount, chunkCounts.allSatisfy({ $0 > 0 }) else {
+                recordError("Chunk counts sum (\(chunkSum)) does not match splatCount (\(splatCount)).")
+                return false
+            }
+            resolvedChunks = chunkCounts
+        }
+
+        let alignedCapacity = (byteLength + 15) & ~0xF
+        if let device = MTLCreateSystemDefaultDevice(), alignedCapacity > device.maxBufferLength {
+            recordError("Requested buffer \(alignedCapacity) B exceeds Metal maxBufferLength \(device.maxBufferLength) B.")
+            return false
+        }
+
+        let parentEntities = PolySpatialWindowManagerAccess.entitiesForUnityInstanceId(id: parentInstanceId)
+        guard let parentEntity = parentEntities.first else {
+            recordError("No PolySpatial RealityKit Entity found for Unity instanceId=\(parentInstanceId).")
+            return false
+        }
+
+        let degree: GaussianSplatResource.SphericalHarmonicDegree
+        switch clampedDegree {
+        case 0: degree = .zero
+        case 1: degree = .first
+        case 2: degree = .second
+        default: degree = .third
+        }
+
+        do {
+            let mb = Double(alignedCapacity) / (1024.0 * 1024.0)
+            print(String(
+                format: "[VisionOSGaussianSplatHost] Allocating LowLevelBuffer: %.1f MB (%d splats, %d spatial chunks, SH=%d, stride=%d B).",
+                mb, splatCount, resolvedChunks.count, clampedDegree, strideBytes
+            ))
+
+            let lowLevelBuffer = try LowLevelBuffer(
+                descriptor: .init(capacity: alignedCapacity, sizeMultiple: 16)
+            )
+            lowLevelBuffer.bytesUsed = alignedCapacity
+
+            var copied = false
+            lowLevelBuffer.withUnsafeMutableBytes { dst in
+                guard dst.count >= byteLength, let dstBase = dst.baseAddress else {
+                    recordError("LowLevelBuffer backing store too small: dst=\(dst.count) < byteLength=\(byteLength).")
+                    return
+                }
+                dstBase.copyMemory(from: dataPtr, byteCount: byteLength)
+                if alignedCapacity > byteLength && dst.count >= alignedCapacity {
+                    dstBase.advanced(by: byteLength).initializeMemory(as: UInt8.self, repeating: 0, count: alignedCapacity - byteLength)
+                }
+                copied = true
+            }
+
+            guard copied else {
+                return false
+            }
+
+            let rootEntity = Entity()
+            rootEntity.name = "MirageXR_GaussianSplat_\(handleId)"
+
+            var attachedChunkEntities = 0
+            var splatOffset = 0
+            let useSingleDirectEntity = resolvedChunks.count == 1
+
+            for chunkSize in resolvedChunks {
+                try attachChunkRecursive(
+                    lowLevelBuffer: lowLevelBuffer,
+                    startSplat: splatOffset,
+                    count: chunkSize,
+                    strideBytes: strideBytes,
+                    degree: degree,
+                    rootEntity: rootEntity,
+                    attachDirectlyToRoot: useSingleDirectEntity,
+                    attachedChunkEntities: &attachedChunkEntities
+                )
+                splatOffset += chunkSize
+            }
+
+            parentEntity.addChild(rootEntity)
+            entries[handleId] = SplatEntry(entity: rootEntity, buffer: lowLevelBuffer)
+            print("[VisionOSGaussianSplatHost] Attached \(splatCount) splats across \(attachedChunkEntities) RealityKit GaussianSplatComponent(s).")
+            return true
+        } catch {
+            recordError("Failed to create RealityKit GaussianSplatComponent: \(error)")
+            return false
+        }
+    }
+
+    private func attachChunkRecursive(
+        lowLevelBuffer: LowLevelBuffer,
+        startSplat: Int,
+        count: Int,
+        strideBytes: Int,
+        degree: GaussianSplatResource.SphericalHarmonicDegree,
+        rootEntity: Entity,
+        attachDirectlyToRoot: Bool,
+        attachedChunkEntities: inout Int
+    ) throws {
+        let baseByteOffset = startSplat * strideBytes
+
+        let positionDescriptor = GaussianSplatResource.BufferDescriptor(
+            buffer: lowLevelBuffer,
+            format: .float3,
+            stride: strideBytes,
+            offset: baseByteOffset + Self.offsetPosition
+        )
+        let opacityDescriptor = GaussianSplatResource.BufferDescriptor(
+            buffer: lowLevelBuffer,
+            format: .half,
+            stride: strideBytes,
+            offset: baseByteOffset + Self.offsetOpacity
+        )
+        let rotationDescriptor = GaussianSplatResource.BufferDescriptor(
+            buffer: lowLevelBuffer,
+            format: .half4,
+            stride: strideBytes,
+            offset: baseByteOffset + Self.offsetRotation
+        )
+        let scaleDescriptor = GaussianSplatResource.BufferDescriptor(
+            buffer: lowLevelBuffer,
+            format: .half3,
+            stride: strideBytes,
+            offset: baseByteOffset + Self.offsetScale
+        )
+        let shDescriptor = GaussianSplatResource.BufferDescriptor(
+            buffer: lowLevelBuffer,
+            format: .half3,
+            stride: strideBytes,
+            offset: baseByteOffset + Self.offsetSh
+        )
+
+        do {
+            let bufferResource = try GaussianSplatResource.BufferResource(
+                count: count,
+                position: positionDescriptor,
+                scale: scaleDescriptor,
+                rotation: rotationDescriptor,
+                opacity: opacityDescriptor,
+                sphericalHarmonics: (shDescriptor, degree)
+            )
+
+            let splatResource = GaussianSplatResource(bufferResource)
+            // VisionOSGaussianSplatBufferPacker supplies log-scales in Float16 (for full precision)
+            // and linear opacities in [0, 1].
+            splatResource.scaleActivation = .exponential
+            splatResource.opacityActivation = .identity
+
+            let component = GaussianSplatComponent(splatResource)
+            if attachDirectlyToRoot {
+                rootEntity.components.set(component)
+            } else {
+                let child = Entity()
+                child.name = "Chunk_\(attachedChunkEntities)"
+                child.components.set(component)
+                rootEntity.addChild(child)
+            }
+            attachedChunkEntities += 1
+        } catch {
+            // If RealityKit enforces a lower per-resource cap on a particular OS/device,
+            // adaptively halve this chunk using the same shared LowLevelBuffer.
+            let errorText = "\(error)".lowercased()
+            let looksLikeCountLimit = count > Self.minAdaptiveChunkSize &&
+                (errorText.contains("maximum") || errorText.contains("limit") || errorText.contains("points"))
+            guard looksLikeCountLimit else {
+                throw error
+            }
+
+            let leftCount = count / 2
+            let rightCount = count - leftCount
+            try attachChunkRecursive(
+                lowLevelBuffer: lowLevelBuffer,
+                startSplat: startSplat,
+                count: leftCount,
+                strideBytes: strideBytes,
+                degree: degree,
+                rootEntity: rootEntity,
+                attachDirectlyToRoot: false,
+                attachedChunkEntities: &attachedChunkEntities
+            )
+            try attachChunkRecursive(
+                lowLevelBuffer: lowLevelBuffer,
+                startSplat: startSplat + leftCount,
+                count: rightCount,
+                strideBytes: strideBytes,
+                degree: degree,
+                rootEntity: rootEntity,
+                attachDirectlyToRoot: false,
+                attachedChunkEntities: &attachedChunkEntities
+            )
+        }
+    }
+
+    func setVisible(handleId: Int32, visible: Bool) {
+        entries[handleId]?.entity.isEnabled = visible
+    }
+
+    func unload(handleId: Int32) {
+        guard let entry = entries.removeValue(forKey: handleId) else {
+            return
+        }
+        entry.entity.removeFromParent()
+    }
+}
+
+private func runOnMainActorSync<T>(_ work: @MainActor () -> T) -> T {
+    if Thread.isMainThread {
+        return MainActor.assumeIsolated(work)
+    }
+    return DispatchQueue.main.sync {
+        MainActor.assumeIsolated(work)
+    }
+}
+
+@objc(MirageXRVisionOSGaussianSplatHost)
+public final class MirageXRVisionOSGaussianSplatHost: NSObject {
+    @objc public static func isSupported() -> NSNumber {
+        if #available(visionOS 27.0, *) {
+            return NSNumber(value: true)
+        }
+        return NSNumber(value: false)
+    }
+
+    @objc public static func lastErrorMessage() -> NSString {
+        guard #available(visionOS 27.0, *) else {
+            return "RealityKit GaussianSplatComponent requires visionOS 27.0 or newer." as NSString
+        }
+        let message = runOnMainActorSync {
+            MirageXRVisionOSGaussianSplatRegistry.shared.lastError
+        }
+        return message as NSString
+    }
+
+    @objc public static func hasPolySpatialEntity(_ parentInstanceId: NSNumber) -> NSNumber {
+        guard #available(visionOS 27.0, *) else {
+            return NSNumber(value: false)
+        }
+        let id = parentInstanceId.int32Value
+        let exists = runOnMainActorSync {
+            MirageXRVisionOSGaussianSplatRegistry.shared.hasPolySpatialEntity(parentInstanceId: id)
+        }
+        return NSNumber(value: exists)
+    }
+
+    @objc public static func loadGaussianSplat(_ params: NSDictionary) -> NSNumber {
+        guard #available(visionOS 27.0, *) else {
+            return NSNumber(value: false)
+        }
+        guard
+            let handleId = (params["handleId"] as? NSNumber)?.int32Value,
+            let parentInstanceId = (params["parentInstanceId"] as? NSNumber)?.int32Value,
+            let splatCount = (params["splatCount"] as? NSNumber)?.intValue,
+            let shDegree = (params["shDegree"] as? NSNumber)?.intValue,
+            let strideBytes = (params["strideBytes"] as? NSNumber)?.intValue,
+            let dataPtrValue = params["dataPtr"] as? NSValue,
+            let rawPtr = dataPtrValue.pointerValue,
+            let byteLength = (params["byteLength"] as? NSNumber)?.intValue
+        else {
+            print("[VisionOSGaussianSplatHost] Missing required parameters in loadGaussianSplat.")
+            return NSNumber(value: false)
+        }
+
+        let chunkNumbers = (params["chunkCounts"] as? [NSNumber]) ?? []
+        let chunkCounts = chunkNumbers.map { $0.intValue }
+
+        let loaded = runOnMainActorSync {
+            MirageXRVisionOSGaussianSplatRegistry.shared.load(
+                handleId: handleId,
+                parentInstanceId: parentInstanceId,
+                splatCount: splatCount,
+                shDegree: shDegree,
+                strideBytes: strideBytes,
+                dataPtr: UnsafeRawPointer(rawPtr),
+                byteLength: byteLength,
+                chunkCounts: chunkCounts
+            )
+        }
+        return NSNumber(value: loaded)
+    }
+
+    @objc public static func setGaussianSplatVisible(_ params: NSDictionary) {
+        guard #available(visionOS 27.0, *) else { return }
+        guard
+            let handleId = (params["handleId"] as? NSNumber)?.int32Value,
+            let visible = (params["visible"] as? NSNumber)?.boolValue
+        else {
+            return
+        }
+        runOnMainActorSync {
+            MirageXRVisionOSGaussianSplatRegistry.shared.setVisible(handleId: handleId, visible: visible)
+        }
+    }
+
+    @objc public static func unloadGaussianSplat(_ handleId: NSNumber) {
+        guard #available(visionOS 27.0, *) else { return }
+        let id = handleId.int32Value
+        runOnMainActorSync {
+            MirageXRVisionOSGaussianSplatRegistry.shared.unload(handleId: id)
+        }
+    }
+}

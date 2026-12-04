@@ -27,13 +27,15 @@ namespace MirageXR.FileCache
         /// <param name="destinationPath">Local file the response body is written to.</param>
         /// <param name="ifNoneMatch">ETag of the cached version for a conditional request, or <c>null</c>.</param>
         /// <param name="ifModifiedSince">Last-Modified value of the cached version for a conditional request, or <c>null</c>.</param>
-        public FetchRequest(string url, IReadOnlyDictionary<string, string> headers, string destinationPath, string ifNoneMatch, string ifModifiedSince)
+        /// <param name="maxDownloadBytes">Optional maximum byte size allowed before aborting the download, or <c>null</c>.</param>
+        public FetchRequest(string url, IReadOnlyDictionary<string, string> headers, string destinationPath, string ifNoneMatch, string ifModifiedSince, long? maxDownloadBytes = null)
         {
             Url = url;
             Headers = headers;
             DestinationPath = destinationPath;
             IfNoneMatch = ifNoneMatch;
             IfModifiedSince = ifModifiedSince;
+            MaxDownloadBytes = maxDownloadBytes;
         }
 
         /// <summary>Absolute URL of the file.</summary>
@@ -50,6 +52,9 @@ namespace MirageXR.FileCache
 
         /// <summary>Last-Modified value of the cached version for a conditional request, or <c>null</c>.</summary>
         public string IfModifiedSince { get; }
+
+        /// <summary>Optional upper byte limit for the download; <c>null</c> means unlimited.</summary>
+        public long? MaxDownloadBytes { get; }
 
         /// <summary>True if validators of a cached version are sent, so the server may answer "not modified" (HTTP 304).</summary>
         public bool IsConditional => !string.IsNullOrEmpty(IfNoneMatch) || !string.IsNullOrEmpty(IfModifiedSince);

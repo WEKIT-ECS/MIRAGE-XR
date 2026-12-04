@@ -14,7 +14,8 @@ namespace MirageXR.FileCache
         /// <param name="headers">Request headers (e.g. authorization). They are not part of the cache key.</param>
         /// <param name="fileExtension">Extension of the cached file (e.g. ".glb"), only for readability on disk.</param>
         /// <param name="key">Cache key; defaults to the normalized URL.</param>
-        public CacheRequest(string url, IReadOnlyDictionary<string, string> headers = null, string fileExtension = null, string key = null)
+        /// <param name="maxDownloadBytes">Optional upper byte limit for the download; exceeding it aborts the transfer.</param>
+        public CacheRequest(string url, IReadOnlyDictionary<string, string> headers = null, string fileExtension = null, string key = null, long? maxDownloadBytes = null)
         {
             if (string.IsNullOrWhiteSpace(url))
             {
@@ -25,6 +26,7 @@ namespace MirageXR.FileCache
             Headers = headers ?? NoHeaders;
             FileExtension = fileExtension;
             Key = key ?? CreateKey(url);
+            MaxDownloadBytes = maxDownloadBytes;
         }
 
         /// <summary>Absolute URL the file is downloaded from.</summary>
@@ -38,6 +40,9 @@ namespace MirageXR.FileCache
 
         /// <summary>Identifies the file in the cache: requests with the same key share one entry and one download.</summary>
         public string Key { get; }
+
+        /// <summary>Optional upper byte limit for downloading this asset; <c>null</c> means unlimited.</summary>
+        public long? MaxDownloadBytes { get; }
 
         /// <summary>
         /// Normalizes a URL into a cache key. Scheme, host and port are part of it, so different servers
