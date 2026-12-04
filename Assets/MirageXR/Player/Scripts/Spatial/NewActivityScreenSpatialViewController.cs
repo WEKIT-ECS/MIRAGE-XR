@@ -321,7 +321,8 @@ namespace MirageXR  //TODO: add Spatial namespace
             }
             catch (Exception ex)
             {
-                Debug.LogError($"Failed to duplicate activity: {ex.Message}");
+                Debug.LogWarning($"Failed to duplicate activity '{_activity.Name}' ({_activity.Id})");
+                Debug.LogException(ex);
                 if (DialogWindow.Instance != null)
                 {
                     DialogWindow.Instance.Show("Error", $"Duplication failed: {ex.Message}", new DialogButtonContent("OK"));

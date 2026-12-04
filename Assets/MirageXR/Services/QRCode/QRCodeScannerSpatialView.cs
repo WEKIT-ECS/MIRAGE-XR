@@ -212,7 +212,8 @@ namespace MirageXR
             }
             catch (Exception ex)
             {
-                Debug.LogError($"[QRCodeScannerSpatialView] Failed to load activity {activityId}: {ex.Message}");
+                Debug.LogWarning($"[QRCodeScannerSpatialView] Failed to load activity {activityId}");
+                Debug.LogException(ex);
                 ShowDialog("Error",
                     "This activity is unavailable or access has ended.");
                 return;
@@ -236,7 +237,8 @@ namespace MirageXR
             }
             catch (Exception ex)
             {
-                Debug.LogError($"[QRCodeScannerSpatialView] Error during calibration: {ex.Message}");
+                Debug.LogWarning($"[QRCodeScannerSpatialView] Error during calibration for activity {activityId}");
+                Debug.LogException(ex);
             }
         }
 

@@ -224,7 +224,8 @@ public class ActivityListView_v2 : BaseView
         }
         catch (Exception ex)
         {
-            Debug.LogError($"Failed to load activity '{activity.Name}': {ex.Message}");
+            Debug.LogWarning($"Failed to load activity '{activity.Name}' ({activity.Id})");
+            Debug.LogException(ex);
             if (DialogWindow.Instance != null)
             {
                 DialogWindow.Instance.Show("Error", $"Activity '{activity.Name}' is unavailable or access has ended.", new DialogButtonContent("OK"));

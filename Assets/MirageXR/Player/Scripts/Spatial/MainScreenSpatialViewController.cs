@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text.RegularExpressions;
 using Cysharp.Threading.Tasks;
-using i5.Toolkit.Core.VerboseLogging;
 using LearningExperienceEngine.DTOs;
 using TMPro;
 using UnityEngine;
@@ -310,7 +309,8 @@ namespace MirageXR
             }
             catch (Exception ex)
             {
-                AppLog.LogError($"Failed to load activity '{activity.Name}': {ex.Message}");
+                Debug.LogWarning($"Failed to load activity '{activity.Name}' ({activity.Id})");
+                Debug.LogException(ex);
                 if (DialogWindow.Instance != null)
                 {
                     DialogWindow.Instance.Show("Error", $"Activity '{activity.Name}' could not be found or loaded.", new DialogButtonContent("OK"));

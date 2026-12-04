@@ -246,7 +246,8 @@ namespace MirageXR
             }
             catch (Exception ex)
             {
-                Debug.LogWarning($"[QRCodeScannerMobileView] Activity with id {result.ActivityId} not found or failed to load: {ex.Message}");
+                Debug.LogWarning($"[QRCodeScannerMobileView] Activity with id {result.ActivityId} not found or failed to load");
+                Debug.LogException(ex);
                 if (DialogWindow.Instance != null)
                 {
                     DialogWindow.Instance.Show("Error", "This activity is unavailable or access has ended.", new DialogButtonContent("OK"));
@@ -273,7 +274,8 @@ namespace MirageXR
                 }
                 catch (Exception ex)
                 {
-                    Debug.LogWarning($"[QRCodeScannerMobileView] Calibration note: {ex.Message}");
+                    Debug.LogWarning($"[QRCodeScannerMobileView] Error during calibration for activity {result.ActivityId}");
+                    Debug.LogException(ex);
                 }
 
                 // Open activity with its menu minimized on phones so the user can see AR markers in the camera view
