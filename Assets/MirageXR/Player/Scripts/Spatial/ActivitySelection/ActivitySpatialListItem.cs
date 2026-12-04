@@ -47,17 +47,7 @@ namespace MirageXR
             _onTagClicked = onTagClicked;
             button.onClick.AddListener(OnItemClicked);
 
-            bool canDelete = _activity.EffectivePermissions != null && _activity.EffectivePermissions.Delete;
-            var auth = RootObject.Instance.LEE.AuthorizationManager;
-            if (!canDelete && auth != null)
-            {
-                string scope = string.IsNullOrWhiteSpace(_activity.CustomerScope) ? "wekit" : _activity.CustomerScope;
-                bool isOriginalCreator = !string.IsNullOrEmpty(auth.UserSub) &&
-                    ((_activity.Creator != null && string.Equals(_activity.Creator.Id.ToString(), auth.UserSub, StringComparison.OrdinalIgnoreCase)) ||
-                     (!string.IsNullOrEmpty(_activity.Owner) && string.Equals(_activity.Owner, auth.UserSub, StringComparison.OrdinalIgnoreCase)));
-
-                canDelete = isOriginalCreator || auth.HasScopePrivilege(scope, "delete") || auth.HasScopePrivilege("*", "delete");
-            }
+            bool canDelete = ActivityListItem_v2.CanCurrentUserDelete(_activity);
             buttonDelete.gameObject.SetActive(canDelete);
             if (canDelete)
             {

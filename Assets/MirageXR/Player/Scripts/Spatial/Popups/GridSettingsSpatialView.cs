@@ -19,6 +19,7 @@ namespace MirageXR
         [SerializeField] private Toggle _activateGridToggle;
         [SerializeField] private Toggle _snapToGridToggle;
         [SerializeField] private Toggle _showMeshToggle;
+        [SerializeField] private Toggle _taskStationLocatorToggle;
         [SerializeField] private Toggle _showOriginalObjectToggle;
         [SerializeField] private Toggle _useObjectCenterToggle;
 
@@ -86,6 +87,12 @@ namespace MirageXR
             {
                 _showMeshToggle.SetIsOnWithoutNotify(gridManager.showMesh);
                 _showMeshToggle.onValueChanged.AddListener(OnShowMeshValueChanged);
+            }
+
+            if (_taskStationLocatorToggle != null)
+            {
+                _taskStationLocatorToggle.SetIsOnWithoutNotify(gridManager.showTaskStationLocator);
+                _taskStationLocatorToggle.onValueChanged.AddListener(OnTaskStationLocatorValueChanged);
             }
 
             if (_showOriginalObjectToggle != null)
@@ -160,6 +167,11 @@ namespace MirageXR
         private void OnShowMeshValueChanged(bool value)
         {
             gridManager?.SetShowMesh(value);
+        }
+
+        private void OnTaskStationLocatorValueChanged(bool value)
+        {
+            gridManager?.SetShowTaskStationLocator(value);
         }
 
         private void OnUseObjectCenterValueChanged(bool value)
