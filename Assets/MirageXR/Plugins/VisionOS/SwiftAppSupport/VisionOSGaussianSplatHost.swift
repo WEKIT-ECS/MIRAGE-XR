@@ -7,12 +7,25 @@ import RealityKit
 /// `Unity-VisionOS` main app target (via PolySpatial's `SwiftAppSupport` convention),
 /// where `PolySpatialRealityKit.swiftmodule` is available.
 ///
+/// Expects compact 16-byte-aligned records produced by `VisionOSGaussianSplatBufferPacker`:
+/// - offset  0 (12 B): position (`.float3`, RUB)
+/// - offset 12 ( 6 B): scale    (`.half3`, log-space, `scaleActivation = .exponential`)
+/// - offset 18 ( 2 B): opacity  (`.half`,  linear [0, 1], `opacityActivation = .identity`)
+/// - offset 20 ( 8 B): rotation (`.half4`, normalized scalar-first w,x,y,z in RUB)
+/// - offset 28 (6*(deg+1)^2 B): sphericalHarmonics (`.half3`, channel-major)
+///
 /// Invoked from `UnityFramework` via `VisionOSGaussianSplatBridge.swift` using
 /// `NSClassFromString("MirageXRVisionOSGaussianSplatHost")`.
 @available(visionOS 27.0, *)
 @MainActor
 private final class MirageXRVisionOSGaussianSplatRegistry {
     static let shared = MirageXRVisionOSGaussianSplatRegistry()
+
+    private static let offsetPosition = 0
+    private static let offsetScale = 12
+    private static let offsetOpacity = 18
+    private static let offsetRotation = 20
+    private static let offsetSh = 28
 
     private struct SplatEntry {
         let entity: Entity
@@ -32,14 +45,30 @@ private final class MirageXRVisionOSGaussianSplatRegistry {
         parentInstanceId: Int32,
         splatCount: Int,
         shDegree: Int,
-        floatsPerSplat: Int,
+        strideBytes: Int,
         dataPtr: UnsafeRawPointer,
         byteLength: Int
     ) -> Bool {
         unload(handleId: handleId)
 
-        guard splatCount > 0, floatsPerSplat >= 14, byteLength > 0 else {
-            print("[VisionOSGaussianSplatHost] Invalid splat payload parameters.")
+        let clampedDegree = max(0, min(shDegree, 3))
+        let coeffsPerChannel = (clampedDegree + 1) * (clampedDegree + 1)
+        let minStride = ((Self.offsetSh + coeffsPerChannel * 3 * MemoryLayout<UInt16>.size) + 15) & ~0xF
+
+        guard splatCount > 0, strideBytes >= minStride, (strideBytes & 0xF) == 0, byteLength > 0 else {
+            print("[VisionOSGaussianSplatHost] Invalid splat payload parameters: count=\(splatCount), stride=\(strideBytes), minStride=\(minStride), byteLength=\(byteLength).")
+            return false
+        }
+
+        let (expectedBytes, overflow) = splatCount.multipliedReportingOverflow(by: strideBytes)
+        guard !overflow, byteLength == expectedBytes else {
+            print("[VisionOSGaussianSplatHost] Buffer length mismatch: byteLength=\(byteLength), expected=\(expectedBytes).")
+            return false
+        }
+
+        let alignedCapacity = (byteLength + 15) & ~0xF
+        if let device = MTLCreateSystemDefaultDevice(), alignedCapacity > device.maxBufferLength {
+            print("[VisionOSGaussianSplatHost] Requested buffer \(alignedCapacity) B exceeds Metal maxBufferLength \(device.maxBufferLength) B.")
             return false
         }
 
@@ -50,55 +79,68 @@ private final class MirageXRVisionOSGaussianSplatRegistry {
         }
 
         let degree: GaussianSplatResource.SphericalHarmonicDegree
-        switch shDegree {
+        switch clampedDegree {
         case 0: degree = .zero
         case 1: degree = .first
         case 2: degree = .second
         default: degree = .third
         }
 
-        let floatSize = MemoryLayout<Float>.size
-        let stride = floatsPerSplat * floatSize
-        let alignedCapacity = (byteLength + 15) & ~0xF
-
         do {
+            let mb = Double(alignedCapacity) / (1024.0 * 1024.0)
+            print(String(format: "[VisionOSGaussianSplatHost] Allocating LowLevelBuffer: %.1f MB (%d splats, SH=%d, stride=%d B).", mb, splatCount, clampedDegree, strideBytes))
+
             let lowLevelBuffer = try LowLevelBuffer(
                 descriptor: .init(capacity: alignedCapacity, sizeMultiple: 16)
             )
-            lowLevelBuffer.withUnsafeMutableBytes { dst in
-                let src = UnsafeRawBufferPointer(start: dataPtr, count: byteLength)
-                dst.copyMemory(from: src)
+            lowLevelBuffer.bytesUsed = alignedCapacity
+
+            var copied = false
+            lowLevelBuffer.replaceUnsafeMutableBytes { dst in
+                guard dst.count >= byteLength, let dstBase = dst.baseAddress else {
+                    print("[VisionOSGaussianSplatHost] LowLevelBuffer backing store too small: dst=\(dst.count) < byteLength=\(byteLength).")
+                    return
+                }
+                dstBase.copyMemory(from: dataPtr, byteCount: byteLength)
+                if alignedCapacity > byteLength && dst.count >= alignedCapacity {
+                    dstBase.advanced(by: byteLength).initializeMemory(as: UInt8.self, repeating: 0, count: alignedCapacity - byteLength)
+                }
+                copied = true
+            }
+
+            guard copied else {
+                return false
             }
 
             let positionDescriptor = GaussianSplatResource.BufferDescriptor(
                 buffer: lowLevelBuffer,
                 format: .float3,
-                stride: stride,
-                offset: 0
+                stride: strideBytes,
+                offset: Self.offsetPosition
             )
             let scaleDescriptor = GaussianSplatResource.BufferDescriptor(
                 buffer: lowLevelBuffer,
-                format: .float3,
-                stride: stride,
-                offset: floatSize * 3
-            )
-            let rotationDescriptor = GaussianSplatResource.BufferDescriptor(
-                buffer: lowLevelBuffer,
-                format: .float4,
-                stride: stride,
-                offset: floatSize * 6
+                format: .half3,
+                stride: strideBytes,
+                offset: Self.offsetScale
             )
             let opacityDescriptor = GaussianSplatResource.BufferDescriptor(
                 buffer: lowLevelBuffer,
-                format: .float,
-                stride: stride,
-                offset: floatSize * 10
+                format: .half,
+                stride: strideBytes,
+                offset: Self.offsetOpacity
+            )
+            let rotationDescriptor = GaussianSplatResource.BufferDescriptor(
+                buffer: lowLevelBuffer,
+                format: .half4,
+                stride: strideBytes,
+                offset: Self.offsetRotation
             )
             let shDescriptor = GaussianSplatResource.BufferDescriptor(
                 buffer: lowLevelBuffer,
-                format: .float3,
-                stride: stride,
-                offset: floatSize * 11
+                format: .half3,
+                stride: strideBytes,
+                offset: Self.offsetSh
             )
 
             let bufferResource = try GaussianSplatResource.BufferResource(
@@ -111,9 +153,9 @@ private final class MirageXRVisionOSGaussianSplatRegistry {
             )
 
             let splatResource = GaussianSplatResource(bufferResource)
-            // VisionOSGaussianSplatBufferPacker already supplies linear scales and
-            // sigmoid-activated opacities decoded from SPZ.
-            splatResource.scaleActivation = .identity
+            // VisionOSGaussianSplatBufferPacker supplies log-scales in Float16 (for full precision)
+            // and linear opacities in [0, 1].
+            splatResource.scaleActivation = .exponential
             splatResource.opacityActivation = .identity
 
             let splatEntity = Entity()
@@ -179,7 +221,7 @@ public final class MirageXRVisionOSGaussianSplatHost: NSObject {
             let parentInstanceId = (params["parentInstanceId"] as? NSNumber)?.int32Value,
             let splatCount = (params["splatCount"] as? NSNumber)?.intValue,
             let shDegree = (params["shDegree"] as? NSNumber)?.intValue,
-            let floatsPerSplat = (params["floatsPerSplat"] as? NSNumber)?.intValue,
+            let strideBytes = (params["strideBytes"] as? NSNumber)?.intValue,
             let dataPtrValue = params["dataPtr"] as? NSValue,
             let rawPtr = dataPtrValue.pointerValue,
             let byteLength = (params["byteLength"] as? NSNumber)?.intValue
@@ -194,7 +236,7 @@ public final class MirageXRVisionOSGaussianSplatHost: NSObject {
                 parentInstanceId: parentInstanceId,
                 splatCount: splatCount,
                 shDegree: shDegree,
-                floatsPerSplat: floatsPerSplat,
+                strideBytes: strideBytes,
                 dataPtr: UnsafeRawPointer(rawPtr),
                 byteLength: byteLength
             )

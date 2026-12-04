@@ -1,5 +1,6 @@
 #if !UNITY_VISIONOS || UNITY_EDITOR
 using System;
+using System.IO;
 using System.Threading;
 using Cysharp.Threading.Tasks;
 using Gsplat;
@@ -19,7 +20,7 @@ namespace MirageXR
         private GsplatAsset _runtimeAsset;
         private CancellationTokenSource _loadCts;
 
-        public async UniTask<bool> LoadSpzAsync(
+        public UniTask<bool> LoadSpzAsync(
             byte[] spzBytes,
             GameObject parent,
             string label = null,
@@ -28,9 +29,45 @@ namespace MirageXR
             if (spzBytes == null || spzBytes.Length == 0 || parent == null)
             {
                 Debug.LogError("[UnitySplatsDigitalTwinRenderer] Invalid SPZ bytes or parent GameObject.");
-                return false;
+                return UniTask.FromResult(false);
             }
 
+            return LoadSpzInternalAsync(
+                () => PlayCanvasSpzReader.Read(spzBytes, SourceCoordinates.RUB),
+                parent,
+                label,
+                cancellationToken);
+        }
+
+        public UniTask<bool> LoadSpzFileAsync(
+            string filePath,
+            GameObject parent,
+            string label = null,
+            CancellationToken cancellationToken = default)
+        {
+            if (string.IsNullOrWhiteSpace(filePath) || !File.Exists(filePath) || parent == null)
+            {
+                Debug.LogError($"[UnitySplatsDigitalTwinRenderer] Invalid SPZ file path '{filePath}' or parent GameObject.");
+                return UniTask.FromResult(false);
+            }
+
+            return LoadSpzInternalAsync(
+                () =>
+                {
+                    using var fs = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.Read, 65536);
+                    return PlayCanvasSpzReader.Read(fs, SourceCoordinates.RUB);
+                },
+                parent,
+                label,
+                cancellationToken);
+        }
+
+        private async UniTask<bool> LoadSpzInternalAsync(
+            Func<GsplatDecodedData> decode,
+            GameObject parent,
+            string label,
+            CancellationToken cancellationToken)
+        {
             Unload();
 
             _loadCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -40,9 +77,7 @@ namespace MirageXR
             try
             {
                 // Decode gzip/zstd SPZ payload off the main thread to avoid UI/XR frame stalls.
-                decoded = await UniTask.RunOnThreadPool(
-                    () => PlayCanvasSpzReader.Read(spzBytes, SourceCoordinates.RUB),
-                    cancellationToken: ct);
+                decoded = await UniTask.RunOnThreadPool(decode, cancellationToken: ct);
             }
             catch (OperationCanceledException)
             {

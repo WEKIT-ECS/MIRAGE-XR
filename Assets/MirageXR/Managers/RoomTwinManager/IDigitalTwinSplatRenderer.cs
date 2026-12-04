@@ -20,6 +20,16 @@ namespace MirageXR
             CancellationToken cancellationToken = default);
 
         /// <summary>
+        /// Streams, decodes, and attaches a Gaussian Splat (.spz) file directly from disk under
+        /// <paramref name="parent"/> without buffering the entire file in a managed byte array.
+        /// </summary>
+        UniTask<bool> LoadSpzFileAsync(
+            string filePath,
+            GameObject parent,
+            string label = null,
+            CancellationToken cancellationToken = default);
+
+        /// <summary>
         /// Updates visibility of the loaded Gaussian Splat.
         /// </summary>
         void SetVisible(bool visible);

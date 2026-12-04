@@ -1,50 +1,182 @@
 using System;
+using System.IO;
+using System.IO.Compression;
+using System.Runtime.InteropServices;
+using System.Threading;
 using Gsplat;
+using Gsplat.Formats;
 using UnityEngine;
 
 namespace MirageXR
 {
     /// <summary>
-    /// Packed flat float buffer ready for upload into Apple RealityKit's
-    /// <c>GaussianSplatResource</c> (visionOS 27.0+).
+    /// Unmanaged, 16-byte-aligned Float32-position + Float16-attribute splat buffer ready for
+    /// zero-GC upload into Apple RealityKit's <c>GaussianSplatResource</c> (visionOS 27.0+).
+    /// Always dispose after upload to release unmanaged memory immediately.
     /// </summary>
-    public readonly struct PackedRealityKitSplatData
+    public sealed class PackedRealityKitSplatBuffer : IDisposable
     {
-        /// <summary>Number of Gaussian splats in <see cref="InterleavedFloats"/>.</summary>
+        private IntPtr _dataPtr;
+
+        /// <summary>Number of Gaussian splats in the buffer.</summary>
         public int Count { get; }
 
         /// <summary>Clamped spherical-harmonic degree in range [0, 3].</summary>
         public int ShDegree { get; }
 
-        /// <summary>Number of floats per splat record.</summary>
-        public int FloatsPerSplat { get; }
+        /// <summary>16-byte-aligned stride in bytes between consecutive splat records.</summary>
+        public int StrideBytes { get; }
 
-        /// <summary>
-        /// Tightly interleaved splat records in RealityKit's right-handed RUB space:
-        /// <c>[pos.xyz (3), scale.xyz (3), rot.wxyz (4), opacity (1), sh_channel_major (3 * (shDegree+1)^2)]</c>.
-        /// </summary>
-        public float[] InterleavedFloats { get; }
+        /// <summary>Total byte length of the allocated unmanaged buffer (<c>(long)Count * StrideBytes</c>).</summary>
+        public long ByteLength { get; }
 
-        public PackedRealityKitSplatData(int count, int shDegree, int floatsPerSplat, float[] interleavedFloats)
+        /// <summary>Raw pointer to the unmanaged buffer (zero after <see cref="Dispose"/>).</summary>
+        public IntPtr DataPtr => _dataPtr;
+
+        /// <summary>Whether the buffer was decoded via the zero-GC streaming GZip path.</summary>
+        public bool UsedStreamingDecoder { get; }
+
+        public PackedRealityKitSplatBuffer(
+            int count,
+            int shDegree,
+            int strideBytes,
+            long byteLength,
+            IntPtr dataPtr,
+            bool usedStreamingDecoder)
         {
             Count = count;
             ShDegree = shDegree;
-            FloatsPerSplat = floatsPerSplat;
-            InterleavedFloats = interleavedFloats;
+            StrideBytes = strideBytes;
+            ByteLength = byteLength;
+            _dataPtr = dataPtr;
+            UsedStreamingDecoder = usedStreamingDecoder;
+        }
+
+        public void Dispose()
+        {
+            IntPtr ptr = Interlocked.Exchange(ref _dataPtr, IntPtr.Zero);
+            if (ptr != IntPtr.Zero)
+            {
+                Marshal.FreeHGlobal(ptr);
+            }
+            GC.SuppressFinalize(this);
+        }
+
+        ~PackedRealityKitSplatBuffer()
+        {
+            IntPtr ptr = Interlocked.Exchange(ref _dataPtr, IntPtr.Zero);
+            if (ptr != IntPtr.Zero)
+            {
+                Marshal.FreeHGlobal(ptr);
+            }
         }
     }
 
     /// <summary>
-    /// Converts <see cref="GsplatDecodedData"/> from Unity's left-handed RUF frame into
-    /// RealityKit's right-handed RUB frame and packs per-splat attributes into the interleaved
-    /// float layout expected by <c>VisionOSGaussianSplatBridge.swift</c>.
+    /// Decodes Niantic SPZ Gaussian Splats into a compact, 16-byte-aligned unmanaged buffer in
+    /// RealityKit's right-handed RUB frame for <c>VisionOSGaussianSplatHost.swift</c>.
+    ///
+    /// Record layout per splat (all non-position attributes stored as IEEE-754 Float16):
+    /// <list type="bullet">
+    ///   <item>offset 0 (12 B): <c>position</c> (<c>.float3</c>, RUB)</item>
+    ///   <item>offset 12 (6 B): <c>scale</c> (<c>.half3</c>, log-space for <c>scaleActivation = .exponential</c>)</item>
+    ///   <item>offset 18 (2 B): <c>opacity</c> (<c>.half</c>, linear [0, 1] for <c>opacityActivation = .identity</c>)</item>
+    ///   <item>offset 20 (8 B): <c>rotation</c> (<c>.half4</c>, normalized scalar-first w,x,y,z in RUB)</item>
+    ///   <item>offset 28 (6 * (shDegree+1)^2 B): <c>sphericalHarmonics</c> (<c>.half3</c>, channel-major)</item>
+    ///   <item>trailing bytes to 16-byte multiple: zero padding (stride = 48 / 64 / 96 / 128 bytes)</item>
+    /// </list>
     /// </summary>
-    public static class VisionOSGaussianSplatBufferPacker
+    public static unsafe class VisionOSGaussianSplatBufferPacker
     {
         public const int MaxRealityKitShDegree = 3;
-        public const int HeaderFloatsPerSplat = 11; // pos(3) + scale(3) + rot(4) + opacity(1)
+        public const int OffsetPosition = 0;   // 3 * float  = 12 bytes
+        public const int OffsetScale = 12;     // 3 * half   =  6 bytes (log-space)
+        public const int OffsetOpacity = 18;   // 1 * half   =  2 bytes (linear [0, 1])
+        public const int OffsetRotation = 20;  // 4 * half   =  8 bytes (w, x, y, z)
+        public const int OffsetSh = 28;        // 3 * (deg+1)^2 * half
 
-        public static PackedRealityKitSplatData Pack(GsplatDecodedData decoded)
+        // Conservative ceiling to prevent runaway memory allocations from malformed headers.
+        public const int DefaultMaxSplatCount = 10_000_000;
+
+        private const uint SpzMagic = 0x5053474Eu; // "NGSP" little-endian
+        private const byte GzipByte0 = 0x1F;
+        private const byte GzipByte1 = 0x8B;
+        private const float InvSqrt2 = 0.70710678f;
+        private const int ChunkSplatCount = 4096;
+
+        /// <summary>
+        /// Computes the 16-byte-aligned stride in bytes for a clamped SH degree in [0, 3].
+        /// </summary>
+        public static int GetStrideBytes(int shDegree)
+        {
+            int clamped = Math.Max(0, Math.Min(shDegree, MaxRealityKitShDegree));
+            int coeffsPerChannel = (clamped + 1) * (clamped + 1);
+            int rawBytes = OffsetSh + coeffsPerChannel * 3 * sizeof(ushort);
+            return (rawBytes + 15) & ~15;
+        }
+
+        /// <summary>
+        /// Streams and packs an SPZ file directly from disk into a single unmanaged buffer.
+        /// For GZip-compressed SPZ v1-v3 files, decodes section-by-section with a small reusable
+        /// chunk buffer (near-zero managed heap allocations). Falls back to
+        /// <see cref="PlayCanvasSpzReader"/> for SPZ v4 (Zstd).
+        /// </summary>
+        public static PackedRealityKitSplatBuffer DecodeAndPackFromFile(
+            string filePath,
+            CancellationToken cancellationToken = default,
+            int maxSplatCount = DefaultMaxSplatCount)
+        {
+            if (string.IsNullOrWhiteSpace(filePath))
+            {
+                throw new ArgumentException("File path is empty.", nameof(filePath));
+            }
+
+            using var fs = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.Read, 65536);
+            return DecodeAndPackFromStream(fs, cancellationToken, maxSplatCount);
+        }
+
+        /// <summary>
+        /// Streams and packs an SPZ payload from a seekable <see cref="Stream"/> into a single
+        /// unmanaged buffer.
+        /// </summary>
+        public static PackedRealityKitSplatBuffer DecodeAndPackFromStream(
+            Stream stream,
+            CancellationToken cancellationToken = default,
+            int maxSplatCount = DefaultMaxSplatCount)
+        {
+            if (stream == null)
+            {
+                throw new ArgumentNullException(nameof(stream));
+            }
+
+            long startPos = stream.CanSeek ? stream.Position : 0;
+            byte[] probe = new byte[4];
+            int probed = ReadUpTo(stream, probe, 0, 4);
+            if (stream.CanSeek)
+            {
+                stream.Position = startPos;
+            }
+
+            if (probed >= 2 && probe[0] == GzipByte0 && probe[1] == GzipByte1)
+            {
+                return DecodeGzipSpzStreaming(stream, cancellationToken, maxSplatCount);
+            }
+
+            // SPZ v4 (Zstd container starting with uncompressed "NGSP" header) or other supported
+            // containers: fall back to UnitySplats's PlayCanvasSpzReader and pack into our compact
+            // unmanaged buffer, then immediately let GsplatDecodedData become eligible for GC.
+            cancellationToken.ThrowIfCancellationRequested();
+            GsplatDecodedData decoded = PlayCanvasSpzReader.Read(stream, SourceCoordinates.RUB);
+            return PackFromDecoded(decoded, maxSplatCount);
+        }
+
+        /// <summary>
+        /// Packs an already-decoded <see cref="GsplatDecodedData"/> (Unity RUF) into a single
+        /// unmanaged Float32-pos + Float16-attribute RealityKit RUB buffer.
+        /// </summary>
+        public static PackedRealityKitSplatBuffer PackFromDecoded(
+            GsplatDecodedData decoded,
+            int maxSplatCount = DefaultMaxSplatCount)
         {
             if (decoded == null)
             {
@@ -52,71 +184,581 @@ namespace MirageXR
             }
 
             int count = decoded.Count;
-            int shDegree = Math.Min((int)decoded.SHBands, MaxRealityKitShDegree);
-            int coeffsPerChannel = (shDegree + 1) * (shDegree + 1); // 1, 4, 9, or 16
-            int restCoeffsPerChannel = coeffsPerChannel - 1;        // 0, 3, 8, or 15
-            int srcRestCoeffs = GsplatUtils.SHBandsToCoefficientCount(decoded.SHBands);
-            int shFloatsPerSplat = coeffsPerChannel * 3;
-            int floatsPerSplat = HeaderFloatsPerSplat + shFloatsPerSplat;
-
-            var buffer = new float[checked(count * floatsPerSplat)];
-            float[] shZSigns = BuildShZFlipSigns(shDegree);
-
-            for (int i = 0; i < count; i++)
+            if (count <= 0)
             {
-                int dst = i * floatsPerSplat;
+                return new PackedRealityKitSplatBuffer(0, 0, GetStrideBytes(0), 0, IntPtr.Zero, usedStreamingDecoder: false);
+            }
 
-                // Position: Unity RUF -> RealityKit RUB (flip Z).
-                Vector3 pos = decoded.Positions[i];
-                buffer[dst + 0] = pos.x;
-                buffer[dst + 1] = pos.y;
-                buffer[dst + 2] = -pos.z;
+            if (count > maxSplatCount)
+            {
+                throw new InvalidDataException($"SPZ splat count {count:N0} exceeds safety limit {maxSplatCount:N0}.");
+            }
 
-                // Scale: linear scales (RealityKit uses scaleActivation = .identity).
-                Vector3 scale = decoded.Scales[i];
-                buffer[dst + 3] = scale.x;
-                buffer[dst + 4] = scale.y;
-                buffer[dst + 5] = scale.z;
+            int shDegree = Math.Max(0, Math.Min((int)decoded.SHBands, MaxRealityKitShDegree));
+            int coeffsPerChannel = (shDegree + 1) * (shDegree + 1);
+            int restCoeffsPerChannel = coeffsPerChannel - 1;
+            int srcRestCoeffs = GsplatUtils.SHBandsToCoefficientCount(decoded.SHBands);
+            int strideBytes = GetStrideBytes(shDegree);
+            long byteLength = (long)count * strideBytes;
+            int rawRecordBytes = OffsetSh + coeffsPerChannel * 3 * sizeof(ushort);
+            int padBytes = strideBytes - rawRecordBytes;
 
-                // Rotation: GsplatDecodedData stores normalized (w, x, y, z) in Unity RUF;
-                // RealityKit expects scalar-first (w, x, y, z) in RUB. Z-reflection flips qx and qy.
-                Vector4 rot = decoded.Rotations[i];
-                buffer[dst + 6] = rot.x;   // w
-                buffer[dst + 7] = -rot.y;  // x
-                buffer[dst + 8] = -rot.z;  // y
-                buffer[dst + 9] = rot.w;   // z
+            IntPtr ptr = AllocateUnmanagedBuffer(byteLength);
+            try
+            {
+                byte* basePtr = (byte*)ptr.ToPointer();
+                float[] shZSigns = BuildShZFlipSigns(shDegree);
 
-                // Opacity: linear activated alpha in [0, 1] (RealityKit uses opacityActivation = .identity).
-                Vector4 dcAndAlpha = decoded.Colors[i];
-                buffer[dst + 10] = dcAndAlpha.w;
-
-                // Spherical Harmonics: channel-major [R_0..R_{n-1}, G_0..G_{n-1}, B_0..B_{n-1}].
-                int shBase = dst + HeaderFloatsPerSplat;
-                int rBase = shBase;
-                int gBase = shBase + coeffsPerChannel;
-                int bBase = shBase + coeffsPerChannel * 2;
-
-                // Degree-0 DC term.
-                buffer[rBase] = dcAndAlpha.x;
-                buffer[gBase] = dcAndAlpha.y;
-                buffer[bBase] = dcAndAlpha.z;
-
-                // Higher-order SH terms (degree 1..shDegree) with RUF -> RUB Z-flip parity.
-                if (restCoeffsPerChannel > 0 && decoded.SHs != null)
+                for (int i = 0; i < count; i++)
                 {
-                    int srcShOffset = i * srcRestCoeffs;
-                    for (int c = 0; c < restCoeffsPerChannel; c++)
+                    byte* rec = basePtr + (long)i * strideBytes;
+
+                    // Position: Unity RUF -> RealityKit RUB (flip Z).
+                    Vector3 pos = decoded.Positions[i];
+                    float* posPtr = (float*)(rec + OffsetPosition);
+                    posPtr[0] = SanitizeFloat(pos.x);
+                    posPtr[1] = SanitizeFloat(pos.y);
+                    posPtr[2] = SanitizeFloat(-pos.z);
+
+                    // Scale: convert linear decoded scale back to log-space for Float16 precision
+                    // (paired with RealityKit scaleActivation = .exponential).
+                    Vector3 scale = decoded.Scales[i];
+                    ushort* scalePtr = (ushort*)(rec + OffsetScale);
+                    scalePtr[0] = FloatToHalf(SafeLogScale(scale.x));
+                    scalePtr[1] = FloatToHalf(SafeLogScale(scale.y));
+                    scalePtr[2] = FloatToHalf(SafeLogScale(scale.z));
+
+                    // Opacity: linear alpha in [0, 1] (opacityActivation = .identity).
+                    Vector4 dcAndAlpha = decoded.Colors[i];
+                    *(ushort*)(rec + OffsetOpacity) = FloatToHalf(Clamp01Finite(dcAndAlpha.w));
+
+                    // Rotation: GsplatDecodedData stores (w, x, y, z) in Unity RUF;
+                    // Z-reflection to RUB flips qx and qy.
+                    Vector4 rot = decoded.Rotations[i];
+                    WriteNormalizedQuaternionHalf(
+                        (ushort*)(rec + OffsetRotation),
+                        rot.x,
+                        -rot.y,
+                        -rot.z,
+                        rot.w);
+
+                    // Spherical Harmonics: channel-major [R_0..R_{n-1}, G_0..G_{n-1}, B_0..B_{n-1}].
+                    ushort* shPtr = (ushort*)(rec + OffsetSh);
+                    ushort* rPtr = shPtr;
+                    ushort* gPtr = shPtr + coeffsPerChannel;
+                    ushort* bPtr = shPtr + coeffsPerChannel * 2;
+
+                    rPtr[0] = FloatToHalf(SanitizeFloat(dcAndAlpha.x));
+                    gPtr[0] = FloatToHalf(SanitizeFloat(dcAndAlpha.y));
+                    bPtr[0] = FloatToHalf(SanitizeFloat(dcAndAlpha.z));
+
+                    if (restCoeffsPerChannel > 0 && decoded.SHs != null)
                     {
-                        float sign = shZSigns[c];
-                        Vector3 coeff = decoded.SHs[srcShOffset + c];
-                        buffer[rBase + 1 + c] = coeff.x * sign;
-                        buffer[gBase + 1 + c] = coeff.y * sign;
-                        buffer[bBase + 1 + c] = coeff.z * sign;
+                        int srcShOffset = i * srcRestCoeffs;
+                        for (int c = 0; c < restCoeffsPerChannel; c++)
+                        {
+                            float sign = shZSigns[c];
+                            Vector3 coeff = decoded.SHs[srcShOffset + c];
+                            rPtr[1 + c] = FloatToHalf(SanitizeFloat(coeff.x * sign));
+                            gPtr[1 + c] = FloatToHalf(SanitizeFloat(coeff.y * sign));
+                            bPtr[1 + c] = FloatToHalf(SanitizeFloat(coeff.z * sign));
+                        }
                     }
+
+                    for (int p = 0; p < padBytes; p++)
+                    {
+                        rec[rawRecordBytes + p] = 0;
+                    }
+                }
+
+                return new PackedRealityKitSplatBuffer(
+                    count,
+                    shDegree,
+                    strideBytes,
+                    byteLength,
+                    ptr,
+                    usedStreamingDecoder: false);
+            }
+            catch
+            {
+                Marshal.FreeHGlobal(ptr);
+                throw;
+            }
+        }
+
+        private static PackedRealityKitSplatBuffer DecodeGzipSpzStreaming(
+            Stream stream,
+            CancellationToken cancellationToken,
+            int maxSplatCount)
+        {
+            using var gzip = new GZipStream(stream, System.IO.Compression.CompressionMode.Decompress, leaveOpen: true);
+
+            // 16-byte SPZ header.
+            byte[] header = new byte[16];
+            ReadExact(gzip, header, 0, 16);
+
+            uint magic = BitConverter.ToUInt32(header, 0);
+            if (magic != SpzMagic)
+            {
+                throw new InvalidDataException($"SPZ: bad magic 0x{magic:X8}, expected 0x{SpzMagic:X8}.");
+            }
+
+            uint version = BitConverter.ToUInt32(header, 4);
+            if (version < 1 || version > 3)
+            {
+                throw new NotSupportedException($"SPZ version {version} is not supported in gzip container (expected 1-3).");
+            }
+
+            uint rawCount = BitConverter.ToUInt32(header, 8);
+            if (rawCount > (uint)maxSplatCount)
+            {
+                throw new InvalidDataException($"SPZ splat count {rawCount:N0} exceeds safety limit {maxSplatCount:N0}.");
+            }
+
+            int count = (int)rawCount;
+            byte fileShDegree = header[12];
+            if (fileShDegree > 4)
+            {
+                throw new InvalidDataException($"SPZ: invalid SH degree {fileShDegree}.");
+            }
+
+            byte fractionalBits = header[13];
+            int shDegree = Math.Min((int)fileShDegree, MaxRealityKitShDegree);
+            int fileRestCoeffs = ShDegreeToRestCoeffCount(fileShDegree);
+            int dstCoeffsPerChannel = (shDegree + 1) * (shDegree + 1);
+            int dstRestCoeffs = dstCoeffsPerChannel - 1;
+            int strideBytes = GetStrideBytes(shDegree);
+            long byteLength = (long)count * strideBytes;
+            int rawRecordBytes = OffsetSh + dstCoeffsPerChannel * 3 * sizeof(ushort);
+            int padBytes = strideBytes - rawRecordBytes;
+
+            if (count == 0)
+            {
+                return new PackedRealityKitSplatBuffer(0, shDegree, strideBytes, 0, IntPtr.Zero, usedStreamingDecoder: true);
+            }
+
+            IntPtr ptr = AllocateUnmanagedBuffer(byteLength);
+            try
+            {
+                byte* basePtr = (byte*)ptr.ToPointer();
+
+                // Single reusable managed chunk buffer (~180 KB max for SH3, ~36 KB for positions).
+                int maxBytesPerSplat = Math.Max(9, fileRestCoeffs * 3);
+                int chunkSplats = Math.Max(256, Math.Min(ChunkSplatCount, 262144 / Math.Max(1, maxBytesPerSplat)));
+                byte[] chunk = new byte[chunkSplats * maxBytesPerSplat];
+
+                // Section 1: Positions (v1: 6 bytes float16 xyz; v2/v3: 9 bytes signed 24-bit fixed-point).
+                int posStride = version == 1 ? 6 : 9;
+                float fixedScale = 1f / (1 << (fractionalBits & 31));
+                for (int offset = 0; offset < count;)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    int n = Math.Min(chunkSplats, count - offset);
+                    ReadExact(gzip, chunk, 0, n * posStride);
+
+                    if (version == 1)
+                    {
+                        for (int j = 0; j < n; j++)
+                        {
+                            int src = j * 6;
+                            byte* rec = basePtr + (long)(offset + j) * strideBytes;
+                            float* posPtr = (float*)(rec + OffsetPosition);
+                            posPtr[0] = SanitizeFloat(HalfToFloat((ushort)(chunk[src] | (chunk[src + 1] << 8))));
+                            posPtr[1] = SanitizeFloat(HalfToFloat((ushort)(chunk[src + 2] | (chunk[src + 3] << 8))));
+                            posPtr[2] = SanitizeFloat(HalfToFloat((ushort)(chunk[src + 4] | (chunk[src + 5] << 8))));
+                            for (int p = 0; p < padBytes; p++)
+                            {
+                                rec[rawRecordBytes + p] = 0;
+                            }
+                        }
+                    }
+                    else
+                    {
+                        for (int j = 0; j < n; j++)
+                        {
+                            int src = j * 9;
+                            byte* rec = basePtr + (long)(offset + j) * strideBytes;
+                            float* posPtr = (float*)(rec + OffsetPosition);
+                            posPtr[0] = Fixed24ToFloat(chunk, src) * fixedScale;
+                            posPtr[1] = Fixed24ToFloat(chunk, src + 3) * fixedScale;
+                            posPtr[2] = Fixed24ToFloat(chunk, src + 6) * fixedScale;
+                            for (int p = 0; p < padBytes; p++)
+                            {
+                                rec[rawRecordBytes + p] = 0;
+                            }
+                        }
+                    }
+
+                    offset += n;
+                }
+
+                // Section 2: Alphas (1 byte linear alpha [0..255] -> [0..1]).
+                for (int offset = 0; offset < count;)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    int n = Math.Min(chunk.Length, count - offset);
+                    ReadExact(gzip, chunk, 0, n);
+                    for (int j = 0; j < n; j++)
+                    {
+                        byte* rec = basePtr + (long)(offset + j) * strideBytes;
+                        *(ushort*)(rec + OffsetOpacity) = FloatToHalf(chunk[j] / 255f);
+                    }
+                    offset += n;
+                }
+
+                // Section 3: Colors / SH degree-0 DC (3 bytes RGB -> (b/255 - 0.5) / 0.15).
+                int colorChunkSplats = Math.Max(1, chunk.Length / 3);
+                for (int offset = 0; offset < count;)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    int n = Math.Min(colorChunkSplats, count - offset);
+                    ReadExact(gzip, chunk, 0, n * 3);
+                    for (int j = 0; j < n; j++)
+                    {
+                        int src = j * 3;
+                        byte* rec = basePtr + (long)(offset + j) * strideBytes;
+                        ushort* shPtr = (ushort*)(rec + OffsetSh);
+                        shPtr[0] = FloatToHalf((chunk[src] / 255f - 0.5f) / 0.15f);
+                        shPtr[dstCoeffsPerChannel] = FloatToHalf((chunk[src + 1] / 255f - 0.5f) / 0.15f);
+                        shPtr[dstCoeffsPerChannel * 2] = FloatToHalf((chunk[src + 2] / 255f - 0.5f) / 0.15f);
+                    }
+                    offset += n;
+                }
+
+                // Section 4: Scales (3 bytes log-scale -> b/16 - 10, paired with scaleActivation = .exponential).
+                int scaleChunkSplats = Math.Max(1, chunk.Length / 3);
+                for (int offset = 0; offset < count;)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    int n = Math.Min(scaleChunkSplats, count - offset);
+                    ReadExact(gzip, chunk, 0, n * 3);
+                    for (int j = 0; j < n; j++)
+                    {
+                        int src = j * 3;
+                        byte* rec = basePtr + (long)(offset + j) * strideBytes;
+                        ushort* scalePtr = (ushort*)(rec + OffsetScale);
+                        scalePtr[0] = FloatToHalf(chunk[src] / 16f - 10f);
+                        scalePtr[1] = FloatToHalf(chunk[src + 1] / 16f - 10f);
+                        scalePtr[2] = FloatToHalf(chunk[src + 2] / 16f - 10f);
+                    }
+                    offset += n;
+                }
+
+                // Section 5: Rotations (v1/v2: 3 bytes xyz; v3: 4 bytes smallest-three, zero heap allocs).
+                int rotStride = version >= 3 ? 4 : 3;
+                int rotChunkSplats = Math.Max(1, chunk.Length / rotStride);
+                float* qTmp = stackalloc float[4];
+                for (int offset = 0; offset < count;)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    int n = Math.Min(rotChunkSplats, count - offset);
+                    ReadExact(gzip, chunk, 0, n * rotStride);
+
+                    if (version >= 3)
+                    {
+                        for (int j = 0; j < n; j++)
+                        {
+                            int src = j * 4;
+                            uint comp = (uint)(chunk[src] |
+                                               (chunk[src + 1] << 8) |
+                                               (chunk[src + 2] << 16) |
+                                               (chunk[src + 3] << 24));
+                            uint iLargest = comp >> 30;
+                            float sumSq = 0f;
+                            for (int k = 3; k >= 0; k--)
+                            {
+                                if (k == iLargest) continue;
+                                uint mag = comp & 511u;
+                                uint negBit = (comp >> 9) & 1u;
+                                comp >>= 10;
+                                float val = InvSqrt2 * mag / 511f;
+                                if (negBit == 1u) val = -val;
+                                qTmp[k] = val;
+                                sumSq += val * val;
+                            }
+                            qTmp[iLargest] = (float)Math.Sqrt(Math.Max(0f, 1f - sumSq));
+
+                            // SPZ quaternion order is (x, y, z, w); RealityKit expects scalar-first (w, x, y, z).
+                            byte* rec = basePtr + (long)(offset + j) * strideBytes;
+                            WriteNormalizedQuaternionHalf(
+                                (ushort*)(rec + OffsetRotation),
+                                qTmp[3],
+                                qTmp[0],
+                                qTmp[1],
+                                qTmp[2]);
+                        }
+                    }
+                    else
+                    {
+                        for (int j = 0; j < n; j++)
+                        {
+                            int src = j * 3;
+                            float qx = chunk[src] / 127.5f - 1f;
+                            float qy = chunk[src + 1] / 127.5f - 1f;
+                            float qz = chunk[src + 2] / 127.5f - 1f;
+                            float qw = (float)Math.Sqrt(Math.Max(0f, 1f - qx * qx - qy * qy - qz * qz));
+
+                            byte* rec = basePtr + (long)(offset + j) * strideBytes;
+                            WriteNormalizedQuaternionHalf(
+                                (ushort*)(rec + OffsetRotation),
+                                qw,
+                                qx,
+                                qy,
+                                qz);
+                        }
+                    }
+
+                    offset += n;
+                }
+
+                // Section 6: Higher-order Spherical Harmonics (fileRestCoeffs * 3 bytes per splat).
+                if (fileRestCoeffs > 0)
+                {
+                    int shBytesPerSplat = fileRestCoeffs * 3;
+                    int shChunkSplats = Math.Max(1, chunk.Length / shBytesPerSplat);
+                    for (int offset = 0; offset < count;)
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                        int n = Math.Min(shChunkSplats, count - offset);
+                        ReadExact(gzip, chunk, 0, n * shBytesPerSplat);
+                        for (int j = 0; j < n; j++)
+                        {
+                            int srcBase = j * shBytesPerSplat;
+                            byte* rec = basePtr + (long)(offset + j) * strideBytes;
+                            ushort* shPtr = (ushort*)(rec + OffsetSh);
+                            ushort* rPtr = shPtr + 1;
+                            ushort* gPtr = shPtr + dstCoeffsPerChannel + 1;
+                            ushort* bPtr = shPtr + dstCoeffsPerChannel * 2 + 1;
+
+                            for (int c = 0; c < dstRestCoeffs; c++)
+                            {
+                                int s = srcBase + c * 3;
+                                rPtr[c] = FloatToHalf((chunk[s] - 128f) / 128f);
+                                gPtr[c] = FloatToHalf((chunk[s + 1] - 128f) / 128f);
+                                bPtr[c] = FloatToHalf((chunk[s + 2] - 128f) / 128f);
+                            }
+                        }
+                        offset += n;
+                    }
+                }
+
+                return new PackedRealityKitSplatBuffer(
+                    count,
+                    shDegree,
+                    strideBytes,
+                    byteLength,
+                    ptr,
+                    usedStreamingDecoder: true);
+            }
+            catch
+            {
+                Marshal.FreeHGlobal(ptr);
+                throw;
+            }
+        }
+
+        private static IntPtr AllocateUnmanagedBuffer(long byteLength)
+        {
+            if (byteLength <= 0)
+            {
+                return IntPtr.Zero;
+            }
+
+            if (IntPtr.Size == 4 && byteLength > int.MaxValue)
+            {
+                throw new OutOfMemoryException($"Splat buffer size {byteLength:N0} bytes exceeds 32-bit address space.");
+            }
+
+            return Marshal.AllocHGlobal((IntPtr)byteLength);
+        }
+
+        private static float Fixed24ToFloat(byte[] buf, int offset)
+        {
+            int raw = buf[offset] | (buf[offset + 1] << 8) | (buf[offset + 2] << 16);
+            if ((raw & 0x800000) != 0)
+            {
+                raw |= unchecked((int)0xFF000000);
+            }
+            return raw;
+        }
+
+        private static int ShDegreeToRestCoeffCount(byte shDegree)
+        {
+            switch (shDegree)
+            {
+                case 0: return 0;
+                case 1: return 3;
+                case 2: return 8;
+                case 3: return 15;
+                case 4: return 24;
+                default: return 0;
+            }
+        }
+
+        private static void WriteNormalizedQuaternionHalf(ushort* dst, float w, float x, float y, float z)
+        {
+            w = SanitizeFloat(w);
+            x = SanitizeFloat(x);
+            y = SanitizeFloat(y);
+            z = SanitizeFloat(z);
+            float lenSq = w * w + x * x + y * y + z * z;
+            if (lenSq > 1e-12f)
+            {
+                float invLen = 1f / (float)Math.Sqrt(lenSq);
+                w *= invLen;
+                x *= invLen;
+                y *= invLen;
+                z *= invLen;
+            }
+            else
+            {
+                w = 1f;
+                x = 0f;
+                y = 0f;
+                z = 0f;
+            }
+
+            dst[0] = FloatToHalf(w);
+            dst[1] = FloatToHalf(x);
+            dst[2] = FloatToHalf(y);
+            dst[3] = FloatToHalf(z);
+        }
+
+        private static float SanitizeFloat(float value)
+        {
+            return float.IsNaN(value) || float.IsInfinity(value) ? 0f : value;
+        }
+
+        private static float Clamp01Finite(float value)
+        {
+            if (float.IsNaN(value) || float.IsInfinity(value)) return 0f;
+            if (value < 0f) return 0f;
+            if (value > 1f) return 1f;
+            return value;
+        }
+
+        private static float SafeLogScale(float linearScale)
+        {
+            if (float.IsNaN(linearScale) || float.IsInfinity(linearScale) || linearScale <= 1e-6f)
+            {
+                return -13.815511f; // ln(1e-6)
+            }
+            return (float)Math.Log(linearScale);
+        }
+
+        /// <summary>
+        /// Thread-safe, pure-managed IEEE-754 binary32 to binary16 conversion with non-finite
+        /// sanitization (NaN/Inf → 0) and clamping to finite half range [-65504, 65504].
+        /// </summary>
+        public static ushort FloatToHalf(float value)
+        {
+            if (float.IsNaN(value) || float.IsInfinity(value))
+            {
+                return 0;
+            }
+
+            if (value > 65504f) value = 65504f;
+            else if (value < -65504f) value = -65504f;
+
+            uint bits = *(uint*)&value;
+            uint sign = (bits >> 16) & 0x8000u;
+            int exp = (int)((bits >> 23) & 0xFFu) - 127 + 15;
+            uint mantissa = bits & 0x007FFFFFu;
+
+            if (exp <= 0)
+            {
+                if (exp < -10)
+                {
+                    return (ushort)sign;
+                }
+                mantissa |= 0x00800000u;
+                int shift = 14 - exp;
+                uint halfMant = mantissa >> shift;
+                if (((mantissa >> (shift - 1)) & 1u) != 0u)
+                {
+                    halfMant++;
+                }
+                return (ushort)(sign | halfMant);
+            }
+
+            if (exp >= 31)
+            {
+                return (ushort)(sign | 0x7BFFu);
+            }
+
+            uint rounded = mantissa + 0x00001000u;
+            if ((rounded & 0x00800000u) != 0u)
+            {
+                rounded = 0;
+                exp++;
+                if (exp >= 31)
+                {
+                    return (ushort)(sign | 0x7BFFu);
                 }
             }
 
-            return new PackedRealityKitSplatData(count, shDegree, floatsPerSplat, buffer);
+            return (ushort)(sign | ((uint)exp << 10) | (rounded >> 13));
+        }
+
+        /// <summary>
+        /// Thread-safe, pure-managed IEEE-754 binary16 to binary32 conversion.
+        /// </summary>
+        public static float HalfToFloat(ushort h)
+        {
+            uint sign = ((uint)h & 0x8000u) << 16;
+            uint exp = ((uint)h >> 10) & 0x1Fu;
+            uint mant = (uint)h & 0x03FFu;
+            uint bits;
+
+            if (exp == 0)
+            {
+                if (mant == 0)
+                {
+                    bits = sign;
+                }
+                else
+                {
+                    int e = -14;
+                    while ((mant & 0x0400u) == 0)
+                    {
+                        mant <<= 1;
+                        e--;
+                    }
+                    mant &= 0x03FFu;
+                    bits = sign | ((uint)(e + 127) << 23) | (mant << 13);
+                }
+            }
+            else if (exp == 31)
+            {
+                bits = sign | 0x7F800000u | (mant << 13);
+            }
+            else
+            {
+                bits = sign | ((exp + (127 - 15)) << 23) | (mant << 13);
+            }
+
+            return *(float*)&bits;
+        }
+
+        private static int ReadUpTo(Stream stream, byte[] buffer, int offset, int count)
+        {
+            int total = 0;
+            while (total < count)
+            {
+                int n = stream.Read(buffer, offset + total, count - total);
+                if (n <= 0) break;
+                total += n;
+            }
+            return total;
+        }
+
+        private static void ReadExact(Stream stream, byte[] buffer, int offset, int count)
+        {
+            int total = ReadUpTo(stream, buffer, offset, count);
+            if (total < count)
+            {
+                throw new EndOfStreamException($"SPZ: unexpected end of stream (expected {count} bytes, read {total}).");
+            }
         }
 
         private static float[] BuildShZFlipSigns(int shDegree)
@@ -134,7 +776,6 @@ namespace MirageXR
                 int bandSize = 2 * band + 1;
                 for (int k = 0; k < bandSize; k++)
                 {
-                    // Under Z-flip (RUF <-> RUB), real SH coefficient sign is (-1)^k.
                     signs[idx++] = (k & 1) == 1 ? -1f : 1f;
                 }
             }

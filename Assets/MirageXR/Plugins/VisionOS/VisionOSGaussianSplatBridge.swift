@@ -6,29 +6,31 @@ import Foundation
 ///
 /// Dispatches to `@objc(MirageXRVisionOSGaussianSplatHost)` compiled into the
 /// `Unity-VisionOS` app target via `SwiftAppSupport/VisionOSGaussianSplatHost.swift`.
+/// Uses explicit `Int32` (0/1) for booleans and `Int64` for byteLength to match IL2CPP's
+/// default C ABI widths cleanly.
 private func resolveHostClass() -> NSObject.Type? {
     return NSClassFromString("MirageXRVisionOSGaussianSplatHost") as? NSObject.Type
 }
 
 @_cdecl("MirageXR_VisionOS_IsGaussianSplatSupported")
-public func MirageXR_VisionOS_IsGaussianSplatSupported() -> Bool {
+public func MirageXR_VisionOS_IsGaussianSplatSupported() -> Int32 {
     guard let hostClass = resolveHostClass() else {
-        return false
+        return 0
     }
     let result = hostClass.perform(Selector(("isSupported")))?.takeUnretainedValue() as? NSNumber
-    return result?.boolValue ?? false
+    return (result?.boolValue ?? false) ? 1 : 0
 }
 
 @_cdecl("MirageXR_VisionOS_HasPolySpatialEntity")
-public func MirageXR_VisionOS_HasPolySpatialEntity(_ parentInstanceId: Int32) -> Bool {
+public func MirageXR_VisionOS_HasPolySpatialEntity(_ parentInstanceId: Int32) -> Int32 {
     guard let hostClass = resolveHostClass() else {
-        return false
+        return 0
     }
     let result = hostClass.perform(
         Selector(("hasPolySpatialEntity:")),
         with: NSNumber(value: parentInstanceId)
     )?.takeUnretainedValue() as? NSNumber
-    return result?.boolValue ?? false
+    return (result?.boolValue ?? false) ? 1 : 0
 }
 
 @_cdecl("MirageXR_VisionOS_LoadGaussianSplat")
@@ -37,19 +39,19 @@ public func MirageXR_VisionOS_LoadGaussianSplat(
     _ parentInstanceId: Int32,
     _ splatCount: Int32,
     _ shDegree: Int32,
-    _ floatsPerSplat: Int32,
+    _ strideBytes: Int32,
     _ dataPtr: UnsafeRawPointer?,
-    _ byteLength: Int32
-) -> Bool {
-    guard let hostClass = resolveHostClass(), let dataPtr else {
-        return false
+    _ byteLength: Int64
+) -> Int32 {
+    guard let hostClass = resolveHostClass(), let dataPtr, byteLength > 0 else {
+        return 0
     }
     let params: NSDictionary = [
         "handleId": NSNumber(value: handleId),
         "parentInstanceId": NSNumber(value: parentInstanceId),
         "splatCount": NSNumber(value: splatCount),
         "shDegree": NSNumber(value: shDegree),
-        "floatsPerSplat": NSNumber(value: floatsPerSplat),
+        "strideBytes": NSNumber(value: strideBytes),
         "dataPtr": NSValue(pointer: dataPtr),
         "byteLength": NSNumber(value: byteLength),
     ]
@@ -57,17 +59,17 @@ public func MirageXR_VisionOS_LoadGaussianSplat(
         Selector(("loadGaussianSplat:")),
         with: params
     )?.takeUnretainedValue() as? NSNumber
-    return result?.boolValue ?? false
+    return (result?.boolValue ?? false) ? 1 : 0
 }
 
 @_cdecl("MirageXR_VisionOS_SetGaussianSplatVisible")
-public func MirageXR_VisionOS_SetGaussianSplatVisible(_ handleId: Int32, _ visible: Bool) {
+public func MirageXR_VisionOS_SetGaussianSplatVisible(_ handleId: Int32, _ visible: Int32) {
     guard let hostClass = resolveHostClass() else {
         return
     }
     let params: NSDictionary = [
         "handleId": NSNumber(value: handleId),
-        "visible": NSNumber(value: visible),
+        "visible": NSNumber(value: visible != 0),
     ]
     _ = hostClass.perform(Selector(("setGaussianSplatVisible:")), with: params)
 }

@@ -415,16 +415,7 @@ namespace MirageXR
                 var localFormat = DigitalTwinFormatDetector.DetectFromFile(url);
                 if (localFormat == DigitalTwinFormat.Spz)
                 {
-                    try
-                    {
-                        byte[] spzBytes = await File.ReadAllBytesAsync(url);
-                        return await InstantiateSpzRoomTwinAsync(spzBytes, Path.GetFileNameWithoutExtension(url));
-                    }
-                    catch (Exception e)
-                    {
-                        Debug.LogError($"[RoomTwinManager] Exception reading SPZ file '{url}': {e}", this);
-                        return false;
-                    }
+                    return await InstantiateSpzRoomTwinFromFileAsync(url, Path.GetFileNameWithoutExtension(url));
                 }
 
                 return await LoadGltfRoomTwinAsync(url);
@@ -469,38 +460,58 @@ namespace MirageXR
             }
 
             string url = ModelEndpoint + "?digitaltwin_name=" + id;
+            var request = new CacheRequest(url, AuthorizationHeaders.Create(_authorizationManager), ModelFileExtension);
 
-            LoadedDigitalTwinPayload payload;
-            try
+            for (int attempt = 0; ; attempt++)
             {
-                var request = new CacheRequest(url, AuthorizationHeaders.Create(_authorizationManager), ModelFileExtension);
-                payload = await _fileCacheService.EnvironmentModels.LoadAsync(request, LoadDigitalTwinFileAsync);
-            }
-            catch (Exception e)
-            {
-                Debug.LogError($"[RoomTwinManager] Exception loading environment model '{id}': {e}", this);
-                return false;
-            }
+                bool fromCache = false;
+                bool loaded = false;
 
-            if (payload == null)
-            {
-                Debug.LogError($"[RoomTwinManager] Loading digital twin failed! ({url})", this);
-                return false;
-            }
+                try
+                {
+                    using var cachedFile = await _fileCacheService.EnvironmentModels.GetFileAsync(request);
+                    if (cachedFile == null)
+                    {
+                        Debug.LogError($"[RoomTwinManager] Loading digital twin failed! ({url})", this);
+                        return false;
+                    }
 
-            if (payload.Format == DigitalTwinFormat.Spz)
-            {
-                return await InstantiateSpzRoomTwinAsync(payload.SpzBytes, id);
-            }
+                    fromCache = cachedFile.FromCache;
+                    var format = DigitalTwinFormatDetector.DetectFromFile(cachedFile.Path);
+                    if (format == DigitalTwinFormat.Spz)
+                    {
+                        loaded = await InstantiateSpzRoomTwinFromFileAsync(cachedFile.Path, id);
+                    }
+                    else
+                    {
+                        var gltf = await LoadGltfFileAsync(cachedFile.Path, CancellationToken.None);
+                        if (gltf != null)
+                        {
+                            await InstantiateRoomTwinAsync(gltf);
+                            loaded = true;
+                        }
+                    }
+                }
+                catch (Exception e)
+                {
+                    Debug.LogError($"[RoomTwinManager] Exception loading environment model '{id}': {e}", this);
+                    loaded = false;
+                }
 
-            if (payload.Gltf == null)
-            {
-                Debug.LogError($"Loading glTF failed! ({url})", this);
-                return false;
-            }
+                if (loaded)
+                {
+                    return true;
+                }
 
-            await InstantiateRoomTwinAsync(payload.Gltf);
-            return true;
+                await _fileCacheService.EnvironmentModels.Cache.RemoveAsync(request.Key);
+                if (!fromCache || attempt > 0)
+                {
+                    Debug.LogError($"[RoomTwinManager] Loading digital twin failed! ({url})", this);
+                    return false;
+                }
+
+                Debug.LogWarning($"[RoomTwinManager] Cached digital twin '{id}' failed to load, re-downloading.");
+            }
         }
 
         /// <summary>
@@ -656,26 +667,6 @@ namespace MirageXR
             }
         }
 
-        private sealed class LoadedDigitalTwinPayload
-        {
-            public DigitalTwinFormat Format { get; }
-            public GltfImport Gltf { get; }
-            public byte[] SpzBytes { get; }
-
-            private LoadedDigitalTwinPayload(DigitalTwinFormat format, GltfImport gltf, byte[] spzBytes)
-            {
-                Format = format;
-                Gltf = gltf;
-                SpzBytes = spzBytes;
-            }
-
-            public static LoadedDigitalTwinPayload FromGltf(GltfImport gltf) =>
-                new LoadedDigitalTwinPayload(DigitalTwinFormat.Glb, gltf, null);
-
-            public static LoadedDigitalTwinPayload FromSpz(byte[] spzBytes) =>
-                new LoadedDigitalTwinPayload(DigitalTwinFormat.Spz, null, spzBytes);
-        }
-
         private async UniTask<byte[]> DownloadBytesAsync(string url)
         {
             using var webRequest = UnityWebRequest.Get(url);
@@ -719,21 +710,6 @@ namespace MirageXR
             return true;
         }
 
-        private static async Task<LoadedDigitalTwinPayload> LoadDigitalTwinFileAsync(string path, CancellationToken cancellationToken)
-        {
-            var format = DigitalTwinFormatDetector.DetectFromFile(path);
-            if (format == DigitalTwinFormat.Spz)
-            {
-                byte[] spzBytes = await File.ReadAllBytesAsync(path, cancellationToken);
-                return spzBytes != null && spzBytes.Length > 0
-                    ? LoadedDigitalTwinPayload.FromSpz(spzBytes)
-                    : null;
-            }
-
-            var gltf = await LoadGltfFileAsync(path, cancellationToken);
-            return gltf != null ? LoadedDigitalTwinPayload.FromGltf(gltf) : null;
-        }
-
         private static IDigitalTwinSplatRenderer CreateSplatRenderer()
         {
 #if UNITY_VISIONOS && !UNITY_EDITOR
@@ -744,10 +720,28 @@ namespace MirageXR
         }
 
         /// <summary>
-        /// Replaces the current room model with a Gaussian Splat (.spz) twin.
+        /// Replaces the current room model with a Gaussian Splat (.spz) twin streamed directly from disk.
         /// </summary>
-        private async UniTask<bool> InstantiateSpzRoomTwinAsync(byte[] spzBytes, string label)
+        private UniTask<bool> InstantiateSpzRoomTwinFromFileAsync(string filePath, string label)
         {
+            return InstantiateSpzRoomTwinInternalAsync(
+                (renderer, parent) => renderer.LoadSpzFileAsync(filePath, parent, label));
+        }
+
+        /// <summary>
+        /// Replaces the current room model with a Gaussian Splat (.spz) twin from an in-memory buffer.
+        /// </summary>
+        private UniTask<bool> InstantiateSpzRoomTwinAsync(byte[] spzBytes, string label)
+        {
+            return InstantiateSpzRoomTwinInternalAsync(
+                (renderer, parent) => renderer.LoadSpzAsync(spzBytes, parent, label));
+        }
+
+        private async UniTask<bool> InstantiateSpzRoomTwinInternalAsync(
+            Func<IDigitalTwinSplatRenderer, GameObject, UniTask<bool>> loadAction)
+        {
+            bool releasedPreviousModel = _roomModel != null || _gltf != null || _splatRenderer != null;
+
             _splatRenderer?.Unload();
 
             if (_roomModel != null)
@@ -765,6 +759,13 @@ namespace MirageXR
             _originalMaterials.Clear();
             _legacyAnimation = null;
 
+            if (releasedPreviousModel)
+            {
+                // Release previous glTF/mesh textures and buffers before decoding a large SPZ twin
+                // so visionOS stays well below its 5 GB physical memory high-watermark.
+                await Resources.UnloadUnusedAssets();
+            }
+
             _roomModel = new GameObject("DigitalRoomTwinModel");
             _roomModel.transform.parent = transform;
             ApplyLocationTransform();
@@ -774,7 +775,7 @@ namespace MirageXR
             _roomModel.SetActive(true);
 
             _splatRenderer ??= CreateSplatRenderer();
-            bool loaded = await _splatRenderer.LoadSpzAsync(spzBytes, _roomModel, label);
+            bool loaded = await loadAction(_splatRenderer, _roomModel);
             if (!loaded)
             {
                 _splatRenderer.Unload();

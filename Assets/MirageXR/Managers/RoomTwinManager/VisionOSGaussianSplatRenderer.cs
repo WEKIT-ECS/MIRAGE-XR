@@ -1,10 +1,9 @@
 #if UNITY_VISIONOS && !UNITY_EDITOR
 using System;
+using System.IO;
 using System.Runtime.InteropServices;
 using System.Threading;
 using Cysharp.Threading.Tasks;
-using Gsplat;
-using Gsplat.Formats;
 using UnityEngine;
 
 namespace MirageXR
@@ -22,29 +21,31 @@ namespace MirageXR
         private int _activeHandleId;
         private CancellationTokenSource _loadCts;
 
+        // Use explicit Int32 (0/1) and Int64 byteLength across the C ABI to avoid IL2CPP
+        // bool-marshaling width mismatches and 2 GB Int32 overflow limits.
         [DllImport("__Internal")]
-        private static extern bool MirageXR_VisionOS_IsGaussianSplatSupported();
+        private static extern int MirageXR_VisionOS_IsGaussianSplatSupported();
 
         [DllImport("__Internal")]
-        private static extern bool MirageXR_VisionOS_HasPolySpatialEntity(int parentInstanceId);
+        private static extern int MirageXR_VisionOS_HasPolySpatialEntity(int parentInstanceId);
 
         [DllImport("__Internal")]
-        private static extern bool MirageXR_VisionOS_LoadGaussianSplat(
+        private static extern int MirageXR_VisionOS_LoadGaussianSplat(
             int handleId,
             int parentInstanceId,
             int splatCount,
             int shDegree,
-            int floatsPerSplat,
+            int strideBytes,
             IntPtr dataPtr,
-            int byteLength);
+            long byteLength);
 
         [DllImport("__Internal")]
-        private static extern void MirageXR_VisionOS_SetGaussianSplatVisible(int handleId, bool visible);
+        private static extern void MirageXR_VisionOS_SetGaussianSplatVisible(int handleId, int visible);
 
         [DllImport("__Internal")]
         private static extern void MirageXR_VisionOS_UnloadGaussianSplat(int handleId);
 
-        public async UniTask<bool> LoadSpzAsync(
+        public UniTask<bool> LoadSpzAsync(
             byte[] spzBytes,
             GameObject parent,
             string label = null,
@@ -53,10 +54,49 @@ namespace MirageXR
             if (spzBytes == null || spzBytes.Length == 0 || parent == null)
             {
                 Debug.LogError("[VisionOSGaussianSplatRenderer] Invalid SPZ bytes or parent GameObject.");
-                return false;
+                return UniTask.FromResult(false);
             }
 
-            if (!MirageXR_VisionOS_IsGaussianSplatSupported())
+            Debug.Log($"[VisionOSGaussianSplatRenderer] Loading SPZ from memory '{label}' ({spzBytes.Length / (1024f * 1024f):F1} MB compressed).");
+            return LoadSpzInternalAsync(
+                ct =>
+                {
+                    using var ms = new MemoryStream(spzBytes, writable: false);
+                    return VisionOSGaussianSplatBufferPacker.DecodeAndPackFromStream(ms, ct);
+                },
+                parent,
+                label,
+                cancellationToken);
+        }
+
+        public UniTask<bool> LoadSpzFileAsync(
+            string filePath,
+            GameObject parent,
+            string label = null,
+            CancellationToken cancellationToken = default)
+        {
+            if (string.IsNullOrWhiteSpace(filePath) || !File.Exists(filePath) || parent == null)
+            {
+                Debug.LogError($"[VisionOSGaussianSplatRenderer] Invalid SPZ file path '{filePath}' or parent GameObject.");
+                return UniTask.FromResult(false);
+            }
+
+            long fileSize = new FileInfo(filePath).Length;
+            Debug.Log($"[VisionOSGaussianSplatRenderer] Streaming SPZ from disk '{label}' ({fileSize / (1024f * 1024f):F1} MB compressed).");
+            return LoadSpzInternalAsync(
+                ct => VisionOSGaussianSplatBufferPacker.DecodeAndPackFromFile(filePath, ct),
+                parent,
+                label,
+                cancellationToken);
+        }
+
+        private async UniTask<bool> LoadSpzInternalAsync(
+            Func<CancellationToken, PackedRealityKitSplatBuffer> decodeAndPack,
+            GameObject parent,
+            string label,
+            CancellationToken cancellationToken)
+        {
+            if (MirageXR_VisionOS_IsGaussianSplatSupported() == 0)
             {
                 Debug.LogError("[VisionOSGaussianSplatRenderer] RealityKit GaussianSplatComponent requires visionOS 27.0 or newer.");
                 return false;
@@ -67,16 +107,12 @@ namespace MirageXR
             _loadCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             var ct = _loadCts.Token;
 
-            PackedRealityKitSplatData packed;
+            PackedRealityKitSplatBuffer packed;
             try
             {
-                // Decode SPZ (v1-v4, including Zstd v4 and Adobe coordinates) and convert to
-                // RealityKit RUB interleaved buffers off the main thread.
-                packed = await UniTask.RunOnThreadPool(() =>
-                {
-                    var decoded = PlayCanvasSpzReader.Read(spzBytes, SourceCoordinates.RUB);
-                    return VisionOSGaussianSplatBufferPacker.Pack(decoded);
-                }, cancellationToken: ct);
+                // Stream-decode SPZ directly into a single compact Float16 unmanaged buffer off the
+                // main thread (bypassing BoehmGC large-object allocations for GZip SPZ v1-v3).
+                packed = await UniTask.RunOnThreadPool(() => decodeAndPack(ct), cancellationToken: ct);
             }
             catch (OperationCanceledException)
             {
@@ -88,82 +124,86 @@ namespace MirageXR
                 return false;
             }
 
-            await UniTask.SwitchToMainThread();
-
-            if (ct.IsCancellationRequested || parent == null)
+            using (packed)
             {
-                return false;
-            }
+                await UniTask.SwitchToMainThread();
 
-            if (packed.Count <= 0 || packed.InterleavedFloats == null || packed.InterleavedFloats.Length == 0)
-            {
-                Debug.LogWarning($"[VisionOSGaussianSplatRenderer] Decoded SPZ '{label}' contains zero splats.");
-                return false;
-            }
-
-            // Wait for PolySpatial to synchronize the newly created Unity parent GameObject
-            // to a RealityKit Entity before attaching the native splat child entity.
-            int parentInstanceId = parent.GetInstanceID();
-            bool entityReady = false;
-            for (int frame = 0; frame < MaxEntityLookupFrames; frame++)
-            {
                 if (ct.IsCancellationRequested || parent == null)
                 {
                     return false;
                 }
 
-                if (MirageXR_VisionOS_HasPolySpatialEntity(parentInstanceId))
+                if (packed == null || packed.Count <= 0 || packed.DataPtr == IntPtr.Zero || packed.ByteLength <= 0)
                 {
-                    entityReady = true;
-                    break;
+                    Debug.LogWarning($"[VisionOSGaussianSplatRenderer] Decoded SPZ '{label}' contains zero splats.");
+                    return false;
                 }
 
-                await UniTask.Yield(PlayerLoopTiming.PostLateUpdate, ct);
-            }
+                Debug.Log(
+                    $"[VisionOSGaussianSplatRenderer] Decoded '{label}': {packed.Count:N0} splats, SH={packed.ShDegree}, " +
+                    $"stride={packed.StrideBytes} B, staging={packed.ByteLength / (1024f * 1024f):F1} MB " +
+                    $"(streaming={packed.UsedStreamingDecoder}).");
 
-            if (!entityReady)
-            {
-                Debug.LogError($"[VisionOSGaussianSplatRenderer] Timed out waiting for PolySpatial Entity for instanceId={parentInstanceId}.");
-                return false;
-            }
+                // If the fallback managed decoder was used (SPZ v4 Zstd), reclaim GsplatDecodedData
+                // before RealityKit allocates its Metal LowLevelBuffer.
+                if (!packed.UsedStreamingDecoder)
+                {
+                    GC.Collect();
+                }
 
-            int handleId = Interlocked.Increment(ref _nextHandleId);
-            int byteLength = checked(packed.InterleavedFloats.Length * sizeof(float));
+                // Wait for PolySpatial to synchronize the newly created Unity parent GameObject
+                // to a RealityKit Entity before attaching the native splat child entity.
+                int parentInstanceId = parent.GetInstanceID();
+                bool entityReady = false;
+                for (int frame = 0; frame < MaxEntityLookupFrames; frame++)
+                {
+                    if (ct.IsCancellationRequested || parent == null)
+                    {
+                        return false;
+                    }
 
-            GCHandle pin = GCHandle.Alloc(packed.InterleavedFloats, GCHandleType.Pinned);
-            bool attached;
-            try
-            {
-                attached = MirageXR_VisionOS_LoadGaussianSplat(
+                    if (MirageXR_VisionOS_HasPolySpatialEntity(parentInstanceId) != 0)
+                    {
+                        entityReady = true;
+                        break;
+                    }
+
+                    await UniTask.Yield(PlayerLoopTiming.PostLateUpdate, ct);
+                }
+
+                if (!entityReady)
+                {
+                    Debug.LogError($"[VisionOSGaussianSplatRenderer] Timed out waiting for PolySpatial Entity for instanceId={parentInstanceId}.");
+                    return false;
+                }
+
+                int handleId = Interlocked.Increment(ref _nextHandleId);
+                bool attached = MirageXR_VisionOS_LoadGaussianSplat(
                     handleId,
                     parentInstanceId,
                     packed.Count,
                     packed.ShDegree,
-                    packed.FloatsPerSplat,
-                    pin.AddrOfPinnedObject(),
-                    byteLength);
-            }
-            finally
-            {
-                pin.Free();
-            }
+                    packed.StrideBytes,
+                    packed.DataPtr,
+                    packed.ByteLength) != 0;
 
-            if (!attached)
-            {
-                Debug.LogError($"[VisionOSGaussianSplatRenderer] Native RealityKit bridge failed to attach GaussianSplatComponent for '{label}'.");
-                return false;
-            }
+                if (!attached)
+                {
+                    Debug.LogError($"[VisionOSGaussianSplatRenderer] Native RealityKit bridge failed to attach GaussianSplatComponent for '{label}'.");
+                    return false;
+                }
 
-            _activeHandleId = handleId;
-            Debug.Log($"[VisionOSGaussianSplatRenderer] Attached {packed.Count:N0} splats (SH degree {packed.ShDegree}) to RealityKit Entity for '{label}'.");
-            return true;
+                _activeHandleId = handleId;
+                Debug.Log($"[VisionOSGaussianSplatRenderer] Attached {packed.Count:N0} splats (SH degree {packed.ShDegree}) to RealityKit Entity for '{label}'.");
+                return true;
+            }
         }
 
         public void SetVisible(bool visible)
         {
             if (_activeHandleId > 0)
             {
-                MirageXR_VisionOS_SetGaussianSplatVisible(_activeHandleId, visible);
+                MirageXR_VisionOS_SetGaussianSplatVisible(_activeHandleId, visible ? 1 : 0);
             }
         }
 
