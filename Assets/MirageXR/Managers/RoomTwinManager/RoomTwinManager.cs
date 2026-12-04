@@ -73,8 +73,9 @@ namespace MirageXR
         private LearningExperienceEngine.DataModel.Location _digitalTwinLocation = LearningExperienceEngine.DataModel.Location.GetIdentityLocation();
 
         public string CurrentDigitalTwinId => _currentDigitalTwinId;
+        public DigitalTwinFormat CurrentDigitalTwinFormat => _currentFormat;
 
-        private const string ModelFileExtension = ".glb";
+        private const string ModelFileExtension = ".dt";
         private const string ThumbnailFileExtension = ".img";
 
         private LearningExperienceEngine.IAuthorizationManager _authorizationManager;
@@ -83,6 +84,8 @@ namespace MirageXR
         private GltfImport _gltf;
         private GameObject _roomModel;
         private Animation _legacyAnimation;
+        private DigitalTwinFormat _currentFormat = DigitalTwinFormat.Unknown;
+        private IDigitalTwinSplatRenderer _splatRenderer;
         private readonly Dictionary<Renderer, Material[]> _originalMaterials = new Dictionary<Renderer, Material[]>();
 
         private bool _showRoom = false;
@@ -151,6 +154,12 @@ namespace MirageXR
 #if UNITY_VISIONOS
             Unity.PolySpatial.VolumeCamera.ImmersionChanged -= OnImmersionChanged;
 #endif
+            _splatRenderer?.Unload();
+            if (_gltf is IDisposable disposableGltf)
+            {
+                disposableGltf.Dispose();
+                _gltf = null;
+            }
         }
 
         private void OnCalibrated(bool isCalibrated)
@@ -171,6 +180,7 @@ namespace MirageXR
         public void UnloadDigitalTwin()
         {
             SetRoomTwinVisibility(false);
+            _splatRenderer?.Unload();
             if (_roomModel != null)
             {
                 Destroy(_roomModel);
@@ -184,6 +194,7 @@ namespace MirageXR
                 disposableGltf.Dispose();
             }
             _gltf = null;
+            _currentFormat = DigitalTwinFormat.Unknown;
             _currentDigitalTwinId = null;
             _digitalTwinLocation = LearningExperienceEngine.DataModel.Location.GetIdentityLocation();
             _roomTwinStyle = RoomTwinStyle.FullTwin;
@@ -242,7 +253,7 @@ namespace MirageXR
             _roomTwinStyle = RoomTwinStyle.FullTwin;
 
             bool success;
-            if (isDefaultUrl || (scanId != null && scanId.EndsWith(".glb", StringComparison.OrdinalIgnoreCase) && File.Exists(scanId)))
+            if (isDefaultUrl || (scanId != null && DigitalTwinFormatDetector.IsSupportedLocalFilePath(scanId) && File.Exists(scanId)))
             {
                 success = await LoadRoomTwinModelFromURLAsync(scanId);
             }
@@ -332,7 +343,7 @@ namespace MirageXR
         // Update is called once per frame
         private void Update()
         {
-            if (!_loadingCompleted || _roomModel == null)
+            if (!_loadingCompleted || _roomModel == null || _currentFormat == DigitalTwinFormat.Spz)
             {
                 return;
             }
@@ -386,13 +397,61 @@ namespace MirageXR
         }
 
         /// <summary>
-        /// Public method for loading the Room Model,
-        /// calls internal LoadGltfRoomTwin
+        /// Public method for loading a Digital Twin from a local file path or web URL.
+        /// Automatically detects whether the payload is a .spz Gaussian Splat or a .glb/.gltf mesh.
         /// </summary>
         /// <param name="url">file path or web url of the model</param>
         public async UniTask<bool> LoadRoomTwinModelFromURLAsync(string url)
         {
-            return await LoadGltfRoomTwinAsync(url);
+            if (string.IsNullOrWhiteSpace(url))
+            {
+                Debug.LogWarning("[RoomTwinManager] Ignoring request to load a room model without a URL.", this);
+                return false;
+            }
+
+            // Local file on disk: sniff magic bytes directly (works regardless of extension).
+            if (File.Exists(url))
+            {
+                var localFormat = DigitalTwinFormatDetector.DetectFromFile(url);
+                if (localFormat == DigitalTwinFormat.Spz)
+                {
+                    try
+                    {
+                        byte[] spzBytes = await File.ReadAllBytesAsync(url);
+                        return await InstantiateSpzRoomTwinAsync(spzBytes, Path.GetFileNameWithoutExtension(url));
+                    }
+                    catch (Exception e)
+                    {
+                        Debug.LogError($"[RoomTwinManager] Exception reading SPZ file '{url}': {e}", this);
+                        return false;
+                    }
+                }
+
+                return await LoadGltfRoomTwinAsync(url);
+            }
+
+            var pathFormat = DigitalTwinFormatDetector.DetectFromPathOrUrl(url);
+            if (pathFormat == DigitalTwinFormat.Glb)
+            {
+                return await LoadGltfRoomTwinAsync(url);
+            }
+
+            // Remote .spz URL, Android StreamingAssets URI, or extensionless URL: download and inspect magic bytes.
+            byte[] downloadedBytes = await DownloadBytesAsync(url);
+            if (downloadedBytes == null || downloadedBytes.Length == 0)
+            {
+                Debug.LogError($"[RoomTwinManager] Failed to download digital twin from '{url}'.", this);
+                return false;
+            }
+
+            var detectedFormat = DigitalTwinFormatDetector.DetectFromBytes(downloadedBytes);
+            if (detectedFormat == DigitalTwinFormat.Spz ||
+                (detectedFormat == DigitalTwinFormat.Unknown && pathFormat == DigitalTwinFormat.Spz))
+            {
+                return await InstantiateSpzRoomTwinAsync(downloadedBytes, url);
+            }
+
+            return await LoadGltfFromBytesAsync(downloadedBytes, url);
         }
 
         public async UniTask<bool> LoadRoomTwinModelFromId(string id)
@@ -411,11 +470,11 @@ namespace MirageXR
 
             string url = ModelEndpoint + "?digitaltwin_name=" + id;
 
-            GltfImport gltf;
+            LoadedDigitalTwinPayload payload;
             try
             {
                 var request = new CacheRequest(url, AuthorizationHeaders.Create(_authorizationManager), ModelFileExtension);
-                gltf = await _fileCacheService.EnvironmentModels.LoadAsync(request, LoadGltfFileAsync);
+                payload = await _fileCacheService.EnvironmentModels.LoadAsync(request, LoadDigitalTwinFileAsync);
             }
             catch (Exception e)
             {
@@ -423,13 +482,24 @@ namespace MirageXR
                 return false;
             }
 
-            if (gltf == null)
+            if (payload == null)
+            {
+                Debug.LogError($"[RoomTwinManager] Loading digital twin failed! ({url})", this);
+                return false;
+            }
+
+            if (payload.Format == DigitalTwinFormat.Spz)
+            {
+                return await InstantiateSpzRoomTwinAsync(payload.SpzBytes, id);
+            }
+
+            if (payload.Gltf == null)
             {
                 Debug.LogError($"Loading glTF failed! ({url})", this);
                 return false;
             }
 
-            await InstantiateRoomTwinAsync(gltf);
+            await InstantiateRoomTwinAsync(payload.Gltf);
             return true;
         }
 
@@ -444,6 +514,7 @@ namespace MirageXR
             {
                 _roomModel.SetActive(_showRoom);
             }
+            _splatRenderer?.SetVisible(_showRoom);
             if (show) // show
             {
                 //_loadingCompleted = false;
@@ -475,6 +546,17 @@ namespace MirageXR
             if (_roomModel == null)
             {
                 OnRoomTwinStateChanged?.Invoke();
+                return;
+            }
+
+            // Gaussian Splat twins do not use mesh Renderers/RoomTwinShader materials;
+            // keep splat rendering intact without running mesh material replacement.
+            if (_currentFormat == DigitalTwinFormat.Spz)
+            {
+                _t = 0.0f;
+                _FullTwinBlendInCompleted = true;
+                _WireframeBlendInCompleted = true;
+                RootObject.Instance?.PointCloudManager?.UpdateMeshRenderers();
                 return;
             }
 
@@ -574,11 +656,154 @@ namespace MirageXR
             }
         }
 
+        private sealed class LoadedDigitalTwinPayload
+        {
+            public DigitalTwinFormat Format { get; }
+            public GltfImport Gltf { get; }
+            public byte[] SpzBytes { get; }
+
+            private LoadedDigitalTwinPayload(DigitalTwinFormat format, GltfImport gltf, byte[] spzBytes)
+            {
+                Format = format;
+                Gltf = gltf;
+                SpzBytes = spzBytes;
+            }
+
+            public static LoadedDigitalTwinPayload FromGltf(GltfImport gltf) =>
+                new LoadedDigitalTwinPayload(DigitalTwinFormat.Glb, gltf, null);
+
+            public static LoadedDigitalTwinPayload FromSpz(byte[] spzBytes) =>
+                new LoadedDigitalTwinPayload(DigitalTwinFormat.Spz, null, spzBytes);
+        }
+
+        private async UniTask<byte[]> DownloadBytesAsync(string url)
+        {
+            using var webRequest = UnityWebRequest.Get(url);
+            if (url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
+                url.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+            {
+                webRequest.certificateHandler = new BypassCertificateHandler();
+                AuthorizationHeaders.Apply(webRequest, _authorizationManager);
+            }
+
+            try
+            {
+                await webRequest.SendWebRequest();
+                if (webRequest.result != UnityWebRequest.Result.Success)
+                {
+                    Debug.LogError($"[RoomTwinManager] Error downloading '{url}': {webRequest.error}", this);
+                    return null;
+                }
+                return webRequest.downloadHandler.data;
+            }
+            catch (Exception e)
+            {
+                Debug.LogError($"[RoomTwinManager] Exception downloading '{url}': {e.Message}", this);
+                return null;
+            }
+        }
+
+        private async UniTask<bool> LoadGltfFromBytesAsync(byte[] data, string sourceUrl)
+        {
+            var gltf = new GltfImport();
+            Uri baseUri = Uri.TryCreate(sourceUrl, UriKind.Absolute, out var parsedUri) ? parsedUri : null;
+            bool success = await gltf.LoadGltfBinary(data, baseUri, CreateImportSettings());
+            if (!success)
+            {
+                gltf.Dispose();
+                Debug.LogError($"Loading glTF binary failed! ({sourceUrl})", this);
+                return false;
+            }
+
+            await InstantiateRoomTwinAsync(gltf);
+            return true;
+        }
+
+        private static async Task<LoadedDigitalTwinPayload> LoadDigitalTwinFileAsync(string path, CancellationToken cancellationToken)
+        {
+            var format = DigitalTwinFormatDetector.DetectFromFile(path);
+            if (format == DigitalTwinFormat.Spz)
+            {
+                byte[] spzBytes = await File.ReadAllBytesAsync(path, cancellationToken);
+                return spzBytes != null && spzBytes.Length > 0
+                    ? LoadedDigitalTwinPayload.FromSpz(spzBytes)
+                    : null;
+            }
+
+            var gltf = await LoadGltfFileAsync(path, cancellationToken);
+            return gltf != null ? LoadedDigitalTwinPayload.FromGltf(gltf) : null;
+        }
+
+        private static IDigitalTwinSplatRenderer CreateSplatRenderer()
+        {
+#if UNITY_VISIONOS && !UNITY_EDITOR
+            return new VisionOSGaussianSplatRenderer();
+#else
+            return new UnitySplatsDigitalTwinRenderer();
+#endif
+        }
+
+        /// <summary>
+        /// Replaces the current room model with a Gaussian Splat (.spz) twin.
+        /// </summary>
+        private async UniTask<bool> InstantiateSpzRoomTwinAsync(byte[] spzBytes, string label)
+        {
+            _splatRenderer?.Unload();
+
+            if (_roomModel != null)
+            {
+                Destroy(_roomModel);
+                _roomModel = null;
+            }
+
+            if (_gltf != null)
+            {
+                _gltf.Dispose();
+                _gltf = null;
+            }
+
+            _originalMaterials.Clear();
+            _legacyAnimation = null;
+
+            _roomModel = new GameObject("DigitalRoomTwinModel");
+            _roomModel.transform.parent = transform;
+            ApplyLocationTransform();
+
+            // Keep _roomModel active during loading so PolySpatial registers its RealityKit entity on visionOS.
+            bool targetVisible = ForceRoomTwinDisplay || _showRoom;
+            _roomModel.SetActive(true);
+
+            _splatRenderer ??= CreateSplatRenderer();
+            bool loaded = await _splatRenderer.LoadSpzAsync(spzBytes, _roomModel, label);
+            if (!loaded)
+            {
+                _splatRenderer.Unload();
+                if (_roomModel != null)
+                {
+                    Destroy(_roomModel);
+                    _roomModel = null;
+                }
+                _currentFormat = DigitalTwinFormat.Unknown;
+                _loadingCompleted = false;
+                return false;
+            }
+
+            _currentFormat = DigitalTwinFormat.Spz;
+            _loadingCompleted = true;
+            _FullTwinBlendInCompleted = true;
+            _WireframeBlendInCompleted = true;
+            SetRoomTwinStyle(_roomTwinStyle);
+            SetRoomTwinVisibility(targetVisible);
+            return true;
+        }
+
         /// <summary>
         /// Replaces the current room model with an instance of the loaded glTF (which is then owned by this manager).
         /// </summary>
         private async UniTask InstantiateRoomTwinAsync(GltfImport gltf)
         {
+            _splatRenderer?.Unload();
+
             if (_roomModel != null)
             {
                 Destroy(_roomModel);
@@ -590,6 +815,7 @@ namespace MirageXR
             }
 
             _gltf = gltf;
+            _currentFormat = DigitalTwinFormat.Glb;
 
             _roomModel = new GameObject("DigitalRoomTwinModel");
             _roomModel.transform.parent = transform;
@@ -882,6 +1108,7 @@ namespace MirageXR
                 {
                     _roomModel.SetActive(true);
                 }
+                _splatRenderer?.SetVisible(true);
                 if (_roomTwinStyle != RoomTwinStyle.TwinVignette)
                 {
                     SetRoomTwinStyle(RoomTwinStyle.TwinVignette);
@@ -890,8 +1117,11 @@ namespace MirageXR
                 {
                     RootObject.Instance?.PointCloudManager?.UpdateMeshRenderers();
                 }
-                float angle = Mathf.Lerp(10f, 60f, (float)newAmount.Value);
-                GrowVignettesInChildRenderers(_roomModel, angle);
+                if (_currentFormat != DigitalTwinFormat.Spz)
+                {
+                    float angle = Mathf.Lerp(10f, 60f, (float)newAmount.Value);
+                    GrowVignettesInChildRenderers(_roomModel, angle);
+                }
             }
         }
 
