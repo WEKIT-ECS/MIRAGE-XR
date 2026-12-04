@@ -12,8 +12,6 @@ public class GridManager : MonoBehaviour, IDisposable
 
     private static ICalibrationManager calibrationManager => RootObject.Instance != null ? RootObject.Instance.CalibrationManager : null;
 
-    private const string ShowTaskStationLocatorPrefsKey = "showTaskStationLocator";
-
     [SerializeField] private PlacementGrid _gridPrefab;
     [SerializeField] private GridLines _gridLinesPrefab;
     [SerializeField] private Material _ghostMaterial;
@@ -114,7 +112,7 @@ public class GridManager : MonoBehaviour, IDisposable
         _snapEnabled = LearningExperienceEngine.UserSettings.snapToGrid;
         _snapToSurface = LearningExperienceEngine.UserSettings.snapToSurface;
         _showMesh = LearningExperienceEngine.UserSettings.showMesh;
-        _showTaskStationLocator = PlayerPrefs.GetInt(ShowTaskStationLocatorPrefsKey, 1) != 0;
+        _showTaskStationLocator = LearningExperienceEngine.UserSettings.showTaskStationLocator;
         _cellWidth = LearningExperienceEngine.UserSettings.gridCellWidth;
         _angleStep = LearningExperienceEngine.UserSettings.gridAngleStep;
         _scaleStep = LearningExperienceEngine.UserSettings.gridScaleStep;
@@ -267,8 +265,7 @@ public class GridManager : MonoBehaviour, IDisposable
     public void SetShowTaskStationLocator(bool value)
     {
         _showTaskStationLocator = value;
-        PlayerPrefs.SetInt(ShowTaskStationLocatorPrefsKey, _showTaskStationLocator ? 1 : 0);
-        PlayerPrefs.Save();
+        LearningExperienceEngine.UserSettings.showTaskStationLocator = _showTaskStationLocator;
         _taskStationLocator?.SetLocatorEnabled(_showTaskStationLocator);
     }
 
