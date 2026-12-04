@@ -10,6 +10,7 @@ public class GridSettings : MonoBehaviour
     [SerializeField] private Toggle _activateGridToggle;
     [SerializeField] private Toggle _snapToGridToggle;
     [SerializeField] private Toggle _showMeshToggle;
+    [SerializeField] private Toggle _taskStationLocatorToggle;
     [SerializeField] private Toggle _showOriginalObjectToggle;
     [SerializeField] private Toggle _useObjectCenterToggle;
     [SerializeField] private Dropdown _dropdownGridStep;
@@ -31,6 +32,11 @@ public class GridSettings : MonoBehaviour
         {
             _showMeshToggle.isOn = gridManager.showMesh;
             _showMeshToggle.onValueChanged.AddListener(OnShowMeshValueChanged);
+        }
+        if (_taskStationLocatorToggle != null)
+        {
+            _taskStationLocatorToggle.isOn = gridManager.showTaskStationLocator;
+            _taskStationLocatorToggle.onValueChanged.AddListener(OnTaskStationLocatorValueChanged);
         }
         _showOriginalObjectToggle.isOn = gridManager.showOriginalObject;
         _useObjectCenterToggle.isOn = gridManager.useObjectCenter;
@@ -91,6 +97,11 @@ public class GridSettings : MonoBehaviour
     private void OnShowMeshValueChanged(bool value)
     {
         gridManager.SetShowMesh(value);
+    }
+
+    private void OnTaskStationLocatorValueChanged(bool value)
+    {
+        gridManager.SetShowTaskStationLocator(value);
     }
 
     private void OnUseObjectCenterValueChanged(bool value)
