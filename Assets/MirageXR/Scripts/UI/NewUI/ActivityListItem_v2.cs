@@ -58,7 +58,11 @@ namespace MirageXR
 
         public static bool IsCurrentUserAuthor(Activity activity)
         {
-            var auth = RootObject.Instance?.LEE?.AuthorizationManager;
+            return IsCurrentUserAuthor(activity, RootObject.Instance?.LEE?.AuthorizationManager);
+        }
+
+        public static bool IsCurrentUserAuthor(Activity activity, LearningExperienceEngine.IAuthorizationManager auth)
+        {
             if (activity == null || auth == null)
             {
                 return false;
@@ -90,6 +94,45 @@ namespace MirageXR
             }
 
             return false;
+        }
+
+        public static bool CanCurrentUserDelete(Activity activity)
+        {
+            return CanCurrentUserDelete(activity, RootObject.Instance?.LEE?.AuthorizationManager);
+        }
+
+        public static bool CanCurrentUserDelete(Activity activity, LearningExperienceEngine.IAuthorizationManager auth)
+        {
+            if (activity == null)
+            {
+                return false;
+            }
+
+            if (activity.EffectivePermissions != null && activity.EffectivePermissions.Delete)
+            {
+                return true;
+            }
+
+            if (IsCurrentUserAuthor(activity, auth))
+            {
+                return true;
+            }
+
+            if (auth != null)
+            {
+                string scope = string.IsNullOrWhiteSpace(activity.CustomerScope) ? "wekit" : activity.CustomerScope;
+                if (auth.HasScopePrivilege(scope, "delete") ||
+                    auth.HasScopePrivilege(scope, "admin") ||
+                    auth.HasScopePrivilege("*", "delete") ||
+                    auth.HasScopePrivilege("*", "admin"))
+                {
+                    return true;
+                }
+            }
+
+            // Legacy / non-RBAC backend responses without effective_permissions remain deletable
+            // (consistent with StepsListView_v2 and ActivityView_v2).
+            return activity.EffectivePermissions == null;
         }
 
         public static bool IsCurrentUserAssigned(Activity activity)
@@ -213,6 +256,7 @@ namespace MirageXR
         private void CreateDeleteButton()
         {
             var deleteObj = new GameObject("DeleteButton", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button));
+            deleteObj.layer = gameObject.layer;
             deleteObj.transform.SetParent(transform, false);
             deleteObj.transform.SetSiblingIndex(0);
 
@@ -240,6 +284,7 @@ namespace MirageXR
             _btnDelete.onClick.AddListener(OnTrashButtonClicked);
 
             var iconObj = new GameObject("Icon", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+            iconObj.layer = gameObject.layer;
             iconObj.transform.SetParent(deleteObj.transform, false);
 
             var iconRect = iconObj.GetComponent<RectTransform>();
@@ -265,32 +310,48 @@ namespace MirageXR
             _btnMain.onClick.RemoveAllListeners();
             _btnMain.onClick.AddListener(OnBtnMain);
 
-            bool canDelete = _activity.EffectivePermissions != null && _activity.EffectivePermissions.Delete;
-            var auth = RootObject.Instance.LEE.AuthorizationManager;
-            if (!canDelete && auth != null)
-            {
-                string scope = string.IsNullOrWhiteSpace(_activity.CustomerScope) ? "wekit" : _activity.CustomerScope;
-                bool isOriginalCreator = !string.IsNullOrEmpty(auth.UserSub) &&
-                    ((_activity.Creator != null && string.Equals(_activity.Creator.Id.ToString(), auth.UserSub, StringComparison.OrdinalIgnoreCase)) ||
-                     (!string.IsNullOrEmpty(_activity.Owner) && string.Equals(_activity.Owner, auth.UserSub, StringComparison.OrdinalIgnoreCase)));
-
-                canDelete = isOriginalCreator || auth.HasScopePrivilege(scope, "delete") || auth.HasScopePrivilege("*", "delete");
-            }
-            if (_btnDelete != null)
-            {
-                _btnDelete.gameObject.SetActive(canDelete);
-            }
-
+            RefreshDeletePermission();
             ResetSwipe(immediate: true);
             UpdateView();
             UpdateTagsView();
         }
 
+        public void RefreshDeletePermission()
+        {
+            bool canDelete = CanCurrentUserDelete(_activity);
+            if (_btnDelete != null)
+            {
+                _btnDelete.gameObject.SetActive(canDelete);
+            }
+
+            if (!canDelete && _isOpen)
+            {
+                ResetSwipe(immediate: true);
+            }
+        }
+
         private void UpdateTagsView()
         {
+            // Hide the unused legacy deadline/enrolment placeholder row so tags have clean space
+            // inside the card's text column (matching ActivitySpatialListItem).
+            if (_txtDeadline != null)
+            {
+                Transform deadlineRow = _txtDeadline.transform.parent != null &&
+                                        _txtLabel != null &&
+                                        _txtDeadline.transform.parent.parent == _txtLabel.transform.parent
+                    ? _txtDeadline.transform.parent
+                    : _txtDeadline.transform;
+                deadlineRow.gameObject.SetActive(false);
+            }
+
             if (_tagsContainer == null)
             {
-                var existingContainer = transform.Find("TagsContainer");
+                Transform textParent = _txtLabel != null ? _txtLabel.transform.parent : null;
+                Transform targetParent = textParent != null
+                    ? textParent
+                    : (_contentTransform != null ? _contentTransform : transform);
+
+                var existingContainer = targetParent.Find("TagsContainer") ?? transform.Find("TagsContainer");
                 if (existingContainer != null)
                 {
                     _tagsContainer = existingContainer;
@@ -298,86 +359,118 @@ namespace MirageXR
                 else
                 {
                     var go = new GameObject("TagsContainer", typeof(RectTransform), typeof(HorizontalLayoutGroup));
-                    go.transform.SetParent(transform, false);
+                    go.layer = gameObject.layer;
+                    go.transform.SetParent(targetParent, false);
+
                     var hlg = go.GetComponent<HorizontalLayoutGroup>();
                     hlg.childControlWidth = false;
                     hlg.childControlHeight = false;
                     hlg.childForceExpandWidth = false;
                     hlg.childForceExpandHeight = false;
                     hlg.childAlignment = TextAnchor.MiddleLeft;
-                    hlg.spacing = 2f;
+                    hlg.spacing = 8f;
+
                     var rt = go.GetComponent<RectTransform>();
-                    rt.anchorMin = new Vector2(0f, 0f);
-                    rt.anchorMax = new Vector2(1f, 0f);
-                    rt.pivot = new Vector2(0f, 0f);
-                    rt.anchoredPosition = new Vector2(120f, 8f);
-                    rt.sizeDelta = new Vector2(-130f, 22f);
+                    if (textParent != null)
+                    {
+                        // Inside the card's Text VerticalLayoutGroup (both Small & Big mobile cards):
+                        // sits cleanly beneath the title and slides automatically with Content on swipe.
+                        rt.anchorMin = new Vector2(0f, 0.5f);
+                        rt.anchorMax = new Vector2(0f, 0.5f);
+                        rt.pivot = new Vector2(0f, 0.5f);
+                        rt.anchoredPosition = Vector2.zero;
+                        rt.sizeDelta = new Vector2(440f, 40f);
+                    }
+                    else
+                    {
+                        var layoutElement = go.AddComponent<LayoutElement>();
+                        layoutElement.ignoreLayout = true;
+                        rt.anchorMin = new Vector2(0f, 0f);
+                        rt.anchorMax = new Vector2(1f, 0f);
+                        rt.pivot = new Vector2(0f, 0f);
+                        rt.anchoredPosition = new Vector2(300f, 16f);
+                        rt.sizeDelta = new Vector2(-320f, 40f);
+                    }
+
                     _tagsContainer = go.transform;
                 }
             }
 
-            foreach (Transform child in _tagsContainer)
+            for (int i = _tagsContainer.childCount - 1; i >= 0; i--)
             {
-                Destroy(child.gameObject);
+                Destroy(_tagsContainer.GetChild(i).gameObject);
             }
 
-            if (_activity?.Tags == null || _activity.Tags.Count == 0)
+            var tagsToShow = _activity?.Tags?
+                .Where(t => !string.IsNullOrWhiteSpace(t))
+                .Select(t => t.Trim())
+                .Take(3)
+                .ToList();
+
+            if (tagsToShow == null || tagsToShow.Count == 0)
             {
+                _tagsContainer.gameObject.SetActive(false);
                 return;
             }
 
+            _tagsContainer.gameObject.SetActive(true);
+
             TMP_FontAsset sampleFont = _txtLabel != null ? _txtLabel.font : null;
-            var tagsToShow = _activity.Tags.Where(t => !string.IsNullOrWhiteSpace(t)).Take(3).ToList();
+            Sprite chipSprite = _tagChipSprite != null
+                ? _tagChipSprite
+                : (_btnMain != null && _btnMain.TryGetComponent<Image>(out var mainImg) ? mainImg.sprite : null);
+            bool useSliced = chipSprite != null && chipSprite.border != Vector4.zero;
+
             for (int i = 0; i < tagsToShow.Count; i++)
             {
-                string tag = tagsToShow[i].Trim().ToString();
-
-                if (i > 0)
-                {
-                    var commaObj = new GameObject("Comma", typeof(RectTransform), typeof(TextMeshProUGUI));
-                    commaObj.transform.SetParent(_tagsContainer, false);
-                    var commaTmp = commaObj.GetComponent<TextMeshProUGUI>();
-                    if (sampleFont != null) commaTmp.font = sampleFont;
-                    commaTmp.text = ",";
-                    commaTmp.fontSize = 12;
-                    commaTmp.color = new Color(0.75f, 0.75f, 0.75f, 1f);
-                    commaTmp.alignment = TextAlignmentOptions.Center;
-                    commaTmp.raycastTarget = false;
-                    var commaRt = commaObj.GetComponent<RectTransform>();
-                    commaRt.sizeDelta = new Vector2(4f, 20f);
-                }
+                string tag = tagsToShow[i];
 
                 var chipObj = new GameObject($"TagChip_{tag}", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button));
+                chipObj.layer = gameObject.layer;
                 chipObj.transform.SetParent(_tagsContainer, false);
+
                 var img = chipObj.GetComponent<Image>();
-                img.sprite = _tagChipSprite;
-                if (img.sprite != null)
-                {
-                    img.type = Image.Type.Sliced;
-                }
+                img.sprite = chipSprite;
+                img.type = useSliced ? Image.Type.Sliced : Image.Type.Simple;
                 img.color = _tagChipColor;
+
                 var btn = chipObj.GetComponent<Button>();
                 string currentTag = tag;
                 btn.onClick.AddListener(() => _onTagClicked?.Invoke(currentTag));
 
                 var textObj = new GameObject("Text", typeof(RectTransform), typeof(TextMeshProUGUI));
+                textObj.layer = gameObject.layer;
                 textObj.transform.SetParent(chipObj.transform, false);
+
                 var tmp = textObj.GetComponent<TextMeshProUGUI>();
                 if (sampleFont != null) tmp.font = sampleFont;
                 string displayText = tag.StartsWith("#") ? tag : $"#{tag}";
                 tmp.text = displayText;
-                tmp.fontSize = 11;
+                tmp.fontSize = 20f;
+                tmp.textWrappingMode = TextWrappingModes.NoWrap;
+                tmp.overflowMode = TextOverflowModes.Overflow;
                 tmp.alignment = TextAlignmentOptions.Center;
                 tmp.color = Color.white;
                 tmp.raycastTarget = false;
+
                 var textRt = textObj.GetComponent<RectTransform>();
                 textRt.anchorMin = Vector2.zero;
                 textRt.anchorMax = Vector2.one;
-                textRt.sizeDelta = Vector2.zero;
+                textRt.offsetMin = new Vector2(10f, 0f);
+                textRt.offsetMax = new Vector2(-10f, 0f);
+
+                Vector2 preferredSize = tmp.GetPreferredValues(displayText);
+                float chipWidth = preferredSize.x > 0f
+                    ? preferredSize.x + 24f
+                    : (displayText.Length * 12f + 24f);
 
                 var chipRt = chipObj.GetComponent<RectTransform>();
-                float preferredWidth = tmp.preferredWidth > 0 ? tmp.preferredWidth + 12f : (displayText.Length * 7.5f + 14f);
-                chipRt.sizeDelta = new Vector2(Mathf.Max(32f, preferredWidth), 20f);
+                chipRt.sizeDelta = new Vector2(Mathf.Max(64f, chipWidth), 36f);
+            }
+
+            if (_tagsContainer is RectTransform tagsRt)
+            {
+                LayoutRebuilder.ForceRebuildLayoutImmediate(tagsRt);
             }
         }
 
@@ -475,8 +568,7 @@ namespace MirageXR
                 _scrollRect = GetComponentInParent<ScrollRect>();
             }
 
-            bool canDelete = _activity?.EffectivePermissions == null || _activity.EffectivePermissions.Delete;
-            if (!canDelete)
+            if (!CanCurrentUserDelete(_activity))
             {
                 _isSwiping = false;
                 _scrollRect?.OnBeginDrag(eventData);
