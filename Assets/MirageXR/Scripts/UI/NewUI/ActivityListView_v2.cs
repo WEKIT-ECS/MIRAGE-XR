@@ -72,10 +72,22 @@ public class ActivityListView_v2 : BaseView
         LearningExperienceEngine.EventManager.OnStartActivity += ShowBackButtons;
         RootObject.Instance.LEE.ActivityManager.OnActivitiesFetched += OnActivitiesFetched;
         RootObject.Instance.LEE.AuthorizationManager.OnLoginCompleted += OnLoginCompleted;
-        RootObject.Instance.LEE.AuthorizationManager.OnPrivilegesChanged += UpdateCreateButtonState;
+        RootObject.Instance.LEE.AuthorizationManager.OnPrivilegesChanged += OnPrivilegesChanged;
         UpdateCreateButtonState();
 
         //RootObject.Instance.ActivityManager.OnActivitiesFetched += OnActivitiesFetched;
+    }
+
+    private void OnPrivilegesChanged()
+    {
+        UpdateCreateButtonState();
+        foreach (var item in _items)
+        {
+            if (item != null)
+            {
+                item.RefreshDeletePermission();
+            }
+        }
     }
 
     private void UpdateCreateButtonState()
@@ -250,6 +262,16 @@ public class ActivityListView_v2 : BaseView
     private void OnDestroy()
     {
         LearningExperienceEngine.EventManager.OnStartActivity -= ShowBackButtons;
+
+        if (RootObject.Instance?.LEE?.ActivityManager != null)
+        {
+            RootObject.Instance.LEE.ActivityManager.OnActivitiesFetched -= OnActivitiesFetched;
+        }
+        if (RootObject.Instance?.LEE?.AuthorizationManager != null)
+        {
+            RootObject.Instance.LEE.AuthorizationManager.OnLoginCompleted -= OnLoginCompleted;
+            RootObject.Instance.LEE.AuthorizationManager.OnPrivilegesChanged -= OnPrivilegesChanged;
+        }
 
         if (_activeScannerView != null)
         {
