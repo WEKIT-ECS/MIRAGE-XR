@@ -4,6 +4,7 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Threading;
 using Cysharp.Threading.Tasks;
+using MirageXR.MemoryGuard;
 using UnityEngine;
 
 namespace MirageXR
@@ -57,6 +58,13 @@ namespace MirageXR
                 return UniTask.FromResult(false);
             }
 
+            var memCheck = AssetMemoryGuard.Default.CheckBytesBeforeUnpack(spzBytes, AssetMemoryKind.SpzSplat, label);
+            if (!memCheck.Allowed)
+            {
+                AssetMemoryGuard.NotifyBlocked(memCheck, showUserDialog: false);
+                return UniTask.FromResult(false);
+            }
+
             Debug.Log($"[VisionOSGaussianSplatRenderer] Loading SPZ from memory '{label}' ({spzBytes.Length / (1024f * 1024f):F1} MB compressed).");
             return LoadSpzInternalAsync(
                 ct =>
@@ -78,6 +86,13 @@ namespace MirageXR
             if (string.IsNullOrWhiteSpace(filePath) || !File.Exists(filePath) || parent == null)
             {
                 Debug.LogError($"[VisionOSGaussianSplatRenderer] Invalid SPZ file path '{filePath}' or parent GameObject.");
+                return UniTask.FromResult(false);
+            }
+
+            var memCheck = AssetMemoryGuard.Default.CheckFileBeforeUnpack(filePath, AssetMemoryKind.SpzSplat, label);
+            if (!memCheck.Allowed)
+            {
+                AssetMemoryGuard.NotifyBlocked(memCheck, showUserDialog: false);
                 return UniTask.FromResult(false);
             }
 

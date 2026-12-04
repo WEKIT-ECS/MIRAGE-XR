@@ -11,6 +11,7 @@ using UnityEngine;
 using UnityEngine.Networking;
 using LearningExperienceEngine.NewDataModel;
 using MirageXR.FileCache;
+using MirageXR.MemoryGuard;
 
 namespace MirageXR
 {
@@ -80,6 +81,7 @@ namespace MirageXR
 
         private LearningExperienceEngine.IAuthorizationManager _authorizationManager;
         private IFileCacheService _fileCacheService;
+        private AssetMemoryGuard _memoryGuard = AssetMemoryGuard.Default;
 
         private GltfImport _gltf;
         private GameObject _roomModel;
@@ -325,18 +327,22 @@ namespace MirageXR
             _currentDigitalTwinId = activity.DigitalTwin;
             RootObject.Instance?.RoomTwinLibraryManager?.Add(_currentDigitalTwinId);
 
+            bool loaded;
             if (_currentDigitalTwinId == defaultScanName)
             {
-                await LoadRoomTwinModelFromURLAsync(Path.Combine(Application.streamingAssetsPath, defaultScanName));
+                loaded = await LoadRoomTwinModelFromURLAsync(Path.Combine(Application.streamingAssetsPath, defaultScanName));
             }
             else
             {
-                await LoadRoomTwinModelFromId(_currentDigitalTwinId);
+                loaded = await LoadRoomTwinModelFromId(_currentDigitalTwinId);
             }
 
-            ApplyLocationTransform();
-            SetRoomTwinStyle(_roomTwinStyle);
-            SetRoomTwinVisibility(true);
+            if (loaded)
+            {
+                ApplyLocationTransform();
+                SetRoomTwinStyle(_roomTwinStyle);
+                SetRoomTwinVisibility(true);
+            }
             OnRoomTwinStateChanged?.Invoke();
         }
 
@@ -398,7 +404,8 @@ namespace MirageXR
 
         /// <summary>
         /// Public method for loading a Digital Twin from a local file path or web URL.
-        /// Automatically detects whether the payload is a .spz Gaussian Splat or a .glb/.gltf mesh.
+        /// Automatically detects whether the payload is a .spz Gaussian Splat or a .glb/.gltf mesh,
+        /// and guards platform memory headroom before downloading and before unpacking.
         /// </summary>
         /// <param name="url">file path or web url of the model</param>
         public async UniTask<bool> LoadRoomTwinModelFromURLAsync(string url)
@@ -409,10 +416,24 @@ namespace MirageXR
                 return false;
             }
 
+            string label = Path.GetFileName(url);
+            if (string.IsNullOrWhiteSpace(label))
+            {
+                label = url;
+            }
+
             // Local file on disk: sniff magic bytes directly (works regardless of extension).
             if (File.Exists(url))
             {
                 var localFormat = DigitalTwinFormatDetector.DetectFromFile(url);
+                var localKind = ToMemoryKind(localFormat);
+                if (!await EnsureFileFitsInMemoryAsync(url, localKind, label))
+                {
+                    return false;
+                }
+
+                await UnloadPreviousRoomTwinBeforeLoadAsync();
+
                 if (localFormat == DigitalTwinFormat.Spz)
                 {
                     return await InstantiateSpzRoomTwinFromFileAsync(url, Path.GetFileNameWithoutExtension(url));
@@ -421,14 +442,29 @@ namespace MirageXR
                 return await LoadGltfRoomTwinAsync(url);
             }
 
+            var authHeaders = AuthorizationHeaders.Create(_authorizationManager);
             var pathFormat = DigitalTwinFormatDetector.DetectFromPathOrUrl(url);
             if (pathFormat == DigitalTwinFormat.Glb)
             {
+                if (!await EnsureRemoteFitsInMemoryAsync(url, authHeaders, AssetMemoryKind.GlbMesh, label))
+                {
+                    return false;
+                }
+
+                await UnloadPreviousRoomTwinBeforeLoadAsync();
                 return await LoadGltfRoomTwinAsync(url);
             }
 
+            var remoteKind = pathFormat == DigitalTwinFormat.Spz ? AssetMemoryKind.SpzSplat : AssetMemoryKind.GlbMesh;
+            if (!await EnsureRemoteFitsInMemoryAsync(url, authHeaders, remoteKind, label))
+            {
+                return false;
+            }
+
+            long maxDownloadBytes = _memoryGuard.GetMaxSafeDownloadBytes(remoteKind);
+
             // Remote .spz URL, Android StreamingAssets URI, or extensionless URL: download and inspect magic bytes.
-            byte[] downloadedBytes = await DownloadBytesAsync(url);
+            byte[] downloadedBytes = await DownloadBytesAsync(url, maxDownloadBytes, label, remoteKind);
             if (downloadedBytes == null || downloadedBytes.Length == 0)
             {
                 Debug.LogError($"[RoomTwinManager] Failed to download digital twin from '{url}'.", this);
@@ -436,8 +472,18 @@ namespace MirageXR
             }
 
             var detectedFormat = DigitalTwinFormatDetector.DetectFromBytes(downloadedBytes);
-            if (detectedFormat == DigitalTwinFormat.Spz ||
-                (detectedFormat == DigitalTwinFormat.Unknown && pathFormat == DigitalTwinFormat.Spz))
+            bool isSpz = detectedFormat == DigitalTwinFormat.Spz ||
+                         (detectedFormat == DigitalTwinFormat.Unknown && pathFormat == DigitalTwinFormat.Spz);
+            var unpackKind = isSpz ? AssetMemoryKind.SpzSplat : AssetMemoryKind.GlbMesh;
+
+            if (!await EnsureBytesFitInMemoryAsync(downloadedBytes, unpackKind, label))
+            {
+                return false;
+            }
+
+            await UnloadPreviousRoomTwinBeforeLoadAsync();
+
+            if (isSpz)
             {
                 return await InstantiateSpzRoomTwinAsync(downloadedBytes, url);
             }
@@ -460,7 +506,27 @@ namespace MirageXR
             }
 
             string url = ModelEndpoint + "?digitaltwin_name=" + id;
-            var request = new CacheRequest(url, AuthorizationHeaders.Create(_authorizationManager), ModelFileExtension);
+            var authHeaders = AuthorizationHeaders.Create(_authorizationManager);
+            var hintFormat = DigitalTwinFormatDetector.DetectFromPathOrUrl(id);
+            var hintKind = hintFormat == DigitalTwinFormat.Spz ? AssetMemoryKind.SpzSplat : AssetMemoryKind.GlbMesh;
+
+            // Check remote Content-Length via HEAD before downloading uncached assets.
+            bool isAlreadyCached = false;
+            using (var existing = await _fileCacheService.EnvironmentModels.Cache.TryAcquireAsync(CacheRequest.CreateKey(url)))
+            {
+                isAlreadyCached = existing != null;
+            }
+
+            if (!isAlreadyCached)
+            {
+                if (!await EnsureRemoteFitsInMemoryAsync(url, authHeaders, hintKind, id))
+                {
+                    return false;
+                }
+            }
+
+            long maxDownloadBytes = _memoryGuard.GetMaxSafeDownloadBytes(hintKind);
+            var request = new CacheRequest(url, authHeaders, ModelFileExtension, maxDownloadBytes: maxDownloadBytes);
 
             for (int attempt = 0; ; attempt++)
             {
@@ -478,6 +544,19 @@ namespace MirageXR
 
                     fromCache = cachedFile.FromCache;
                     var format = DigitalTwinFormatDetector.DetectFromFile(cachedFile.Path);
+                    var kind = ToMemoryKind(format);
+
+                    // Inspect file headers (GLB JSON + embedded image headers, or SPZ header) before
+                    // unpacking. Do NOT evict a valid cached file if the device lacks memory headroom.
+                    if (!await EnsureFileFitsInMemoryAsync(cachedFile.Path, kind, id))
+                    {
+                        return false;
+                    }
+
+                    // Release any previously loaded twin before unpacking so old and new twins never
+                    // occupy GPU/CPU RAM simultaneously.
+                    await UnloadPreviousRoomTwinBeforeLoadAsync();
+
                     if (format == DigitalTwinFormat.Spz)
                     {
                         loaded = await InstantiateSpzRoomTwinFromFileAsync(cachedFile.Path, id);
@@ -667,7 +746,134 @@ namespace MirageXR
             }
         }
 
-        private async UniTask<byte[]> DownloadBytesAsync(string url)
+        private static AssetMemoryKind ToMemoryKind(DigitalTwinFormat format)
+        {
+            return format == DigitalTwinFormat.Spz ? AssetMemoryKind.SpzSplat : AssetMemoryKind.GlbMesh;
+        }
+
+        private bool HasLoadedRoomTwin => _roomModel != null || _gltf != null || _splatRenderer != null;
+
+        private async UniTask UnloadPreviousRoomTwinBeforeLoadAsync()
+        {
+            if (!HasLoadedRoomTwin)
+            {
+                return;
+            }
+
+            _splatRenderer?.Unload();
+
+            if (_roomModel != null)
+            {
+                Destroy(_roomModel);
+                _roomModel = null;
+            }
+
+            if (_gltf != null)
+            {
+                _gltf.Dispose();
+                _gltf = null;
+            }
+
+            _originalMaterials.Clear();
+            _legacyAnimation = null;
+            _loadingCompleted = false;
+            _currentFormat = DigitalTwinFormat.Unknown;
+
+            // Release previous glTF/mesh textures and splat buffers before loading a new twin
+            // so constrained platforms (e.g. visionOS 5 GB Jetsam cap) stay within budget.
+            await Resources.UnloadUnusedAssets();
+        }
+
+        private async UniTask<bool> EnsureRemoteFitsInMemoryAsync(
+            string url,
+            IReadOnlyDictionary<string, string> headers,
+            AssetMemoryKind kind,
+            string label)
+        {
+            var result = await _memoryGuard.CheckRemoteBeforeDownloadAsync(url, headers, kind, label);
+            if (result.Allowed)
+            {
+                return true;
+            }
+
+            if (HasLoadedRoomTwin)
+            {
+                await UnloadPreviousRoomTwinBeforeLoadAsync();
+                result = _memoryGuard.CheckCanAllocate(
+                    result.EstimatedPeakBytes,
+                    result.EstimatedSteadyStateBytes,
+                    label,
+                    kind,
+                    result.Details);
+                if (result.Allowed)
+                {
+                    return true;
+                }
+            }
+
+            AssetMemoryGuard.NotifyBlocked(result);
+            return false;
+        }
+
+        private async UniTask<bool> EnsureFileFitsInMemoryAsync(string filePath, AssetMemoryKind kind, string label)
+        {
+            var result = _memoryGuard.CheckFileBeforeUnpack(filePath, kind, label);
+            if (result.Allowed)
+            {
+                return true;
+            }
+
+            if (HasLoadedRoomTwin)
+            {
+                await UnloadPreviousRoomTwinBeforeLoadAsync();
+                result = _memoryGuard.CheckCanAllocate(
+                    result.EstimatedPeakBytes,
+                    result.EstimatedSteadyStateBytes,
+                    label,
+                    kind,
+                    result.Details);
+                if (result.Allowed)
+                {
+                    return true;
+                }
+            }
+
+            AssetMemoryGuard.NotifyBlocked(result);
+            return false;
+        }
+
+        private async UniTask<bool> EnsureBytesFitInMemoryAsync(byte[] data, AssetMemoryKind kind, string label)
+        {
+            var result = _memoryGuard.CheckBytesBeforeUnpack(data, kind, label);
+            if (result.Allowed)
+            {
+                return true;
+            }
+
+            if (HasLoadedRoomTwin)
+            {
+                await UnloadPreviousRoomTwinBeforeLoadAsync();
+                result = _memoryGuard.CheckCanAllocate(
+                    result.EstimatedPeakBytes,
+                    result.EstimatedSteadyStateBytes,
+                    label,
+                    kind,
+                    result.Details);
+                if (result.Allowed)
+                {
+                    return true;
+                }
+            }
+
+            AssetMemoryGuard.NotifyBlocked(result);
+            return false;
+        }
+
+        private async UniTask<byte[]> DownloadBytesAsync(
+            string url,
+            long? maxDownloadBytes = null,
+            string label = null,
+            AssetMemoryKind kind = AssetMemoryKind.Unknown)
         {
             using var webRequest = UnityWebRequest.Get(url);
             if (url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
@@ -677,9 +883,53 @@ namespace MirageXR
                 AuthorizationHeaders.Apply(webRequest, _authorizationManager);
             }
 
+            long maxBytes = maxDownloadBytes ?? 0L;
+            bool exceededLimit = false;
+            long observedBytes = 0L;
+
             try
             {
-                await webRequest.SendWebRequest();
+                if (maxBytes > 0L)
+                {
+                    var operation = webRequest.SendWebRequest();
+                    while (!operation.isDone)
+                    {
+                        string contentLengthHeader = webRequest.GetResponseHeader("Content-Length");
+                        if (!string.IsNullOrWhiteSpace(contentLengthHeader) &&
+                            long.TryParse(contentLengthHeader.Trim(), out long contentLength) &&
+                            contentLength > maxBytes)
+                        {
+                            exceededLimit = true;
+                            observedBytes = contentLength;
+                            webRequest.Abort();
+                            break;
+                        }
+
+                        long downloaded = (long)webRequest.downloadedBytes;
+                        if (downloaded > maxBytes)
+                        {
+                            exceededLimit = true;
+                            observedBytes = downloaded;
+                            webRequest.Abort();
+                            break;
+                        }
+
+                        await UniTask.Yield(PlayerLoopTiming.Update);
+                    }
+                }
+                else
+                {
+                    await webRequest.SendWebRequest();
+                }
+
+                if (exceededLimit)
+                {
+                    var estimate = AssetMemoryEstimator.EstimateFromCompressedSize(kind, observedBytes, _memoryGuard.MemoryProvider.IsVisionOS);
+                    var blocked = _memoryGuard.CheckEstimate(estimate, label ?? url, kind);
+                    AssetMemoryGuard.NotifyBlocked(blocked);
+                    return null;
+                }
+
                 if (webRequest.result != UnityWebRequest.Result.Success)
                 {
                     Debug.LogError($"[RoomTwinManager] Error downloading '{url}': {webRequest.error}", this);
@@ -740,31 +990,7 @@ namespace MirageXR
         private async UniTask<bool> InstantiateSpzRoomTwinInternalAsync(
             Func<IDigitalTwinSplatRenderer, GameObject, UniTask<bool>> loadAction)
         {
-            bool releasedPreviousModel = _roomModel != null || _gltf != null || _splatRenderer != null;
-
-            _splatRenderer?.Unload();
-
-            if (_roomModel != null)
-            {
-                Destroy(_roomModel);
-                _roomModel = null;
-            }
-
-            if (_gltf != null)
-            {
-                _gltf.Dispose();
-                _gltf = null;
-            }
-
-            _originalMaterials.Clear();
-            _legacyAnimation = null;
-
-            if (releasedPreviousModel)
-            {
-                // Release previous glTF/mesh textures and buffers before decoding a large SPZ twin
-                // so visionOS stays well below its 5 GB physical memory high-watermark.
-                await Resources.UnloadUnusedAssets();
-            }
+            await UnloadPreviousRoomTwinBeforeLoadAsync();
 
             _roomModel = new GameObject("DigitalRoomTwinModel");
             _roomModel.transform.parent = transform;

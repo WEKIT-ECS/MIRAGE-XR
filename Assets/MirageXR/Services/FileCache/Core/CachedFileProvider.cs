@@ -222,7 +222,7 @@ namespace MirageXR.FileCache
 
             try
             {
-                var fetchRequest = new FetchRequest(request.Url, request.Headers, tempPath, cached?.Entry.ETag, cached?.Entry.LastModified);
+                var fetchRequest = new FetchRequest(request.Url, request.Headers, tempPath, cached?.Entry.ETag, cached?.Entry.LastModified, request.MaxDownloadBytes);
                 _log.Debug($"[FileCache:{Name}] {(cached == null ? "miss" : "stale")} '{request.Key}', fetching{(fetchRequest.IsConditional ? " (conditional)" : string.Empty)}");
                 var result = await FetchAsync(fetchRequest, cancellationToken);
 

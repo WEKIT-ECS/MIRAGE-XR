@@ -5,6 +5,7 @@ using System.Threading;
 using Cysharp.Threading.Tasks;
 using Gsplat;
 using Gsplat.Formats;
+using MirageXR.MemoryGuard;
 using UnityEngine;
 
 namespace MirageXR
@@ -32,6 +33,13 @@ namespace MirageXR
                 return UniTask.FromResult(false);
             }
 
+            var memCheck = AssetMemoryGuard.Default.CheckBytesBeforeUnpack(spzBytes, AssetMemoryKind.SpzSplat, label);
+            if (!memCheck.Allowed)
+            {
+                AssetMemoryGuard.NotifyBlocked(memCheck, showUserDialog: false);
+                return UniTask.FromResult(false);
+            }
+
             return LoadSpzInternalAsync(
                 () => PlayCanvasSpzReader.Read(spzBytes, SourceCoordinates.RUB),
                 parent,
@@ -48,6 +56,13 @@ namespace MirageXR
             if (string.IsNullOrWhiteSpace(filePath) || !File.Exists(filePath) || parent == null)
             {
                 Debug.LogError($"[UnitySplatsDigitalTwinRenderer] Invalid SPZ file path '{filePath}' or parent GameObject.");
+                return UniTask.FromResult(false);
+            }
+
+            var memCheck = AssetMemoryGuard.Default.CheckFileBeforeUnpack(filePath, AssetMemoryKind.SpzSplat, label);
+            if (!memCheck.Allowed)
+            {
+                AssetMemoryGuard.NotifyBlocked(memCheck, showUserDialog: false);
                 return UniTask.FromResult(false);
             }
 
