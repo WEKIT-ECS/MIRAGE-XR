@@ -466,5 +466,113 @@ namespace MirageXR.Tests.EditorTests
                 Marshal.FreeHGlobal(ptr);
             }
         }
+
+        [Test]
+        public void VisionOSBufferPacker_DecimateByImportance_KeepsHighestOpacityTimesAreaSplats()
+        {
+            const int count = 300;
+            const int target = 100;
+            const int stride = 48;
+
+            var raw = new byte[count * stride];
+            for (int i = 0; i < count; i++)
+            {
+                int off = i * stride;
+                // Top 100 splats (i >= 200) have high opacity (0.9) and larger log-scale (0.0 -> area 1.0).
+                // Bottom 200 splats have low opacity (0.05) and small log-scale (-3.0).
+                bool highImportance = i >= 200;
+                ushort opacityHalf = VisionOSGaussianSplatBufferPacker.FloatToHalf(highImportance ? 0.9f : 0.05f);
+                ushort scaleHalf = VisionOSGaussianSplatBufferPacker.FloatToHalf(highImportance ? 0.0f : -3.0f);
+
+                Buffer.BlockCopy(BitConverter.GetBytes((float)i), 0, raw, off + VisionOSGaussianSplatBufferPacker.OffsetPosition, 4);
+                Buffer.BlockCopy(BitConverter.GetBytes(opacityHalf), 0, raw, off + VisionOSGaussianSplatBufferPacker.OffsetOpacity, 2);
+                Buffer.BlockCopy(BitConverter.GetBytes(scaleHalf), 0, raw, off + VisionOSGaussianSplatBufferPacker.OffsetScale + 0, 2);
+                Buffer.BlockCopy(BitConverter.GetBytes(scaleHalf), 0, raw, off + VisionOSGaussianSplatBufferPacker.OffsetScale + 2, 2);
+                Buffer.BlockCopy(BitConverter.GetBytes(scaleHalf), 0, raw, off + VisionOSGaussianSplatBufferPacker.OffsetScale + 4, 2);
+                Buffer.BlockCopy(BitConverter.GetBytes(i), 0, raw, off + 40, 4);
+            }
+
+            IntPtr ptr = Marshal.AllocHGlobal(raw.Length);
+            try
+            {
+                Marshal.Copy(raw, 0, ptr, raw.Length);
+                int kept = VisionOSGaussianSplatBufferPacker.DecimateByImportanceInPlace(ref ptr, count, stride, target);
+                Assert.AreEqual(target, kept);
+
+                var compacted = new byte[kept * stride];
+                Marshal.Copy(ptr, compacted, 0, compacted.Length);
+
+                var seen = new bool[count];
+                for (int i = 0; i < kept; i++)
+                {
+                    int id = BitConverter.ToInt32(compacted, i * stride + 40);
+                    Assert.GreaterOrEqual(id, 200, $"Low-importance splat {id} should have been pruned.");
+                    Assert.Less(id, count);
+                    Assert.IsFalse(seen[id], $"Duplicate splat ID {id} after decimation.");
+                    seen[id] = true;
+                }
+            }
+            finally
+            {
+                if (ptr != IntPtr.Zero) Marshal.FreeHGlobal(ptr);
+            }
+        }
+
+        [Test]
+        public void VisionOSBufferPacker_InterleaveAndChunk_SpreadsEntireRoomAcrossEveryChunk()
+        {
+            const int count = 1000;
+            const int stride = 48;
+            const int maxPerChunk = 400; // yields 3 chunks: 334, 333, 333 (mirrors 1M / 400k)
+
+            var raw = new byte[count * stride];
+            for (int i = 0; i < count; i++)
+            {
+                int off = i * stride;
+                // Input is strictly sorted along X from 0..999 (worst case if naively chunked).
+                Buffer.BlockCopy(BitConverter.GetBytes((float)i), 0, raw, off + VisionOSGaussianSplatBufferPacker.OffsetPosition, 4);
+                Buffer.BlockCopy(BitConverter.GetBytes(i), 0, raw, off + 40, 4);
+            }
+
+            IntPtr ptr = Marshal.AllocHGlobal(raw.Length);
+            try
+            {
+                Marshal.Copy(raw, 0, ptr, raw.Length);
+                int[] chunks = VisionOSGaussianSplatBufferPacker.InterleaveAndChunkInPlace(ptr, count, stride, maxPerChunk);
+
+                Assert.AreEqual(new[] { 334, 333, 333 }, chunks);
+
+                var shuffled = new byte[raw.Length];
+                Marshal.Copy(ptr, shuffled, 0, shuffled.Length);
+
+                var seen = new bool[count];
+                int offset = 0;
+                foreach (int chunkLen in chunks)
+                {
+                    int leftHalf = 0;
+                    int rightHalf = 0;
+                    for (int i = 0; i < chunkLen; i++)
+                    {
+                        int idx = offset + i;
+                        int id = BitConverter.ToInt32(shuffled, idx * stride + 40);
+                        Assert.IsFalse(seen[id], $"Duplicate splat ID {id}.");
+                        seen[id] = true;
+
+                        float x = BitConverter.ToSingle(shuffled, idx * stride);
+                        if (x < 500f) leftHalf++;
+                        else rightHalf++;
+                    }
+
+                    // Every chunk must represent both halves of the room (balanced coverage).
+                    Assert.Greater(leftHalf, 120, "Interleaved chunk should cover left half of room.");
+                    Assert.Greater(rightHalf, 120, "Interleaved chunk should cover right half of room.");
+                    offset += chunkLen;
+                }
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(ptr);
+            }
+        }
     }
 }

@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import Metal
 import PolySpatialRealityKit
@@ -38,10 +39,13 @@ private final class MirageXRVisionOSGaussianSplatRegistry {
         // Retain the single shared LowLevelBuffer for the lifetime of the container Entity because
         // GaussianSplatResource.BufferResource references it without copying.
         let buffer: LowLevelBuffer
+        // Retain RealityKit RenderingChanged subscriptions until unload.
+        let subscriptions: [any Cancellable]
     }
 
     private var entries: [Int32: SplatEntry] = [:]
     private(set) var lastError: String = ""
+    private(set) var lastRenderingStatus: String = ""
 
     private func recordError(_ message: String) {
         lastError = message
@@ -63,6 +67,7 @@ private final class MirageXRVisionOSGaussianSplatRegistry {
         chunkCounts: [Int]
     ) -> Bool {
         lastError = ""
+        lastRenderingStatus = ""
         unload(handleId: handleId)
 
         let clampedDegree = max(0, min(shDegree, 3))
@@ -144,7 +149,7 @@ private final class MirageXRVisionOSGaussianSplatRegistry {
             let rootEntity = Entity()
             rootEntity.name = "MirageXR_GaussianSplat_\(handleId)"
 
-            var attachedChunkEntities = 0
+            var attachedChunkEntities: [Entity] = []
             var splatOffset = 0
             let useSingleDirectEntity = resolvedChunks.count == 1
 
@@ -163,8 +168,34 @@ private final class MirageXRVisionOSGaussianSplatRegistry {
             }
 
             parentEntity.addChild(rootEntity)
-            entries[handleId] = SplatEntry(entity: rootEntity, buffer: lowLevelBuffer)
-            print("[VisionOSGaussianSplatHost] Attached \(splatCount) splats across \(attachedChunkEntities) RealityKit GaussianSplatComponent(s).")
+
+            var subscriptions: [any Cancellable] = []
+            if let scene = rootEntity.scene ?? parentEntity.scene {
+                for chunkEntity in attachedChunkEntities {
+                    let entityName = chunkEntity.name
+                    let sub: any Cancellable = scene.subscribe(
+                        to: GaussianSplatEvents.RenderingChanged.self,
+                        on: chunkEntity
+                    ) { [weak self] event in
+                        let statusName: String
+                        switch event.renderingStatus {
+                        case .normal: statusName = "normal"
+                        case .medium: statusName = "medium"
+                        case .low: statusName = "low"
+                        @unknown default: statusName = "unknown(\(event.renderingStatus.rawValue))"
+                        }
+                        let summary = "RenderingChanged (\(entityName)): status=\(statusName), isRenderingLimited=\(event.isRenderingLimited)"
+                        print("[VisionOSGaussianSplatHost] \(summary)")
+                        Task { @MainActor in
+                            self?.lastRenderingStatus = summary
+                        }
+                    }
+                    subscriptions.append(sub)
+                }
+            }
+
+            entries[handleId] = SplatEntry(entity: rootEntity, buffer: lowLevelBuffer, subscriptions: subscriptions)
+            print("[VisionOSGaussianSplatHost] Attached \(splatCount) splats across \(attachedChunkEntities.count) interleaved RealityKit GaussianSplatComponent(s) (subscriptions=\(subscriptions.count)).")
             return true
         } catch {
             recordError("Failed to create RealityKit GaussianSplatComponent: \(error)")
@@ -180,7 +211,7 @@ private final class MirageXRVisionOSGaussianSplatRegistry {
         degree: GaussianSplatResource.SphericalHarmonicDegree,
         rootEntity: Entity,
         attachDirectlyToRoot: Bool,
-        attachedChunkEntities: inout Int
+        attachedChunkEntities: inout [Entity]
     ) throws {
         let baseByteOffset = startSplat * strideBytes
 
@@ -234,13 +265,14 @@ private final class MirageXRVisionOSGaussianSplatRegistry {
             let component = GaussianSplatComponent(splatResource)
             if attachDirectlyToRoot {
                 rootEntity.components.set(component)
+                attachedChunkEntities.append(rootEntity)
             } else {
                 let child = Entity()
-                child.name = "Chunk_\(attachedChunkEntities)"
+                child.name = "Chunk_\(attachedChunkEntities.count)"
                 child.components.set(component)
                 rootEntity.addChild(child)
+                attachedChunkEntities.append(child)
             }
-            attachedChunkEntities += 1
         } catch {
             // If RealityKit enforces a lower per-resource cap on a particular OS/device,
             // adaptively halve this chunk using the same shared LowLevelBuffer.
@@ -284,6 +316,9 @@ private final class MirageXRVisionOSGaussianSplatRegistry {
         guard let entry = entries.removeValue(forKey: handleId) else {
             return
         }
+        for sub in entry.subscriptions {
+            sub.cancel()
+        }
         entry.entity.removeFromParent()
     }
 }
@@ -312,6 +347,16 @@ public final class MirageXRVisionOSGaussianSplatHost: NSObject {
         }
         let message = runOnMainActorSync {
             MirageXRVisionOSGaussianSplatRegistry.shared.lastError
+        }
+        return message as NSString
+    }
+
+    @objc public static func lastRenderingStatusMessage() -> NSString {
+        guard #available(visionOS 27.0, *) else {
+            return "" as NSString
+        }
+        let message = runOnMainActorSync {
+            MirageXRVisionOSGaussianSplatRegistry.shared.lastRenderingStatus
         }
         return message as NSString
     }

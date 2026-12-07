@@ -49,6 +49,11 @@ namespace MirageXR
             int bufferCapacity);
 
         [DllImport("__Internal")]
+        private static extern int MirageXR_VisionOS_GetLastGaussianSplatStatus(
+            byte[] buffer,
+            int bufferCapacity);
+
+        [DllImport("__Internal")]
         private static extern void MirageXR_VisionOS_SetGaussianSplatVisible(int handleId, int visible);
 
         [DllImport("__Internal")]
@@ -163,9 +168,12 @@ namespace MirageXR
                 }
 
                 int[] chunkCounts = packed.ChunkCounts ?? new[] { packed.Count };
+                string decimationNote = packed.OriginalCount > packed.Count
+                    ? $" (decimated from {packed.OriginalCount:N0} by importance)"
+                    : string.Empty;
                 Debug.Log(
-                    $"[VisionOSGaussianSplatRenderer] Decoded '{label}': {packed.Count:N0} splats, " +
-                    $"{chunkCounts.Length} spatial chunk(s), SH={packed.ShDegree}, " +
+                    $"[VisionOSGaussianSplatRenderer] Decoded '{label}': {packed.Count:N0} splats{decimationNote}, " +
+                    $"{chunkCounts.Length} interleaved chunk(s), SH={packed.ShDegree}, " +
                     $"stride={packed.StrideBytes} B, staging={packed.ByteLength / (1024f * 1024f):F1} MB " +
                     $"(streaming={packed.UsedStreamingDecoder}).");
 
@@ -224,9 +232,41 @@ namespace MirageXR
 
                 _activeHandleId = handleId;
                 Debug.Log(
-                    $"[VisionOSGaussianSplatRenderer] Attached {packed.Count:N0} splats across {chunkCounts.Length} spatial chunk(s) " +
+                    $"[VisionOSGaussianSplatRenderer] Attached {packed.Count:N0} splats across {chunkCounts.Length} interleaved chunk(s) " +
                     $"(SH degree {packed.ShDegree}) to RealityKit Entity for '{label}'.");
+                LogDelayedRenderingStatusAsync(label, ct).Forget();
                 return true;
+            }
+        }
+
+        private static async UniTaskVoid LogDelayedRenderingStatusAsync(string label, CancellationToken ct)
+        {
+            string lastReported = string.Empty;
+            int[] delaysMs = { 1000, 3000 };
+            foreach (int delayMs in delaysMs)
+            {
+                try
+                {
+                    await UniTask.Delay(delayMs, cancellationToken: ct);
+                }
+                catch (OperationCanceledException)
+                {
+                    return;
+                }
+
+                string status = GetNativeRenderingStatus();
+                if (!string.IsNullOrEmpty(status) && status != lastReported)
+                {
+                    lastReported = status;
+                    if (status.IndexOf("isRenderingLimited=true", StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        Debug.LogWarning($"[VisionOSGaussianSplatRenderer] RealityKit throttled '{label}': {status}");
+                    }
+                    else
+                    {
+                        Debug.Log($"[VisionOSGaussianSplatRenderer] RealityKit status for '{label}': {status}");
+                    }
+                }
             }
         }
 
@@ -236,6 +276,24 @@ namespace MirageXR
             {
                 var buffer = new byte[1024];
                 int len = MirageXR_VisionOS_GetLastGaussianSplatError(buffer, buffer.Length);
+                if (len > 0)
+                {
+                    return Encoding.UTF8.GetString(buffer, 0, Math.Min(len, buffer.Length));
+                }
+            }
+            catch
+            {
+                // Best-effort diagnostics only.
+            }
+            return string.Empty;
+        }
+
+        private static string GetNativeRenderingStatus()
+        {
+            try
+            {
+                var buffer = new byte[1024];
+                int len = MirageXR_VisionOS_GetLastGaussianSplatStatus(buffer, buffer.Length);
                 if (len > 0)
                 {
                     return Encoding.UTF8.GetString(buffer, 0, Math.Min(len, buffer.Length));

@@ -18,8 +18,11 @@ namespace MirageXR
     {
         private IntPtr _dataPtr;
 
-        /// <summary>Number of Gaussian splats in the buffer.</summary>
+        /// <summary>Number of Gaussian splats in the packed buffer (after optional importance decimation).</summary>
         public int Count { get; }
+
+        /// <summary>Original splat count in the source SPZ file before decimation.</summary>
+        public int OriginalCount { get; }
 
         /// <summary>Clamped spherical-harmonic degree in range [0, 3].</summary>
         public int ShDegree { get; }
@@ -37,7 +40,7 @@ namespace MirageXR
         public bool UsedStreamingDecoder { get; }
 
         /// <summary>
-        /// Splat counts for each spatially coherent contiguous chunk in the buffer (each &lt;=
+        /// Splat counts for each interleaved contiguous chunk in the buffer (each &lt;=
         /// <see cref="VisionOSGaussianSplatBufferPacker.MaxRealityKitSplatsPerChunk"/>, summing to <see cref="Count"/>).
         /// </summary>
         public int[] ChunkCounts { get; }
@@ -49,9 +52,11 @@ namespace MirageXR
             long byteLength,
             IntPtr dataPtr,
             bool usedStreamingDecoder,
-            int[] chunkCounts = null)
+            int[] chunkCounts = null,
+            int originalCount = -1)
         {
             Count = count;
+            OriginalCount = originalCount >= 0 ? originalCount : count;
             ShDegree = shDegree;
             StrideBytes = strideBytes;
             ByteLength = byteLength;
@@ -102,9 +107,15 @@ namespace MirageXR
         /// <summary>
         /// Maximum splats per <c>GaussianSplatResource.BufferResource</c> enforced by visionOS 27.2 RealityKit
         /// (<c>ResourceError: "Implementation currently supports a maximum of 400,000 points"</c>).
-        /// Larger clouds are spatially partitioned in-place into contiguous chunks of at most this size.
         /// </summary>
         public const int MaxRealityKitSplatsPerChunk = 400_000;
+
+        /// <summary>
+        /// Default total splat budget uploaded to RealityKit on visionOS. Clouds larger than this
+        /// are decimated by visual importance (<c>opacity * surfaceArea</c>) and split into spatially
+        /// interleaved chunks so the entire room stays visible even if RealityKit throttles rendering.
+        /// </summary>
+        public const int DefaultVisionOSTargetSplatBudget = 1_000_000;
 
         public const int OffsetPosition = 0;   // 3 * float  = 12 bytes (16-byte aligned)
         public const int OffsetOpacity = 12;   // 1 * half   =  2 bytes (4-byte aligned, +2 B zero pad)
@@ -141,7 +152,8 @@ namespace MirageXR
         public static PackedRealityKitSplatBuffer DecodeAndPackFromFile(
             string filePath,
             CancellationToken cancellationToken = default,
-            int maxSplatCount = DefaultMaxSplatCount)
+            int maxSplatCount = DefaultMaxSplatCount,
+            int targetSplatBudget = DefaultVisionOSTargetSplatBudget)
         {
             if (string.IsNullOrWhiteSpace(filePath))
             {
@@ -149,7 +161,7 @@ namespace MirageXR
             }
 
             using var fs = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.Read, 65536);
-            return DecodeAndPackFromStream(fs, cancellationToken, maxSplatCount);
+            return DecodeAndPackFromStream(fs, cancellationToken, maxSplatCount, targetSplatBudget);
         }
 
         /// <summary>
@@ -159,7 +171,8 @@ namespace MirageXR
         public static PackedRealityKitSplatBuffer DecodeAndPackFromStream(
             Stream stream,
             CancellationToken cancellationToken = default,
-            int maxSplatCount = DefaultMaxSplatCount)
+            int maxSplatCount = DefaultMaxSplatCount,
+            int targetSplatBudget = DefaultVisionOSTargetSplatBudget)
         {
             if (stream == null)
             {
@@ -176,7 +189,7 @@ namespace MirageXR
 
             if (probed >= 2 && probe[0] == GzipByte0 && probe[1] == GzipByte1)
             {
-                return DecodeGzipSpzStreaming(stream, cancellationToken, maxSplatCount);
+                return DecodeGzipSpzStreaming(stream, cancellationToken, maxSplatCount, targetSplatBudget);
             }
 
             // SPZ v4 (Zstd container starting with uncompressed "NGSP" header) or other supported
@@ -184,7 +197,7 @@ namespace MirageXR
             // unmanaged buffer, then immediately let GsplatDecodedData become eligible for GC.
             cancellationToken.ThrowIfCancellationRequested();
             GsplatDecodedData decoded = PlayCanvasSpzReader.Read(stream, SourceCoordinates.RUB);
-            return PackFromDecoded(decoded, maxSplatCount);
+            return PackFromDecoded(decoded, maxSplatCount, targetSplatBudget);
         }
 
         /// <summary>
@@ -193,7 +206,8 @@ namespace MirageXR
         /// </summary>
         public static PackedRealityKitSplatBuffer PackFromDecoded(
             GsplatDecodedData decoded,
-            int maxSplatCount = DefaultMaxSplatCount)
+            int maxSplatCount = DefaultMaxSplatCount,
+            int targetSplatBudget = DefaultVisionOSTargetSplatBudget)
         {
             if (decoded == null)
             {
@@ -290,16 +304,20 @@ namespace MirageXR
                     }
                 }
 
-                int[] chunkCounts = PartitionSpatiallyInPlace(ptr, count, strideBytes, MaxRealityKitSplatsPerChunk, CancellationToken.None);
+                int originalCount = count;
+                int finalCount = DecimateByImportanceInPlace(ref ptr, count, strideBytes, targetSplatBudget, CancellationToken.None);
+                long finalByteLength = (long)finalCount * strideBytes;
+                int[] chunkCounts = InterleaveAndChunkInPlace(ptr, finalCount, strideBytes, MaxRealityKitSplatsPerChunk, CancellationToken.None);
 
                 return new PackedRealityKitSplatBuffer(
-                    count,
+                    finalCount,
                     shDegree,
                     strideBytes,
-                    byteLength,
+                    finalByteLength,
                     ptr,
                     usedStreamingDecoder: false,
-                    chunkCounts: chunkCounts);
+                    chunkCounts: chunkCounts,
+                    originalCount: originalCount);
             }
             catch
             {
@@ -311,7 +329,8 @@ namespace MirageXR
         private static PackedRealityKitSplatBuffer DecodeGzipSpzStreaming(
             Stream stream,
             CancellationToken cancellationToken,
-            int maxSplatCount)
+            int maxSplatCount,
+            int targetSplatBudget)
         {
             using var gzip = new GZipStream(stream, System.IO.Compression.CompressionMode.Decompress, leaveOpen: true);
 
@@ -568,21 +587,255 @@ namespace MirageXR
                     }
                 }
 
-                int[] chunkCounts = PartitionSpatiallyInPlace(ptr, count, strideBytes, MaxRealityKitSplatsPerChunk, cancellationToken);
+                int originalCount = count;
+                int finalCount = DecimateByImportanceInPlace(ref ptr, count, strideBytes, targetSplatBudget, cancellationToken);
+                long finalByteLength = (long)finalCount * strideBytes;
+                int[] chunkCounts = InterleaveAndChunkInPlace(ptr, finalCount, strideBytes, MaxRealityKitSplatsPerChunk, cancellationToken);
 
                 return new PackedRealityKitSplatBuffer(
-                    count,
+                    finalCount,
                     shDegree,
                     strideBytes,
-                    byteLength,
+                    finalByteLength,
                     ptr,
                     usedStreamingDecoder: true,
-                    chunkCounts: chunkCounts);
+                    chunkCounts: chunkCounts,
+                    originalCount: originalCount);
             }
             catch
             {
                 Marshal.FreeHGlobal(ptr);
                 throw;
+            }
+        }
+
+        /// <summary>
+        /// Decimates packed splat records in-place to at most <paramref name="targetBudget"/> by keeping
+        /// the highest visual-importance splats (<c>opacity * exp((lsx + lsy + lsz) * 2/3)</c>, proportional
+        /// to <c>opacity * surfaceArea</c>) and shrinks the unmanaged buffer to reclaim memory immediately.
+        /// </summary>
+        public static int DecimateByImportanceInPlace(
+            ref IntPtr dataPtr,
+            int count,
+            int strideBytes,
+            int targetBudget = DefaultVisionOSTargetSplatBudget,
+            CancellationToken cancellationToken = default)
+        {
+            if (count <= 0 || dataPtr == IntPtr.Zero || targetBudget <= 0 || count <= targetBudget)
+            {
+                return count;
+            }
+
+            if (strideBytes <= 0 || (strideBytes & 7) != 0)
+            {
+                throw new ArgumentOutOfRangeException(nameof(strideBytes), "Stride must be a positive multiple of 8 bytes.");
+            }
+
+            long scoreBytes = (long)count * sizeof(float);
+            IntPtr scoresPtr = AllocateUnmanagedBuffer(scoreBytes);
+            IntPtr scratchPtr = AllocateUnmanagedBuffer(scoreBytes);
+            try
+            {
+                byte* basePtr = (byte*)dataPtr.ToPointer();
+                float* scores = (float*)scoresPtr.ToPointer();
+                float* scratch = (float*)scratchPtr.ToPointer();
+
+                for (int i = 0; i < count; i++)
+                {
+                    if ((i & 0xFFFF) == 0)
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                    }
+
+                    byte* rec = basePtr + (long)i * strideBytes;
+                    float opacity = HalfToFloat(*(ushort*)(rec + OffsetOpacity));
+                    float score;
+                    if (opacity <= 1e-4f || float.IsNaN(opacity))
+                    {
+                        score = 0f;
+                    }
+                    else
+                    {
+                        ushort* scaleHalf = (ushort*)(rec + OffsetScale);
+                        float logSum = HalfToFloat(scaleHalf[0]) + HalfToFloat(scaleHalf[1]) + HalfToFloat(scaleHalf[2]);
+                        if (float.IsNaN(logSum) || logSum < -30f) logSum = -30f;
+                        else if (logSum > 15f) logSum = 15f;
+                        score = opacity * (float)Math.Exp(logSum * (2f / 3f));
+                    }
+
+                    scores[i] = score;
+                    scratch[i] = score;
+                }
+
+                cancellationToken.ThrowIfCancellationRequested();
+                // Find the (count - targetBudget)-th smallest score == targetBudget-th largest score.
+                int cutoffIndex = count - targetBudget;
+                float threshold = QuickSelectFloat(scratch, 0, count - 1, cutoffIndex);
+
+                int strictAbove = 0;
+                for (int i = 0; i < count; i++)
+                {
+                    if (scores[i] > threshold)
+                    {
+                        strictAbove++;
+                    }
+                }
+
+                int tiesAllowed = Math.Max(0, targetBudget - strictAbove);
+                int ulongsPerRecord = strideBytes >> 3;
+                int writeIndex = 0;
+                for (int i = 0; i < count && writeIndex < targetBudget; i++)
+                {
+                    if ((i & 0xFFFF) == 0)
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                    }
+
+                    float s = scores[i];
+                    bool keep = s > threshold;
+                    if (!keep && s == threshold && tiesAllowed > 0)
+                    {
+                        keep = true;
+                        tiesAllowed--;
+                    }
+
+                    if (keep)
+                    {
+                        if (writeIndex != i)
+                        {
+                            CopyRecord(basePtr, i, writeIndex, strideBytes, ulongsPerRecord);
+                        }
+                        writeIndex++;
+                    }
+                }
+
+                long shrunkBytes = (long)writeIndex * strideBytes;
+                if (shrunkBytes > 0 && writeIndex < count)
+                {
+                    dataPtr = Marshal.ReAllocHGlobal(dataPtr, (IntPtr)shrunkBytes);
+                }
+
+                return writeIndex;
+            }
+            finally
+            {
+                if (scratchPtr != IntPtr.Zero) Marshal.FreeHGlobal(scratchPtr);
+                if (scoresPtr != IntPtr.Zero) Marshal.FreeHGlobal(scoresPtr);
+            }
+        }
+
+        /// <summary>
+        /// Deterministically shuffles packed splat records in-place and splits them into evenly sized
+        /// chunks of at most <paramref name="maxSplatsPerChunk"/> splats each. Because every chunk is a
+        /// uniform sample of the whole scene, throttling or dropping a chunk in RealityKit reduces density
+        /// evenly instead of hiding whole walls or corners.
+        /// </summary>
+        public static int[] InterleaveAndChunkInPlace(
+            IntPtr dataPtr,
+            int count,
+            int strideBytes,
+            int maxSplatsPerChunk = MaxRealityKitSplatsPerChunk,
+            CancellationToken cancellationToken = default)
+        {
+            if (count <= 0 || dataPtr == IntPtr.Zero)
+            {
+                return Array.Empty<int>();
+            }
+
+            if (maxSplatsPerChunk <= 0 || count <= maxSplatsPerChunk)
+            {
+                return new[] { count };
+            }
+
+            if (strideBytes <= 0 || (strideBytes & 7) != 0)
+            {
+                throw new ArgumentOutOfRangeException(nameof(strideBytes), "Stride must be a positive multiple of 8 bytes.");
+            }
+
+            byte* basePtr = (byte*)dataPtr.ToPointer();
+            int ulongsPerRecord = strideBytes >> 3;
+
+            // Deterministic Xorshift32 Fisher-Yates shuffle: zero extra memory, uniform coverage per chunk.
+            uint rngState = 0x9E3779B9u;
+            for (int i = count - 1; i > 0; i--)
+            {
+                if ((i & 0xFFFF) == 0)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                }
+
+                rngState ^= rngState << 13;
+                rngState ^= rngState >> 17;
+                rngState ^= rngState << 5;
+                int j = (int)(rngState % (uint)(i + 1));
+                if (j != i)
+                {
+                    SwapRecords(basePtr, i, j, strideBytes, ulongsPerRecord);
+                }
+            }
+
+            int totalChunks = (count + maxSplatsPerChunk - 1) / maxSplatsPerChunk;
+            int baseSize = count / totalChunks;
+            int remainder = count % totalChunks;
+            var chunks = new int[totalChunks];
+            for (int c = 0; c < totalChunks; c++)
+            {
+                chunks[c] = baseSize + (c < remainder ? 1 : 0);
+            }
+            return chunks;
+        }
+
+        private static float QuickSelectFloat(float* arr, int lo, int hi, int targetIndex)
+        {
+            while (lo < hi)
+            {
+                int mid = lo + ((hi - lo) >> 1);
+                float a = arr[lo];
+                float b = arr[mid];
+                float c = arr[hi];
+
+                float pivot;
+                if ((a <= b && b <= c) || (c <= b && b <= a)) pivot = b;
+                else if ((b <= a && a <= c) || (c <= a && a <= b)) pivot = a;
+                else pivot = c;
+
+                int lt = lo;
+                int i = lo;
+                int gt = hi;
+                while (i <= gt)
+                {
+                    float val = arr[i];
+                    if (val < pivot)
+                    {
+                        if (i != lt) { arr[i] = arr[lt]; arr[lt] = val; }
+                        lt++;
+                        i++;
+                    }
+                    else if (val > pivot)
+                    {
+                        if (i != gt) { arr[i] = arr[gt]; arr[gt] = val; }
+                        gt--;
+                    }
+                    else
+                    {
+                        i++;
+                    }
+                }
+
+                if (targetIndex < lt) hi = lt - 1;
+                else if (targetIndex > gt) lo = gt + 1;
+                else return pivot;
+            }
+            return arr[lo];
+        }
+
+        private static void CopyRecord(byte* basePtr, int srcIndex, int dstIndex, int strideBytes, int ulongsPerRecord)
+        {
+            ulong* src = (ulong*)(basePtr + (long)srcIndex * strideBytes);
+            ulong* dst = (ulong*)(basePtr + (long)dstIndex * strideBytes);
+            for (int k = 0; k < ulongsPerRecord; k++)
+            {
+                dst[k] = src[k];
             }
         }
 

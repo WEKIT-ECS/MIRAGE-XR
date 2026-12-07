@@ -81,10 +81,26 @@ public func MirageXR_VisionOS_GetLastGaussianSplatError(
     _ buffer: UnsafeMutablePointer<CChar>?,
     _ bufferCapacity: Int32
 ) -> Int32 {
+    return copyHostString(selectorName: "lastErrorMessage", buffer: buffer, bufferCapacity: bufferCapacity)
+}
+
+@_cdecl("MirageXR_VisionOS_GetLastGaussianSplatStatus")
+public func MirageXR_VisionOS_GetLastGaussianSplatStatus(
+    _ buffer: UnsafeMutablePointer<CChar>?,
+    _ bufferCapacity: Int32
+) -> Int32 {
+    return copyHostString(selectorName: "lastRenderingStatusMessage", buffer: buffer, bufferCapacity: bufferCapacity)
+}
+
+private func copyHostString(
+    selectorName: String,
+    buffer: UnsafeMutablePointer<CChar>?,
+    bufferCapacity: Int32
+) -> Int32 {
     guard let hostClass = resolveHostClass(), let buffer, bufferCapacity > 1 else {
         return 0
     }
-    guard let message = hostClass.perform(Selector(("lastErrorMessage")))?.takeUnretainedValue() as? NSString else {
+    guard let message = hostClass.perform(Selector((selectorName)))?.takeUnretainedValue() as? NSString else {
         buffer[0] = 0
         return 0
     }

@@ -199,8 +199,8 @@ namespace MirageXR.Tests.EditorTests
         [Test]
         public void CheckBytesBeforeUnpack_HugeSpzSplat_BlocksOnVisionOSAndMobile()
         {
-            // 15,000,000 SH3 splats -> stride 128 B -> ~1.9 GB buffer alone, >4 GB peak on visionOS
-            byte[] hugeSpz = CreateSyntheticGzipSpz(version: 3, numPoints: 15_000_000, shDegree: 3);
+            // 25,000,000 SH3 splats -> stride 128 B -> ~3.2 GB initial staging alone (> 2.6 GB visionOS safe budget)
+            byte[] hugeSpz = CreateSyntheticGzipSpz(version: 3, numPoints: 25_000_000, shDegree: 3);
 
             var visionGuard = new AssetMemoryGuard(CreateVisionOSProvider(3500));
             var visionResult = visionGuard.CheckBytesBeforeUnpack(hugeSpz, AssetMemoryKind.SpzSplat, "massive_scan.spz");
@@ -210,6 +210,19 @@ namespace MirageXR.Tests.EditorTests
             var mobileGuard = new AssetMemoryGuard(CreateMobileProvider(4096, 1500));
             var mobileResult = mobileGuard.CheckBytesBeforeUnpack(hugeSpz, AssetMemoryKind.SpzSplat, "massive_scan.spz");
             Assert.IsFalse(mobileResult.Allowed);
+        }
+
+        [Test]
+        public void EstimateSpzFromStream_VisionOSDecimationBoundsSteadyStateGpuMemory()
+        {
+            // 3.84M SH0 splats (like 'home') are decimated to 1M before GPU upload on visionOS (~107 MB steady).
+            byte[] homeSpz = CreateSyntheticGzipSpz(version: 3, numPoints: 3_839_189, shDegree: 0);
+            using var ms = new MemoryStream(homeSpz);
+            var est = AssetMemoryEstimator.EstimateFromStream(ms, homeSpz.Length, AssetMemoryKind.SpzSplat, isVisionOS: true);
+
+            Assert.IsTrue(est.UsedHeaderInspection);
+            Assert.Less(est.EstimatedSteadyStateBytes, 150L * MB);
+            Assert.Less(est.EstimatedPeakBytes, 400L * MB);
         }
 
         [Test]

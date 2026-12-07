@@ -276,22 +276,28 @@ namespace MirageXR.MemoryGuard
             if (isVisionOS)
             {
                 int stride = VisionOSGaussianSplatBufferPacker.GetStrideBytes(clampedShDegree);
-                long bufferBytes = SafeMultiply(numPoints, stride);
-                // RealityKit internal GPU sort indices + projection buffers (~64 B/splat).
-                long rkGpuOverhead = SafeMultiply(numPoints, 64L);
-                steady = SafeAdd(bufferBytes, rkGpuOverhead);
+                long initialStagingBytes = SafeMultiply(numPoints, stride);
+                long uploadedPoints = Math.Min(numPoints, VisionOSGaussianSplatBufferPacker.DefaultVisionOSTargetSplatBudget);
+                long uploadedBufferBytes = SafeMultiply(uploadedPoints, stride);
+                long decimationScratchBytes = numPoints > uploadedPoints ? SafeMultiply(numPoints, 8L) : 0L;
+                // RealityKit internal GPU sort indices + projection buffers (~64 B/splat) for uploaded splats.
+                long rkGpuOverhead = SafeMultiply(uploadedPoints, 64L);
+                steady = SafeAdd(uploadedBufferBytes, rkGpuOverhead);
 
                 if (isGzip && version >= 1 && version <= 3)
                 {
-                    // Zero-GC streaming decoder: unmanaged staging + LowLevelBuffer + RK GPU overhead.
-                    peak = SafeAdd(SafeAdd(bufferBytes, steady), FixedLoadOverheadBytes);
+                    // Phase 1: full decoded staging + decimation scratch + shrunk ReAlloc;
+                    // Phase 2: shrunk staging + LowLevelBuffer + RK GPU overhead.
+                    long phase1Peak = SafeAdd(SafeAdd(initialStagingBytes, decimationScratchBytes), uploadedBufferBytes);
+                    long phase2Peak = SafeAdd(uploadedBufferBytes, steady);
+                    peak = SafeAdd(Math.Max(phase1Peak, phase2Peak), FixedLoadOverheadBytes);
                 }
                 else
                 {
                     // SPZ v4 (Zstd) fallback temporarily holds SpzData + GsplatDecodedData before packing.
                     long spzRaw = SafeMultiply(numPoints, 20L + restCoeffs * 3L);
                     long decoded = SafeMultiply(numPoints, 56L + restCoeffs * 12L);
-                    peak = SafeAdd(SafeAdd(SafeAdd(spzRaw, decoded), SafeAdd(bufferBytes, steady)), FixedLoadOverheadBytes);
+                    peak = SafeAdd(SafeAdd(SafeAdd(spzRaw, decoded), SafeAdd(initialStagingBytes, steady)), FixedLoadOverheadBytes);
                 }
             }
             else
