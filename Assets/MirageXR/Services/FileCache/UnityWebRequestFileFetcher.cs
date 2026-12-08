@@ -1,3 +1,4 @@
+using System;
 using System.Threading;
 using System.Threading.Tasks;
 using Cysharp.Threading.Tasks;
@@ -39,13 +40,65 @@ namespace MirageXR.FileCache
                 webRequest.SetRequestHeader("If-Modified-Since", request.IfModifiedSince);
             }
 
+            long maxBytes = request.MaxDownloadBytes ?? 0L;
+            bool exceededLimit = false;
+            long observedBytes = 0L;
+
             try
             {
-                await webRequest.SendWebRequest().WithCancellation(cancellationToken);
+                if (maxBytes > 0L)
+                {
+                    var operation = webRequest.SendWebRequest();
+                    while (!operation.isDone)
+                    {
+                        if (cancellationToken.IsCancellationRequested)
+                        {
+                            webRequest.Abort();
+                            cancellationToken.ThrowIfCancellationRequested();
+                        }
+
+                        string contentLengthHeader = webRequest.GetResponseHeader("Content-Length");
+                        if (!string.IsNullOrWhiteSpace(contentLengthHeader) &&
+                            long.TryParse(contentLengthHeader.Trim(), out long contentLength) &&
+                            contentLength > maxBytes)
+                        {
+                            exceededLimit = true;
+                            observedBytes = contentLength;
+                            webRequest.Abort();
+                            break;
+                        }
+
+                        long downloaded = (long)webRequest.downloadedBytes;
+                        if (downloaded > maxBytes)
+                        {
+                            exceededLimit = true;
+                            observedBytes = downloaded;
+                            webRequest.Abort();
+                            break;
+                        }
+
+                        await UniTask.Yield(PlayerLoopTiming.Update, cancellationToken);
+                    }
+                }
+                else
+                {
+                    await webRequest.SendWebRequest().WithCancellation(cancellationToken);
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                webRequest.Abort();
+                throw;
             }
             catch (UnityWebRequestException)
             {
                 // evaluated below via result and response code
+            }
+
+            if (exceededLimit)
+            {
+                return FetchResult.Failed(
+                    $"Download aborted: payload ({observedBytes} bytes) exceeds safe memory limit ({maxBytes} bytes).");
             }
 
             var eTag = webRequest.GetResponseHeader("ETag");
