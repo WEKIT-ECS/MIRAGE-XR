@@ -76,6 +76,7 @@ public class AddEditVirtualInstructor : EditorSpatialView   //TODO: rename to Vi
 
     [Header("Configuration Checkboxes")]
     [SerializeField] private Toggle _togglePersistentThread;
+    [SerializeField] private Toggle _toggleLiveVoice;
     [SerializeField] private Toggle _toggleStartConversation;
     [SerializeField] private Toggle _toggleFollowUser;
     [SerializeField] private Toggle _toggleEyesFollowUser;
@@ -116,7 +117,8 @@ public class AddEditVirtualInstructor : EditorSpatialView   //TODO: rename to Vi
 
         _languageModel = RootObject.Instance.LEE.ArtificialIntelligenceManager.GetLlmModels()?.FirstOrDefault();
         _speechToTextModel = RootObject.Instance.LEE.ArtificialIntelligenceManager.GetSttModels()?.FirstOrDefault();
-        _textToSpeechModel = RootObject.Instance.LEE.ArtificialIntelligenceManager.GetTtsModels()?.FirstOrDefault();
+        _textToSpeechModel = InstructorRealtimeVoiceController.SelectPreferredTtsModel(
+            RootObject.Instance.LEE.ArtificialIntelligenceManager.GetTtsModels());
 
         animationSettingBtnA.onClick.AddListener(OpenAnimationSettingPanel);
         animationSettingBtnB.onClick.AddListener(OpenAnimationSettingPanel);
@@ -143,6 +145,7 @@ public class AddEditVirtualInstructor : EditorSpatialView   //TODO: rename to Vi
             UpdateAnimationSetting(data.AnimationClip);
 
             if (_togglePersistentThread != null) _togglePersistentThread.isOn = data.PersistentThread == true;
+            if (_toggleLiveVoice != null) _toggleLiveVoice.isOn = data.LiveVoice;
             if (_toggleStartConversation != null) _toggleStartConversation.isOn = data.StartConversation == true;
             if (_toggleFollowUser != null) _toggleFollowUser.isOn = data.FollowUser;
             if (_toggleEyesFollowUser != null) _toggleEyesFollowUser.isOn = data.EyesFollowUser;
@@ -163,6 +166,7 @@ public class AddEditVirtualInstructor : EditorSpatialView   //TODO: rename to Vi
         }
         else
         {
+            if (_toggleLiveVoice != null) _toggleLiveVoice.isOn = false;
             if (_toggleStandOnFloorPlane != null) _toggleStandOnFloorPlane.isOn = true;
         }
     }
@@ -178,6 +182,7 @@ public class AddEditVirtualInstructor : EditorSpatialView   //TODO: rename to Vi
         string threadId = null;
         string assistantId = null;
         bool isPersistent = _togglePersistentThread != null && _togglePersistentThread.isOn;
+        bool isLiveVoice = _toggleLiveVoice != null && _toggleLiveVoice.isOn;
         bool needsReinitialization = false;
 
         if (IsContentUpdate && _instructorContentData?.ContentData != null)
@@ -203,7 +208,7 @@ public class AddEditVirtualInstructor : EditorSpatialView   //TODO: rename to Vi
 
         if (isPersistent)
         {
-            if (needsReinitialization || string.IsNullOrEmpty(threadId) || string.IsNullOrEmpty(assistantId))
+            if (!isLiveVoice && (needsReinitialization || string.IsNullOrEmpty(threadId) || string.IsNullOrEmpty(assistantId)))
             {
                 try
                 {
@@ -242,6 +247,7 @@ public class AddEditVirtualInstructor : EditorSpatialView   //TODO: rename to Vi
         _instructorContentData.ContentData.VoiceInstruction = _voiceInstruction;
 
         _instructorContentData.ContentData.PersistentThread = isPersistent;
+        _instructorContentData.ContentData.LiveVoice = isLiveVoice;
         _instructorContentData.ContentData.ThreadId = threadId;
         _instructorContentData.ContentData.AssistantId = assistantId;
         _instructorContentData.ContentData.StartConversation = _toggleStartConversation != null && _toggleStartConversation.isOn;
@@ -510,6 +516,7 @@ public class AddEditVirtualInstructor : EditorSpatialView   //TODO: rename to Vi
     private void EnsureTogglesInitialized()
     {
         if (_togglePersistentThread == null) _togglePersistentThread = FindToggleInContent("Persistent thread");
+        if (_toggleLiveVoice == null) _toggleLiveVoice = InstructorRealtimeVoiceController.FindOrCreateConfigToggle(content != null ? content.gameObject : null, "Live Voice", _togglePersistentThread, false);
         if (_toggleStartConversation == null) _toggleStartConversation = FindToggleInContent("Start conversation immediately");
         if (_toggleFollowUser == null) _toggleFollowUser = FindToggleInContent("Follow user");
         if (_toggleEyesFollowUser == null) _toggleEyesFollowUser = FindToggleInContent("Eyes follow user");

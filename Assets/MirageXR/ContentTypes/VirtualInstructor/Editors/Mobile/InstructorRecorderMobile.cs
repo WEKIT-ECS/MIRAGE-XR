@@ -190,6 +190,7 @@ namespace MirageXR
             _Loading.SetActive(false);
             _SendRecord.SetActive(false);
             _Record.SetActive(true);
+            RealtimeCoordinator?.RefreshVisualState();
         }
 
         private void PlayAudio(AudioClip clip)
@@ -244,6 +245,7 @@ namespace MirageXR
             _Loading.SetActive(false);
             _SendRecord.SetActive(false);
             _Record.SetActive(true);
+            RealtimeCoordinator?.RefreshVisualState();
         }
     }
 }

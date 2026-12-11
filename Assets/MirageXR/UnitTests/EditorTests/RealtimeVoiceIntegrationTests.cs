@@ -1,0 +1,243 @@
+using System;
+using System.Collections.Generic;
+using System.Threading;
+using Cysharp.Threading.Tasks;
+using LearningExperienceEngine.DataModel;
+using LearningExperienceEngine.NewDataModel;
+using MirageXR;
+using NUnit.Framework;
+using UnityEngine;
+
+namespace Tests
+{
+    public class RealtimeVoiceIntegrationTests
+    {
+        private sealed class FakeVirtualInstructor : IVirtualInstructor
+        {
+            public Vector3 Position { get; set; } = Vector3.zero;
+            public bool SupportsRealtimeVoice { get; set; }
+            public bool IsRealtimeSessionActive { get; set; }
+            public bool IsRealtimeMuted { get; set; } = true;
+            public RealtimeUiStatus RealtimeStatus { get; set; } = RealtimeUiStatus.Idle;
+            public RealtimeBargeInMode BargeInMode { get; set; } = RealtimeBargeInMode.EchoProtectedBargeIn;
+
+            public int StartCallCount { get; private set; }
+            public bool LastStartUnmuted { get; private set; }
+            public int StopCallCount { get; private set; }
+            public int InterruptCallCount { get; private set; }
+            public bool StartResult { get; set; } = true;
+
+#pragma warning disable CS0067
+            public event Action<AudioClip> OnInstructorResponseAvailable;
+            public event Action<string, float> OnInstructorSpokenText;
+#pragma warning restore CS0067
+            public event Action<bool, bool> OnRealtimeStateChanged;
+            public event Action<RealtimeUiStatus, string> OnRealtimeStatusChanged;
+
+            public UniTask<AudioClip> AskVirtualInstructorAudio(AudioClip inputAudio) => UniTask.FromResult<AudioClip>(null);
+            public UniTask<AudioClip> AskVirtualInstructorString(string question) => UniTask.FromResult<AudioClip>(null);
+            public UniTask<AudioClip> AskInstructorWithStringQuestion(string message) => UniTask.FromResult<AudioClip>(null);
+            public UniTask<AudioClip> ConvertTextToSpeech(string message) => UniTask.FromResult<AudioClip>(null);
+            public void PlayAudio(AudioClip clip) { }
+
+            public UniTask<bool> StartRealtimeVoiceAsync(bool startUnmuted = true, CancellationToken cancellationToken = default)
+            {
+                StartCallCount++;
+                LastStartUnmuted = startUnmuted;
+                if (StartResult)
+                {
+                    IsRealtimeSessionActive = true;
+                    IsRealtimeMuted = !startUnmuted;
+                    RealtimeStatus = IsRealtimeMuted ? RealtimeUiStatus.Muted : RealtimeUiStatus.Listening;
+                    OnRealtimeStateChanged?.Invoke(IsRealtimeSessionActive, IsRealtimeMuted);
+                    OnRealtimeStatusChanged?.Invoke(RealtimeStatus, string.Empty);
+                }
+                else
+                {
+                    IsRealtimeSessionActive = false;
+                    IsRealtimeMuted = true;
+                    RealtimeStatus = RealtimeUiStatus.ErrorFallback;
+                    OnRealtimeStateChanged?.Invoke(false, true);
+                    OnRealtimeStatusChanged?.Invoke(RealtimeStatus, "connect failed");
+                }
+                return UniTask.FromResult(StartResult);
+            }
+
+            public void SetRealtimeMuted(bool muted)
+            {
+                IsRealtimeMuted = muted;
+                if (IsRealtimeSessionActive)
+                {
+                    RealtimeStatus = muted ? RealtimeUiStatus.Muted : RealtimeUiStatus.Listening;
+                    OnRealtimeStateChanged?.Invoke(true, muted);
+                    OnRealtimeStatusChanged?.Invoke(RealtimeStatus, string.Empty);
+                }
+            }
+
+            public UniTask StopRealtimeVoiceAsync(bool immediateFlush = true)
+            {
+                StopCallCount++;
+                IsRealtimeSessionActive = false;
+                IsRealtimeMuted = true;
+                RealtimeStatus = RealtimeUiStatus.Idle;
+                OnRealtimeStateChanged?.Invoke(false, true);
+                OnRealtimeStatusChanged?.Invoke(RealtimeStatus, string.Empty);
+                return UniTask.CompletedTask;
+            }
+
+            public UniTask InterruptRealtimeAssistantAsync()
+            {
+                InterruptCallCount++;
+                return UniTask.CompletedTask;
+            }
+
+            public void EmitStatus(RealtimeUiStatus status, string detail)
+            {
+                RealtimeStatus = status;
+                OnRealtimeStatusChanged?.Invoke(status, detail);
+            }
+        }
+
+        [Test]
+        public void SupportsRealtimeVoice_ChecksLiveVoiceFlagAndModelProvider()
+        {
+            Assert.IsFalse(InstructorRealtimeVoiceController.SupportsRealtimeVoice(null));
+
+            var legacyData = new InstructorContentData
+            {
+                LiveVoice = false,
+                LanguageModel = new AIModel { ApiName = "gpt-4o" }
+            };
+            Assert.IsFalse(InstructorRealtimeVoiceController.SupportsRealtimeVoice(legacyData));
+
+            var liveOpenAi = new InstructorContentData
+            {
+                LiveVoice = true,
+                LanguageModel = new AIModel { ApiName = "gpt-4o-mini" }
+            };
+            Assert.IsTrue(InstructorRealtimeVoiceController.SupportsRealtimeVoice(liveOpenAi));
+
+            var liveOpenAiLocal = new InstructorContentData
+            {
+                LiveVoice = true,
+                LanguageModel = new AIModel { ApiName = "openailocal" }
+            };
+            Assert.IsFalse(InstructorRealtimeVoiceController.SupportsRealtimeVoice(liveOpenAiLocal));
+
+            var liveGreekTts = new InstructorContentData
+            {
+                LiveVoice = true,
+                LanguageModel = new AIModel { ApiName = "gpt-4o" },
+                TextToSpeechModel = new AIModel { ApiName = "Greek" }
+            };
+            Assert.IsFalse(InstructorRealtimeVoiceController.SupportsRealtimeVoice(liveGreekTts));
+
+            var liveNorwegianStt = new InstructorContentData
+            {
+                LiveVoice = true,
+                LanguageModel = new AIModel { ApiName = "gpt-4o" },
+                SpeechToTextModel = new AIModel { ApiName = "Norwegian" }
+            };
+            Assert.IsFalse(InstructorRealtimeVoiceController.SupportsRealtimeVoice(liveNorwegianStt));
+        }
+
+        [Test]
+        public void SelectPreferredTtsModel_ResolvesAliasesAndPrefersCanonicalDefault()
+        {
+            var models = new List<AIModel>
+            {
+                new AIModel { Name = "Onyx", ApiName = "onyx" },
+                new AIModel { Name = "Coral", ApiName = "coral" },
+                new AIModel { Name = "Alloy", ApiName = "alloy" },
+                new AIModel { Name = "Sage", ApiName = "sage" }
+            };
+
+            Assert.AreEqual("alloy", InstructorRealtimeVoiceController.SelectPreferredTtsModel(models)?.ApiName);
+            Assert.AreEqual("coral", InstructorRealtimeVoiceController.SelectPreferredTtsModel(models, "nova")?.ApiName);
+            Assert.AreEqual("sage", InstructorRealtimeVoiceController.SelectPreferredTtsModel(models, "fable")?.ApiName);
+            Assert.AreEqual("onyx", InstructorRealtimeVoiceController.SelectPreferredTtsModel(models, "onyx")?.ApiName);
+
+            var canonicalOnly = new List<AIModel>
+            {
+                new AIModel { Name = "Ash", ApiName = "ash" },
+                new AIModel { Name = "Marin", ApiName = "marin" }
+            };
+            Assert.AreEqual("ash", InstructorRealtimeVoiceController.SelectPreferredTtsModel(canonicalOnly, "onyx")?.ApiName);
+        }
+
+        [Test]
+        public void Orchestrator_StartUnmuteMuteInterruptAndStop_PropagatesEventsAndCleansUp()
+        {
+            var orchestrator = new VirtualInstructorOrchestrator();
+            var instructor = new FakeVirtualInstructor { SupportsRealtimeVoice = true };
+
+            var states = new List<(bool active, bool muted)>();
+            var statuses = new List<(RealtimeUiStatus status, string detail)>();
+            orchestrator.OnRealtimeVoiceStateChanged += (a, m) => states.Add((a, m));
+            orchestrator.OnRealtimeVoiceStatusChanged += (s, d) => statuses.Add((s, d));
+
+            Assert.IsFalse(orchestrator.IsRealtimeVoiceAvailable());
+            orchestrator.AddInstructor(instructor);
+
+            Assert.IsTrue(orchestrator.IsRealtimeVoiceAvailable());
+            Assert.IsFalse(orchestrator.IsRealtimeSessionActive());
+            Assert.IsTrue(orchestrator.IsRealtimeMuted());
+            Assert.AreEqual(RealtimeBargeInMode.EchoProtectedBargeIn, orchestrator.GetBargeInMode());
+
+            // 1. Start session (unmuted)
+            bool started = orchestrator.StartOrUnmuteRealtimeAsync().GetAwaiter().GetResult();
+            Assert.IsTrue(started);
+            Assert.AreEqual(1, instructor.StartCallCount);
+            Assert.IsTrue(instructor.LastStartUnmuted);
+            Assert.IsTrue(orchestrator.IsRealtimeSessionActive());
+            Assert.IsFalse(orchestrator.IsRealtimeMuted());
+            Assert.AreEqual(RealtimeUiStatus.Listening, orchestrator.GetRealtimeStatus());
+
+            // 2. Mute while active keeps session alive
+            orchestrator.MuteRealtime();
+            Assert.IsTrue(orchestrator.IsRealtimeSessionActive());
+            Assert.IsTrue(orchestrator.IsRealtimeMuted());
+            Assert.AreEqual(RealtimeUiStatus.Muted, orchestrator.GetRealtimeStatus());
+
+            // 3. Unmuting an active session reuses existing session without restarting
+            bool unmuted = orchestrator.StartOrUnmuteRealtimeAsync().GetAwaiter().GetResult();
+            Assert.IsTrue(unmuted);
+            Assert.AreEqual(1, instructor.StartCallCount);
+            Assert.IsFalse(orchestrator.IsRealtimeMuted());
+
+            // 4. Tool lookup & interrupt forwarding
+            instructor.EmitStatus(RealtimeUiStatus.Searching, "RAG search");
+            Assert.AreEqual(RealtimeUiStatus.Searching, orchestrator.GetRealtimeStatus());
+            orchestrator.InterruptRealtimeAssistantAsync().GetAwaiter().GetResult();
+            Assert.AreEqual(1, instructor.InterruptCallCount);
+
+            // 5. Removing active instructor stops its realtime session automatically
+            orchestrator.RemoveInstructor(instructor);
+            Assert.AreEqual(1, instructor.StopCallCount);
+            Assert.IsFalse(orchestrator.IsRealtimeVoiceAvailable());
+            Assert.IsFalse(orchestrator.IsRealtimeSessionActive());
+            Assert.IsTrue(states.Count >= 4);
+            Assert.IsTrue(statuses.Exists(x => x.status == RealtimeUiStatus.Searching && x.detail == "RAG search"));
+        }
+
+        [Test]
+        public void Orchestrator_NonRealtimeOrFailedConnect_ReturnsFalseCleanly()
+        {
+            var orchestrator = new VirtualInstructorOrchestrator();
+            var legacyInstructor = new FakeVirtualInstructor { SupportsRealtimeVoice = false };
+            orchestrator.AddInstructor(legacyInstructor);
+
+            Assert.IsFalse(orchestrator.IsRealtimeVoiceAvailable());
+            Assert.IsFalse(orchestrator.StartOrUnmuteRealtimeAsync().GetAwaiter().GetResult());
+            Assert.AreEqual(0, legacyInstructor.StartCallCount);
+            orchestrator.RemoveInstructor(legacyInstructor);
+
+            var failingRealtime = new FakeVirtualInstructor { SupportsRealtimeVoice = true, StartResult = false };
+            orchestrator.AddInstructor(failingRealtime);
+            Assert.IsTrue(orchestrator.IsRealtimeVoiceAvailable());
+            Assert.IsFalse(orchestrator.StartOrUnmuteRealtimeAsync().GetAwaiter().GetResult());
+            Assert.AreEqual(1, failingRealtime.StartCallCount);
+            Assert.AreEqual(RealtimeUiStatus.ErrorFallback, orchestrator.GetRealtimeStatus());
+        }
+    }
+}

@@ -1,9 +1,24 @@
 using System;
+using System.Threading;
 using Cysharp.Threading.Tasks;
+using LearningExperienceEngine.NewDataModel;
 using UnityEngine;
 
 namespace MirageXR
 {
+    public enum RealtimeUiStatus
+    {
+        Idle = 0,
+        Connecting = 1,
+        Listening = 2,
+        Muted = 3,
+        Searching = 4,
+        Thinking = 5,
+        Speaking = 6,
+        Interrupted = 7,
+        ErrorFallback = 8
+    }
+
     /// <summary>
     /// Defines the contract for all virtual instructor components in MirageXR.
     /// 
@@ -23,8 +38,21 @@ namespace MirageXR
         UniTask<AudioClip> AskVirtualInstructorString(string question);
         UniTask<AudioClip> ConvertTextToSpeech(string message);
         void PlayAudio(AudioClip audioClip);
-  
+
+        bool SupportsRealtimeVoice { get; }
+        bool IsRealtimeSessionActive { get; }
+        bool IsRealtimeMuted { get; }
+        RealtimeUiStatus RealtimeStatus { get; }
+        RealtimeBargeInMode BargeInMode { get; set; }
+
+        UniTask<bool> StartRealtimeVoiceAsync(bool startUnmuted = true, CancellationToken cancellationToken = default);
+        void SetRealtimeMuted(bool muted);
+        UniTask StopRealtimeVoiceAsync(bool immediateFlush = true);
+        UniTask InterruptRealtimeAssistantAsync();
+
         public event Action<AudioClip> OnInstructorResponseAvailable;
         public event Action<string, float> OnInstructorSpokenText;
+        public event Action<bool, bool> OnRealtimeStateChanged;
+        public event Action<RealtimeUiStatus, string> OnRealtimeStatusChanged;
     }
 }

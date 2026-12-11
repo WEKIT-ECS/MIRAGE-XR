@@ -4,6 +4,8 @@ namespace MirageXR
 {
     public class AvatarAudioController : AvatarBaseController
     {
+        public AudioSource AudioSource => AvatarRefs != null ? AvatarRefs.AudioSource : null;
+
         public void PlayAudio(AudioClip clip)
         {
             if (AvatarRefs == null)
