@@ -30,6 +30,7 @@ namespace MirageXR
         private bool _isDisposed;
         private bool _tearingDownSession;
         private bool _subscribedToLifecycle;
+        private int _statusVersion;
 
         private readonly StringBuilder _pendingUserTranscript = new();
         private readonly StringBuilder _pendingAssistantTranscript = new();
@@ -241,6 +242,10 @@ namespace MirageXR
             }
 
             _session.SetMuted(muted);
+            if (_streamingPlayer != null && IsSessionActive)
+            {
+                _streamingPlayer.EnsureStreamingStarted();
+            }
             SetStatus(muted ? RealtimeUiStatus.Muted : RealtimeUiStatus.Listening,
                 muted ? "Muted" : "Listening...");
             NotifyStateChanged();
@@ -257,7 +262,8 @@ namespace MirageXR
             {
                 CommitPendingAssistantTranscript();
                 LipSyncBinder.ResetLipSync(_speakerAudioSource);
-                SetStatus(IsMuted ? RealtimeUiStatus.Muted : RealtimeUiStatus.Interrupted, "Interrupted");
+                SetStatus(RealtimeUiStatus.Interrupted, "Interrupted");
+                ResetInterruptedStatusAfterDelayAsync(_statusVersion).Forget();
             }
             await UniTask.CompletedTask;
         }
@@ -282,7 +288,7 @@ namespace MirageXR
                     DetachSessionEvents(session);
                     if (immediateFlush)
                     {
-                        _streamingPlayer?.FlushAndGetPlayedMs();
+                        _streamingPlayer?.StopStreaming();
                         LipSyncBinder.ResetLipSync(_speakerAudioSource);
                         LipSyncBinder.DetachStreamingAudio(_speakerAudioSource, _streamingPlayer);
                         await session.CloseAsync();
@@ -295,7 +301,7 @@ namespace MirageXR
                 }
                 else if (immediateFlush)
                 {
-                    _streamingPlayer?.FlushAndGetPlayedMs();
+                    _streamingPlayer?.StopStreaming();
                     LipSyncBinder.ResetLipSync(_speakerAudioSource);
                     LipSyncBinder.DetachStreamingAudio(_speakerAudioSource, _streamingPlayer);
                 }
@@ -514,7 +520,16 @@ namespace MirageXR
             CommitPendingAssistantTranscript();
             LipSyncBinder.ResetLipSync(_speakerAudioSource);
             SetStatus(RealtimeUiStatus.Interrupted, "Interrupted");
-            SetStatus(IsMuted ? RealtimeUiStatus.Muted : RealtimeUiStatus.Listening);
+            ResetInterruptedStatusAfterDelayAsync(_statusVersion).Forget();
+        }
+
+        private async UniTaskVoid ResetInterruptedStatusAfterDelayAsync(int expectedVersion)
+        {
+            await UniTask.Delay(1500);
+            if (!_isDisposed && _statusVersion == expectedVersion && Status == RealtimeUiStatus.Interrupted && IsSessionActive)
+            {
+                SetStatus(IsMuted ? RealtimeUiStatus.Muted : RealtimeUiStatus.Listening);
+            }
         }
 
         private void HandleAssistantTurnDone(string _)
@@ -581,16 +596,24 @@ namespace MirageXR
                 oldSession.Dispose();
             }
 
-            // On unexpected/idle close, drain buffered audio instead of cutting off the last words.
+            // Always drain/stop the streaming player on disconnect (including clean close) so the AudioSource is released.
+            _streamingPlayer?.DrainAndStop();
+            if (_streamingPlayer != null && !_streamingPlayer.IsStreamingActive)
+            {
+                LipSyncBinder.ResetLipSync(_speakerAudioSource);
+                LipSyncBinder.DetachStreamingAudio(_speakerAudioSource, _streamingPlayer);
+            }
+
+            string disconnectMessage = "Disconnected";
             if (closeCode == RealtimeCloseCodes.IdleTimeout)
             {
-                _streamingPlayer?.DrainAndStop();
+                disconnectMessage = "Paused (idle)";
                 Toast.Instance?.Show("Live Voice paused after inactivity — tap Mic to resume");
             }
             else if (!wasClean && closeCode != RealtimeCloseCodes.Normal)
             {
-                _streamingPlayer?.DrainAndStop();
                 string detail = string.IsNullOrWhiteSpace(reason) ? $"code {closeCode}" : $"{closeCode}: {reason}";
+                disconnectMessage = $"Disconnected ({detail})";
                 Toast.Instance?.Show($"Live Voice disconnected ({detail}) — tap Mic to reconnect");
             }
 
@@ -598,7 +621,7 @@ namespace MirageXR
                 $"[InstructorRealtimeVoice] Disconnected code={closeCode} clean={wasClean} reason='{reason}' " +
                 $"elapsedMs={diag?.ElapsedMs ?? 0} rxMs={diag?.ReceivedAudioMs ?? 0} txFrames={diag?.SentAudioFrames ?? 0}");
 
-            SetStatus(RealtimeUiStatus.Idle);
+            SetStatus(RealtimeUiStatus.Disconnected, disconnectMessage);
             NotifyStateChanged();
         }
 
@@ -649,6 +672,7 @@ namespace MirageXR
 
         private void SetStatus(RealtimeUiStatus status, string message = null)
         {
+            _statusVersion++;
             Status = status;
             OnRealtimeStatusChanged?.Invoke(status, message ?? string.Empty);
         }

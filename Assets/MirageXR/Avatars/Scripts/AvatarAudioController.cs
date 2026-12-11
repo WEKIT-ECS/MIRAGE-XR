@@ -1,3 +1,4 @@
+using LearningExperienceEngine.NewDataModel;
 using UnityEngine;
 
 namespace MirageXR
@@ -11,10 +12,19 @@ namespace MirageXR
             if (AvatarRefs == null)
             {
                 Debug.LogWarning("Could not find avatar references", this);
+                return;
             }
-            else if (AvatarRefs.AudioSource == null)
+
+            if (AvatarRefs.AudioSource == null)
             {
                 Debug.LogWarning("Speaker for avatar is not set and could not be found.", this);
+                return;
+            }
+
+            var streamingPlayer = AvatarRefs.AudioSource.GetComponent<StreamingAudioPlayer>();
+            if (streamingPlayer != null && streamingPlayer.IsStreamingActive)
+            {
+                streamingPlayer.StopStreaming();
             }
 
             AvatarRefs.AudioSource.PlayOneShot(clip);

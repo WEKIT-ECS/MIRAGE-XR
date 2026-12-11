@@ -259,6 +259,14 @@ namespace MirageXR
             OnInstructorAvailabilityChanged?.Invoke(_instructors.Count > 0);
         }
 
+        public void NotifyInstructorUpdated(IVirtualInstructor instructor)
+        {
+            if (instructor == null || !_instructors.Contains(instructor)) return;
+
+            OnRealtimeVoiceStateChanged?.Invoke(IsRealtimeSessionActive(), IsRealtimeMuted());
+            OnRealtimeVoiceStatusChanged?.Invoke(GetRealtimeStatus(), string.Empty);
+        }
+
         private void HandleInstructorRealtimeStateChanged(bool isSessionActive, bool isMuted)
         {
             OnRealtimeVoiceStateChanged?.Invoke(isSessionActive, isMuted);

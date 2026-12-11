@@ -32,6 +32,9 @@ namespace MirageXR
         [SerializeField] private GameObject _stateisBuzy;
 
         [Header("Optional Realtime Voice UI")]
+        [SerializeField] private GameObject _legacyRecorderPanel;
+        [SerializeField] private GameObject _liveVoicePanel;
+        [SerializeField] private GameObject _liveVoiceLoading;
         [SerializeField] private Button _btnUnmute;
         [SerializeField] private Button _btnMute;
         [SerializeField] private TMP_Text _statusLabel;
@@ -75,7 +78,10 @@ namespace MirageXR
                 _toggleHandsFreeBargeIn,
                 StartLegacyRecording,
                 SendLegacyRecording,
-                () => RootObject.Instance?.LEE?.MicrophoneManager?.State == IMicrophoneManager.RecordingState.Recording);
+                () => RootObject.Instance?.LEE?.MicrophoneManager?.State == IMicrophoneManager.RecordingState.Recording,
+                _legacyRecorderPanel,
+                _liveVoicePanel,
+                _liveVoiceLoading);
 
             _ButtonContaner.SetActive(orchestrator.IsVirtualInstructorInList());
             RealtimeCoordinator.ResetFallbackAndSync();

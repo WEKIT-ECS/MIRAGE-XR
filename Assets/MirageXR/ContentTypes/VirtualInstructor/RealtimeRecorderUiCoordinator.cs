@@ -26,6 +26,9 @@ namespace MirageXR
         private readonly GameObject _muteButtonObj;
         private readonly TMP_Text _statusLabel;
         private readonly Toggle _handsFreeToggle;
+        private readonly GameObject _legacyRecorderPanel;
+        private readonly GameObject _liveVoicePanel;
+        private readonly GameObject _liveVoiceLoadingObj;
         private readonly Action _startLegacyRecording;
         private readonly Action _sendLegacyRecording;
         private readonly Func<bool> _isLegacyRecording;
@@ -51,7 +54,10 @@ namespace MirageXR
             Toggle handsFreeToggle,
             Action startLegacyRecording,
             Action sendLegacyRecording,
-            Func<bool> isLegacyRecording)
+            Func<bool> isLegacyRecording,
+            GameObject legacyRecorderPanel = null,
+            GameObject liveVoicePanel = null,
+            GameObject liveVoiceLoadingObj = null)
         {
             _recordObj = recordObj;
             _sendRecordObj = sendRecordObj;
@@ -66,6 +72,9 @@ namespace MirageXR
             _startLegacyRecording = startLegacyRecording;
             _sendLegacyRecording = sendLegacyRecording;
             _isLegacyRecording = isLegacyRecording;
+            _legacyRecorderPanel = legacyRecorderPanel;
+            _liveVoicePanel = liveVoicePanel;
+            _liveVoiceLoadingObj = liveVoiceLoadingObj;
 
             var orchestrator = RootObject.Instance?.VirtualInstructorOrchestrator;
             if (orchestrator != null)
@@ -154,6 +163,9 @@ namespace MirageXR
             if (!realtimeMode)
             {
                 SetMutedBadgeActive(false);
+                if (_liveVoicePanel != null) _liveVoicePanel.SetActive(false);
+                if (_legacyRecorderPanel != null) _legacyRecorderPanel.SetActive(true);
+                if (_liveVoiceLoadingObj != null && _liveVoiceLoadingObj != _loadingObj) _liveVoiceLoadingObj.SetActive(false);
                 if (_unmuteButtonObj != null) _unmuteButtonObj.SetActive(false);
                 if (_muteButtonObj != null) _muteButtonObj.SetActive(false);
                 if (_statusLabel != null) _statusLabel.text = string.Empty;
@@ -166,6 +178,9 @@ namespace MirageXR
                 return;
             }
 
+            if (_legacyRecorderPanel != null) _legacyRecorderPanel.SetActive(false);
+            if (_liveVoicePanel != null) _liveVoicePanel.SetActive(true);
+
             bool sessionActive = orchestrator.IsRealtimeSessionActive();
             bool isMuted = orchestrator.IsRealtimeMuted();
             RealtimeUiStatus status = orchestrator.GetRealtimeStatus();
@@ -173,13 +188,27 @@ namespace MirageXR
             bool liveUnmuted = sessionActive && !isMuted && !connecting;
             bool standbyMuted = !connecting && !liveUnmuted;
 
-            if (_loadingObj != null) _loadingObj.SetActive(connecting);
-            if (_stateBusy != null) _stateBusy.SetActive(connecting || status == RealtimeUiStatus.Thinking || status == RealtimeUiStatus.Searching);
-            if (_stateIdle != null) _stateIdle.SetActive(standbyMuted);
-            if (_stateRecording != null) _stateRecording.SetActive(liveUnmuted);
+            if (_liveVoiceLoadingObj != null)
+            {
+                _liveVoiceLoadingObj.SetActive(connecting);
+                if (_loadingObj != null && _loadingObj != _liveVoiceLoadingObj) _loadingObj.SetActive(false);
+            }
+            else if (_loadingObj != null)
+            {
+                _loadingObj.SetActive(connecting);
+            }
+
+            if (_legacyRecorderPanel == null)
+            {
+                if (_stateBusy != null) _stateBusy.SetActive(connecting || status == RealtimeUiStatus.Thinking || status == RealtimeUiStatus.Searching);
+                if (_stateIdle != null) _stateIdle.SetActive(standbyMuted);
+                if (_stateRecording != null) _stateRecording.SetActive(liveUnmuted);
+            }
 
             if (_unmuteButtonObj != null && _muteButtonObj != null)
             {
+                // Dedicated prefab Live Voice buttons already supply mic / crossed-out mic art; never add procedural overlay.
+                SetMutedBadgeActive(false);
                 _unmuteButtonObj.SetActive(standbyMuted);
                 _muteButtonObj.SetActive(liveUnmuted);
             }
@@ -192,19 +221,30 @@ namespace MirageXR
 
             if (_statusLabel != null)
             {
-                _statusLabel.text = status switch
-                {
-                    RealtimeUiStatus.Connecting => "Connecting...",
-                    RealtimeUiStatus.Listening => isMuted ? "Muted" : "Listening",
-                    RealtimeUiStatus.Thinking => "Thinking...",
-                    RealtimeUiStatus.Searching => "Searching...",
-                    RealtimeUiStatus.Speaking => "Speaking",
-                    RealtimeUiStatus.Interrupted => "Interrupted",
-                    RealtimeUiStatus.Muted => "Muted",
-                    RealtimeUiStatus.ErrorFallback => "Fallback to REST",
-                    _ => "Muted"
-                };
+                _statusLabel.text = FormatStatusText(status, isMuted, connecting, sessionActive);
             }
+        }
+
+        public static string FormatStatusText(RealtimeUiStatus status, bool isMuted, bool isConnecting, bool isSessionActive)
+        {
+            if (isConnecting || status == RealtimeUiStatus.Connecting)
+            {
+                return "Connecting...";
+            }
+
+            return status switch
+            {
+                RealtimeUiStatus.Listening => isMuted ? "Muted" : "Listening",
+                RealtimeUiStatus.Thinking => "Thinking...",
+                RealtimeUiStatus.Searching => "Searching KB...",
+                RealtimeUiStatus.Speaking => "Speaking",
+                RealtimeUiStatus.Interrupted => "Interrupted",
+                RealtimeUiStatus.Muted => "Muted",
+                RealtimeUiStatus.Disconnected => "Disconnected",
+                RealtimeUiStatus.ErrorFallback => "Fallback to REST",
+                RealtimeUiStatus.Idle => isSessionActive ? (isMuted ? "Muted" : "Listening") : "Idle",
+                _ => "Idle"
+            };
         }
 
         private async UniTaskVoid StartOrUnmuteRealtimeAsync()
@@ -258,6 +298,11 @@ namespace MirageXR
 
         private void HandleRealtimeStateChanged(bool isSessionActive, bool isMuted)
         {
+            var orchestrator = RootObject.Instance?.VirtualInstructorOrchestrator;
+            if (orchestrator != null && !orchestrator.IsRealtimeVoiceAvailable())
+            {
+                _realtimeConnectFailed = false;
+            }
             RefreshVisualState();
         }
 

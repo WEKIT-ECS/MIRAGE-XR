@@ -164,11 +164,13 @@ namespace MirageXR.View
 
             if (!data.LiveVoice || !InstructorRealtimeVoiceController.SupportsRealtimeVoice(data))
             {
-                if (_realtimeController != null && _realtimeController.IsSessionActive)
+                if (_realtimeController != null)
                 {
                     _realtimeController.StopAsync(true).Forget();
                 }
             }
+
+            RootObject.Instance?.VirtualInstructorOrchestrator?.NotifyInstructorUpdated(this);
 
             if (data.StandOnFloorPlane && RootObject.Instance?.FloorManagerWithRaycastFallback != null)
             {

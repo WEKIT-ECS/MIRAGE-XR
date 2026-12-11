@@ -16,7 +16,8 @@ namespace MirageXR
         Thinking = 5,
         Speaking = 6,
         Interrupted = 7,
-        ErrorFallback = 8
+        ErrorFallback = 8,
+        Disconnected = 9
     }
 
     /// <summary>
