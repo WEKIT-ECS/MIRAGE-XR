@@ -432,7 +432,7 @@ namespace MirageXR
         private void EnsureTogglesInitialized()
         {
             if (_togglePersistentThread == null) _togglePersistentThread = FindToggleInSettings("Persistent thread");
-            if (_toggleLiveVoice == null) _toggleLiveVoice = InstructorRealtimeVoiceController.FindOrCreateConfigToggle(settingsPanel, "Live Voice", _togglePersistentThread, false);
+            if (_toggleLiveVoice == null) _toggleLiveVoice = FindToggleInSettings("Live Voice");
             if (_toggleStartConversation == null) _toggleStartConversation = FindToggleInSettings("Start conversation immediately");
             if (_toggleFollowUser == null) _toggleFollowUser = FindToggleInSettings("Follow user");
             if (_toggleEyesFollowUser == null) _toggleEyesFollowUser = FindToggleInSettings("Eyes follow user");

@@ -516,7 +516,7 @@ public class AddEditVirtualInstructor : EditorSpatialView   //TODO: rename to Vi
     private void EnsureTogglesInitialized()
     {
         if (_togglePersistentThread == null) _togglePersistentThread = FindToggleInContent("Persistent thread");
-        if (_toggleLiveVoice == null) _toggleLiveVoice = InstructorRealtimeVoiceController.FindOrCreateConfigToggle(content != null ? content.gameObject : null, "Live Voice", _togglePersistentThread, false);
+        if (_toggleLiveVoice == null) _toggleLiveVoice = FindToggleInContent("Live Voice");
         if (_toggleStartConversation == null) _toggleStartConversation = FindToggleInContent("Start conversation immediately");
         if (_toggleFollowUser == null) _toggleFollowUser = FindToggleInContent("Follow user");
         if (_toggleEyesFollowUser == null) _toggleEyesFollowUser = FindToggleInContent("Eyes follow user");

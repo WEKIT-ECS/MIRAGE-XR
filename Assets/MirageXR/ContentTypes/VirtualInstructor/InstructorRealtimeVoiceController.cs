@@ -6,9 +6,7 @@ using Cysharp.Threading.Tasks;
 using LearningExperienceEngine;
 using LearningExperienceEngine.DataModel;
 using LearningExperienceEngine.NewDataModel;
-using TMPro;
 using UnityEngine;
-using UnityEngine.UI;
 
 namespace MirageXR
 {
@@ -710,45 +708,6 @@ namespace MirageXR
             }
 
             return models[0];
-        }
-
-        public static Toggle FindOrCreateConfigToggle(GameObject root, string label, Toggle templateToggle, bool defaultValue = false)
-        {
-            if (root == null) return null;
-
-            var texts = root.GetComponentsInChildren<TMP_Text>(true);
-            foreach (var text in texts)
-            {
-                if (text != null && text.text.Equals(label, StringComparison.OrdinalIgnoreCase))
-                {
-                    var existing = text.transform.parent != null ? text.transform.parent.GetComponentInChildren<Toggle>(true) : null;
-                    if (existing != null) return existing;
-                }
-            }
-
-            if (templateToggle == null) return null;
-
-            bool templateIsSelfContained = templateToggle.GetComponentInChildren<TMP_Text>(true) != null
-                && (templateToggle.transform.parent == null || templateToggle.transform.parent.GetComponentsInChildren<Toggle>(true).Length > 1);
-
-            Transform sourceTransform = templateIsSelfContained ? templateToggle.transform : templateToggle.transform.parent;
-            if (sourceTransform == null || sourceTransform.parent == null) return null;
-
-            GameObject clone = UnityEngine.Object.Instantiate(sourceTransform.gameObject, sourceTransform.parent);
-            clone.name = label;
-            clone.transform.SetSiblingIndex(sourceTransform.GetSiblingIndex() + 1);
-
-            var labelComp = clone.GetComponentInChildren<TMP_Text>(true);
-            if (labelComp != null) labelComp.text = label;
-
-            var clonedToggle = clone.GetComponentInChildren<Toggle>(true);
-            if (clonedToggle != null)
-            {
-                clonedToggle.onValueChanged = new Toggle.ToggleEvent();
-                clonedToggle.isOn = defaultValue;
-            }
-
-            return clonedToggle;
         }
     }
 }
