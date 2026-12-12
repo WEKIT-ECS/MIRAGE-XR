@@ -303,5 +303,81 @@ namespace Tests
                 PersistentThreadSaveAction.KeepExisting,
                 InstructorRealtimeVoiceController.DeterminePersistentThreadSaveAction(true, true, false, false, "rt_1", "asst_rt_1"));
         }
+
+        [Test]
+        public void DetermineAutoStartConversationMode_HandlesLiveVoiceAndUpdateGuards()
+        {
+            Assert.AreEqual(
+                AutoStartConversationMode.None,
+                InstructorRealtimeVoiceController.DetermineAutoStartConversationMode(null, false, false, false, false));
+
+            var startOff = new InstructorContentData
+            {
+                StartConversation = false,
+                LiveVoice = true,
+                LanguageModel = new AIModel { ApiName = "gpt-4o" }
+            };
+            Assert.AreEqual(
+                AutoStartConversationMode.None,
+                InstructorRealtimeVoiceController.DetermineAutoStartConversationMode(startOff, false, false, false, false));
+
+            var liveStart = new InstructorContentData
+            {
+                StartConversation = true,
+                LiveVoice = true,
+                LanguageModel = new AIModel { ApiName = "gpt-4o" }
+            };
+            Assert.AreEqual(
+                AutoStartConversationMode.RealtimeLiveVoice,
+                InstructorRealtimeVoiceController.DetermineAutoStartConversationMode(liveStart, isUpdate: false, false, false, false));
+            Assert.AreEqual(
+                AutoStartConversationMode.None,
+                InstructorRealtimeVoiceController.DetermineAutoStartConversationMode(liveStart, isUpdate: false, false, false, isRealtimeActiveOrConnecting: true));
+
+            var legacyStart = new InstructorContentData
+            {
+                StartConversation = true,
+                LiveVoice = false,
+                LanguageModel = new AIModel { ApiName = "gpt-4o" }
+            };
+            Assert.AreEqual(
+                AutoStartConversationMode.LegacyRest,
+                InstructorRealtimeVoiceController.DetermineAutoStartConversationMode(legacyStart, isUpdate: false, false, false, false));
+
+            var incompatibleLiveStart = new InstructorContentData
+            {
+                StartConversation = true,
+                LiveVoice = true,
+                LanguageModel = new AIModel { ApiName = "openailocal" }
+            };
+            Assert.AreEqual(
+                AutoStartConversationMode.LegacyRest,
+                InstructorRealtimeVoiceController.DetermineAutoStartConversationMode(incompatibleLiveStart, isUpdate: false, false, false, false));
+
+            // Metadata-only UpdateContent (e.g. ThreadId saved during active session) must NOT re-trigger auto-start.
+            Assert.AreEqual(
+                AutoStartConversationMode.None,
+                InstructorRealtimeVoiceController.DetermineAutoStartConversationMode(liveStart, isUpdate: true, prevStartConversation: true, prevLiveVoice: true, isRealtimeActiveOrConnecting: false));
+
+            // Toggling StartConversation OFF -> ON with Live Voice enabled starts Live Voice auto-start.
+            Assert.AreEqual(
+                AutoStartConversationMode.RealtimeLiveVoice,
+                InstructorRealtimeVoiceController.DetermineAutoStartConversationMode(liveStart, isUpdate: true, prevStartConversation: false, prevLiveVoice: true, isRealtimeActiveOrConnecting: false));
+
+            // Toggling Live Voice OFF -> ON when StartConversation is already ON starts Live Voice auto-start.
+            Assert.AreEqual(
+                AutoStartConversationMode.RealtimeLiveVoice,
+                InstructorRealtimeVoiceController.DetermineAutoStartConversationMode(liveStart, isUpdate: true, prevStartConversation: true, prevLiveVoice: false, isRealtimeActiveOrConnecting: false));
+
+            // Toggling Live Voice ON -> OFF when StartConversation is ON falls back to Legacy REST.
+            Assert.AreEqual(
+                AutoStartConversationMode.LegacyRest,
+                InstructorRealtimeVoiceController.DetermineAutoStartConversationMode(legacyStart, isUpdate: true, prevStartConversation: true, prevLiveVoice: true, isRealtimeActiveOrConnecting: false));
+
+            // Toggling StartConversation OFF -> ON when Live Voice is already active/connecting skips duplicate start.
+            Assert.AreEqual(
+                AutoStartConversationMode.None,
+                InstructorRealtimeVoiceController.DetermineAutoStartConversationMode(liveStart, isUpdate: true, prevStartConversation: false, prevLiveVoice: true, isRealtimeActiveOrConnecting: true));
+        }
     }
 }

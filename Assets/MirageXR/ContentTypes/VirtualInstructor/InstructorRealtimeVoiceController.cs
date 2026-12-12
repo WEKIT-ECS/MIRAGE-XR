@@ -17,6 +17,13 @@ namespace MirageXR
         InitializeRestThread = 2
     }
 
+    public enum AutoStartConversationMode
+    {
+        None = 0,
+        LegacyRest = 1,
+        RealtimeLiveVoice = 2
+    }
+
     /// <summary>
     /// Coordinates a <see cref="RealtimeVoiceSession"/> and <see cref="StreamingAudioPlayer"/> for a
     /// Virtual Instructor instance, handling <c>session.init</c>/<c>PersistentThread</c> ID sync,
@@ -45,6 +52,7 @@ namespace MirageXR
         private string _lastCommittedAssistantTranscript;
 
         public RealtimeUiStatus Status { get; private set; } = RealtimeUiStatus.Idle;
+        public bool IsConnecting => _isConnecting;
         public bool IsSessionActive => _session != null && _session.IsReady;
         public bool IsMuted => _session == null || _session.IsMuted;
 
@@ -132,6 +140,52 @@ namespace MirageXR
             }
 
             return PersistentThreadSaveAction.KeepExisting;
+        }
+
+        public static AutoStartConversationMode DetermineAutoStartConversationMode(
+            InstructorContentData data,
+            bool isUpdate,
+            bool prevStartConversation,
+            bool prevLiveVoice,
+            bool isRealtimeActiveOrConnecting)
+        {
+            if (data == null || data.StartConversation != true)
+            {
+                return AutoStartConversationMode.None;
+            }
+
+            bool supportsRealtime = SupportsRealtimeVoice(data);
+
+            if (isUpdate)
+            {
+                bool startToggledOn = !prevStartConversation;
+                bool liveVoiceToggledOn = !prevLiveVoice && supportsRealtime;
+                bool liveVoiceToggledOff = prevLiveVoice && !supportsRealtime;
+
+                if (supportsRealtime)
+                {
+                    if (isRealtimeActiveOrConnecting || (!startToggledOn && !liveVoiceToggledOn))
+                    {
+                        return AutoStartConversationMode.None;
+                    }
+                    return AutoStartConversationMode.RealtimeLiveVoice;
+                }
+
+                if (!startToggledOn && !liveVoiceToggledOff)
+                {
+                    return AutoStartConversationMode.None;
+                }
+                return AutoStartConversationMode.LegacyRest;
+            }
+
+            if (supportsRealtime)
+            {
+                return isRealtimeActiveOrConnecting
+                    ? AutoStartConversationMode.None
+                    : AutoStartConversationMode.RealtimeLiveVoice;
+            }
+
+            return AutoStartConversationMode.LegacyRest;
         }
 
         public static bool IsRagModel(AIModel llmModel)
@@ -294,6 +348,21 @@ namespace MirageXR
             SetStatus(muted ? RealtimeUiStatus.Muted : RealtimeUiStatus.Listening,
                 muted ? "Muted" : "Listening...");
             NotifyStateChanged();
+        }
+
+        public bool SendText(string text)
+        {
+            if (_session == null || !IsSessionActive || string.IsNullOrWhiteSpace(text))
+            {
+                return false;
+            }
+
+            bool sent = _session.SendText(text);
+            if (sent)
+            {
+                SetStatus(RealtimeUiStatus.Thinking, "Starting conversation...");
+            }
+            return sent;
         }
 
         public async UniTask InterruptAssistantAsync()

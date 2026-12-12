@@ -109,7 +109,8 @@ namespace MirageXR
         {
             if (IsRealtimeModeActive)
             {
-                if (_isConnecting) return;
+                var orchestrator = RootObject.Instance?.VirtualInstructorOrchestrator;
+                if (_isConnecting || orchestrator?.GetRealtimeStatus() == RealtimeUiStatus.Connecting) return;
                 StartOrUnmuteRealtimeAsync().Forget();
             }
             else

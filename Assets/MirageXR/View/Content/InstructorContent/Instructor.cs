@@ -40,6 +40,9 @@ namespace MirageXR.View
         private string _history;
         private string _lastSpokenText;
         private InstructorRealtimeVoiceController _realtimeController;
+        private bool _prevStartConversation;
+        private bool _prevLiveVoice;
+        private CancellationTokenSource _startConversationCts;
 
         public bool SupportsRealtimeVoice => InstructorRealtimeVoiceController.SupportsRealtimeVoice(_instructorContent?.ContentData);
         public bool IsRealtimeSessionActive => _realtimeController != null && _realtimeController.IsSessionActive;
@@ -118,11 +121,6 @@ namespace MirageXR.View
                     turnToUser = gameObject.AddComponent<TurnToUser>();
                     turnToUser.RotationOffset = Quaternion.Euler(0, 180, 0);
                 }
-
-                if (data.StartConversation == true && (!data.LiveVoice || !InstructorRealtimeVoiceController.SupportsRealtimeVoice(data)))
-                {
-                    StartConversationAsync().Forget();
-                }
             }
 
             try 
@@ -154,6 +152,13 @@ namespace MirageXR.View
             catch (Exception e)
             {
                 Debug.LogError($"Error setting up spatial VI Control Panel: {e.Message}");
+            }
+
+            if (data != null)
+            {
+                _prevStartConversation = data.StartConversation == true;
+                _prevLiveVoice = InstructorRealtimeVoiceController.SupportsRealtimeVoice(data);
+                TriggerAutoStartConversationIfNeeded(data, isUpdate: false, prevStartConversation: false, prevLiveVoice: false);
             }
         }
 
@@ -192,10 +197,16 @@ namespace MirageXR.View
 
             if (!data.LiveVoice || !InstructorRealtimeVoiceController.SupportsRealtimeVoice(data))
             {
+                CancelPendingAutoStart();
                 if (_realtimeController != null)
                 {
                     _realtimeController.StopAsync(true).Forget();
                 }
+            }
+
+            if (data.StartConversation != true)
+            {
+                CancelPendingAutoStart();
             }
 
             RootObject.Instance?.VirtualInstructorOrchestrator?.NotifyInstructorUpdated(this);
@@ -217,26 +228,125 @@ namespace MirageXR.View
                 turnToUser.RotationOffset = Quaternion.Euler(0, 180, 0);
             }
 
-            if (data.StartConversation == true && (!data.LiveVoice || !InstructorRealtimeVoiceController.SupportsRealtimeVoice(data)))
+            bool prevStart = _prevStartConversation;
+            bool prevLive = _prevLiveVoice;
+            _prevStartConversation = data.StartConversation == true;
+            _prevLiveVoice = InstructorRealtimeVoiceController.SupportsRealtimeVoice(data);
+
+            TriggerAutoStartConversationIfNeeded(data, isUpdate: true, prevStart, prevLive);
+        }
+
+        private void CancelPendingAutoStart()
+        {
+            if (_startConversationCts != null)
             {
-                StartConversationAsync().Forget();
+                _startConversationCts.Cancel();
+                _startConversationCts.Dispose();
+                _startConversationCts = null;
             }
         }
 
-        private async UniTaskVoid StartConversationAsync()
+        private void TriggerAutoStartConversationIfNeeded(
+            InstructorContentData data,
+            bool isUpdate,
+            bool prevStartConversation,
+            bool prevLiveVoice)
+        {
+            bool realtimeBusy = IsRealtimeSessionActive || (_realtimeController?.IsConnecting ?? false);
+            var mode = InstructorRealtimeVoiceController.DetermineAutoStartConversationMode(
+                data,
+                isUpdate,
+                prevStartConversation,
+                prevLiveVoice,
+                realtimeBusy);
+
+            if (mode == AutoStartConversationMode.None)
+            {
+                return;
+            }
+
+            CancelPendingAutoStart();
+            _startConversationCts = new CancellationTokenSource();
+            var token = _startConversationCts.Token;
+
+            if (mode == AutoStartConversationMode.RealtimeLiveVoice)
+            {
+                StartLiveVoiceConversationAsync(token).Forget();
+            }
+            else
+            {
+                StartConversationAsync(token).Forget();
+            }
+        }
+
+        private async UniTaskVoid StartLiveVoiceConversationAsync(CancellationToken token)
         {
             try
             {
-                await UniTask.Delay(500);
-                var clip = await AskInstructorWithStringQuestion("get started");
-                if (clip != null)
+                await UniTask.Delay(500, cancellationToken: token);
+                if (this == null || token.IsCancellationRequested) return;
+
+                var data = _instructorContent?.ContentData;
+                if (data == null || data.StartConversation != true || !InstructorRealtimeVoiceController.SupportsRealtimeVoice(data))
                 {
-                    PlayAudio(clip);
+                    return;
                 }
+
+                var controller = GetRealtimeController();
+                if (controller.IsSessionActive || controller.IsConnecting)
+                {
+                    return;
+                }
+
+                // Auto-enable microphone and connect WebSocket immediately.
+                bool started = await controller.StartAsync(startUnmuted: true, cancellationToken: token);
+                if (this == null || token.IsCancellationRequested) return;
+
+                if (started)
+                {
+                    controller.SendText("get started");
+                }
+                else
+                {
+                    Debug.LogWarning("[Instructor] Live Voice auto-start unavailable; falling back to REST conversation start.");
+                    await StartConversationInternalAsync(token);
+                }
+            }
+            catch (OperationCanceledException)
+            {
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning($"[Instructor] StartLiveVoiceConversation failed: {ex.Message}");
+            }
+        }
+
+        private async UniTaskVoid StartConversationAsync(CancellationToken token = default)
+        {
+            try
+            {
+                await StartConversationInternalAsync(token);
+            }
+            catch (OperationCanceledException)
+            {
             }
             catch (Exception ex)
             {
                 Debug.LogWarning($"[Instructor] StartConversation failed: {ex.Message}");
+            }
+        }
+
+        private async UniTask StartConversationInternalAsync(CancellationToken token)
+        {
+            await UniTask.Delay(500, cancellationToken: token);
+            if (this == null || token.IsCancellationRequested) return;
+
+            var clip = await AskInstructorWithStringQuestion("get started");
+            if (this == null || token.IsCancellationRequested) return;
+
+            if (clip != null)
+            {
+                PlayAudio(clip);
             }
         }
 
@@ -614,6 +724,7 @@ namespace MirageXR.View
 
         private void OnDestroy()
         {
+            CancelPendingAutoStart();
             _realtimeController?.Dispose();
             if (_controlPanelInstance != null)
             {
