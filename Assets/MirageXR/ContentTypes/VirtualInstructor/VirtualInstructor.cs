@@ -41,6 +41,8 @@ namespace MirageXR
         private InstructorContentData InstructorData { get; set; }
         private string _assistantId;
         private string _threadId;
+        private string _realtimeAssistantId;
+        private string _realtimeThreadId;
         private Animator _animator;
 
         [SerializeField] private LearningExperienceEngine.ToggleObject _toggleObject;
@@ -171,8 +173,8 @@ namespace MirageXR
                 () => InstructorData,
                 (threadId, assistantId) =>
                 {
-                    _threadId = threadId;
-                    _assistantId = assistantId;
+                    _realtimeThreadId = threadId;
+                    _realtimeAssistantId = assistantId;
                     if (InstructorData != null && InstructorData.PersistentThread == true)
                     {
                         InstructorData.ThreadId = threadId;

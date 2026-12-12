@@ -184,6 +184,7 @@ public class AddEditVirtualInstructor : EditorSpatialView   //TODO: rename to Vi
         bool isPersistent = _togglePersistentThread != null && _togglePersistentThread.isOn;
         bool isLiveVoice = _toggleLiveVoice != null && _toggleLiveVoice.isOn;
         bool needsReinitialization = false;
+        bool liveVoiceChanged = false;
 
         if (IsContentUpdate && _instructorContentData?.ContentData != null)
         {
@@ -195,6 +196,7 @@ public class AddEditVirtualInstructor : EditorSpatialView   //TODO: rename to Vi
             bool nameChanged = prevData.CharacterName != _characterName;
             bool modelChanged = prevData.LanguageModel?.ApiName != _languageModel?.ApiName;
             bool toggledToPersistent = (prevData.PersistentThread != true) && isPersistent;
+            liveVoiceChanged = prevData.LiveVoice != isLiveVoice;
 
             if (promptChanged || nameChanged || modelChanged || toggledToPersistent)
             {
@@ -206,32 +208,46 @@ public class AddEditVirtualInstructor : EditorSpatialView   //TODO: rename to Vi
             needsReinitialization = true;
         }
 
-        if (isPersistent)
-        {
-            if (!isLiveVoice && (needsReinitialization || string.IsNullOrEmpty(threadId) || string.IsNullOrEmpty(assistantId)))
-            {
-                try
-                {
-                    var initResp = await RootObject.Instance.LEE.ArtificialIntelligenceManager.InitializeInstructorAsync(
-                        _characterName,
-                        _prompt,
-                        _languageModel?.ApiName);
-                    if (initResp != null)
-                    {
-                        threadId = initResp.ThreadId;
-                        assistantId = initResp.AssistantId;
-                    }
-                }
-                catch (Exception ex)
-                {
-                    Debug.LogError($"[AddEditVirtualInstructor] Failed to pre-initialize persistent thread: {ex.Message}");
-                }
-            }
-        }
-        else
+        var saveAction = InstructorRealtimeVoiceController.DeterminePersistentThreadSaveAction(
+            isPersistent,
+            isLiveVoice,
+            needsReinitialization,
+            liveVoiceChanged,
+            threadId,
+            assistantId);
+
+        if (saveAction == PersistentThreadSaveAction.ClearIds)
         {
             threadId = null;
             assistantId = null;
+        }
+        else if (saveAction == PersistentThreadSaveAction.InitializeRestThread)
+        {
+            if (needsReinitialization ||
+                liveVoiceChanged ||
+                InstructorRealtimeVoiceController.IsRealtimeThreadId(threadId) ||
+                InstructorRealtimeVoiceController.IsRealtimeAssistantId(assistantId))
+            {
+                threadId = null;
+                assistantId = null;
+            }
+
+            try
+            {
+                var initResp = await RootObject.Instance.LEE.ArtificialIntelligenceManager.InitializeInstructorAsync(
+                    _characterName,
+                    _prompt,
+                    _languageModel?.ApiName);
+                if (initResp != null)
+                {
+                    threadId = initResp.ThreadId;
+                    assistantId = initResp.AssistantId;
+                }
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError($"[AddEditVirtualInstructor] Failed to pre-initialize persistent thread: {ex.Message}");
+            }
         }
 
         _instructorContentData = CreateContent<InstructorContentData>(ContentType.Instructor);

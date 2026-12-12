@@ -264,6 +264,7 @@ namespace MirageXR
             var llm = GetLLM();
 
             bool needsReinitialization = false;
+            bool liveVoiceChanged = false;
 
             if (IsContentUpdate && Content is Content<InstructorContentData> existingInstructor && existingInstructor.ContentData != null)
             {
@@ -275,6 +276,7 @@ namespace MirageXR
                 bool nameChanged = prevData.CharacterName != charName;
                 bool modelChanged = prevData.LanguageModel?.ApiName != llm?.ApiName;
                 bool toggledToPersistent = (prevData.PersistentThread != true) && isPersistent;
+                liveVoiceChanged = prevData.LiveVoice != isLiveVoice;
 
                 if (promptChanged || nameChanged || modelChanged || toggledToPersistent)
                 {
@@ -286,32 +288,46 @@ namespace MirageXR
                 needsReinitialization = true;
             }
 
-            if (isPersistent)
-            {
-                if (!isLiveVoice && (needsReinitialization || string.IsNullOrEmpty(threadId) || string.IsNullOrEmpty(assistantId)))
-                {
-                    try
-                    {
-                        var initResp = await RootObject.Instance.LEE.ArtificialIntelligenceManager.InitializeInstructorAsync(
-                            charName,
-                            prompt,
-                            llm?.ApiName);
-                        if (initResp != null)
-                        {
-                            threadId = initResp.ThreadId;
-                            assistantId = initResp.AssistantId;
-                        }
-                    }
-                    catch (Exception ex)
-                    {
-                        Debug.LogError($"[Instructor] Failed to pre-initialize persistent thread: {ex.Message}");
-                    }
-                }
-            }
-            else
+            var saveAction = InstructorRealtimeVoiceController.DeterminePersistentThreadSaveAction(
+                isPersistent,
+                isLiveVoice,
+                needsReinitialization,
+                liveVoiceChanged,
+                threadId,
+                assistantId);
+
+            if (saveAction == PersistentThreadSaveAction.ClearIds)
             {
                 threadId = null;
                 assistantId = null;
+            }
+            else if (saveAction == PersistentThreadSaveAction.InitializeRestThread)
+            {
+                if (needsReinitialization ||
+                    liveVoiceChanged ||
+                    InstructorRealtimeVoiceController.IsRealtimeThreadId(threadId) ||
+                    InstructorRealtimeVoiceController.IsRealtimeAssistantId(assistantId))
+                {
+                    threadId = null;
+                    assistantId = null;
+                }
+
+                try
+                {
+                    var initResp = await RootObject.Instance.LEE.ArtificialIntelligenceManager.InitializeInstructorAsync(
+                        charName,
+                        prompt,
+                        llm?.ApiName);
+                    if (initResp != null)
+                    {
+                        threadId = initResp.ThreadId;
+                        assistantId = initResp.AssistantId;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Debug.LogError($"[Instructor] Failed to pre-initialize persistent thread: {ex.Message}");
+                }
             }
 
             var data = new InstructorContentData

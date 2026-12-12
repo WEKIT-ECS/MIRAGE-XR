@@ -10,6 +10,13 @@ using UnityEngine;
 
 namespace MirageXR
 {
+    public enum PersistentThreadSaveAction
+    {
+        KeepExisting = 0,
+        ClearIds = 1,
+        InitializeRestThread = 2
+    }
+
     /// <summary>
     /// Coordinates a <see cref="RealtimeVoiceSession"/> and <see cref="StreamingAudioPlayer"/> for a
     /// Virtual Instructor instance, handling <c>session.init</c>/<c>PersistentThread</c> ID sync,
@@ -87,6 +94,44 @@ namespace MirageXR
                 data.LanguageModel?.ApiName,
                 data.SpeechToTextModel?.ApiName,
                 data.TextToSpeechModel?.ApiName);
+        }
+
+        public static bool IsRealtimeThreadId(string threadId) =>
+            !string.IsNullOrWhiteSpace(threadId) &&
+            threadId.Trim().StartsWith("rt_", StringComparison.OrdinalIgnoreCase);
+
+        public static bool IsRealtimeAssistantId(string assistantId) =>
+            !string.IsNullOrWhiteSpace(assistantId) &&
+            assistantId.Trim().StartsWith("asst_rt_", StringComparison.OrdinalIgnoreCase);
+
+        public static PersistentThreadSaveAction DeterminePersistentThreadSaveAction(
+            bool isPersistent,
+            bool isLiveVoice,
+            bool needsReinitialization,
+            bool liveVoiceChanged,
+            string threadId,
+            string assistantId)
+        {
+            if (!isPersistent)
+            {
+                return PersistentThreadSaveAction.ClearIds;
+            }
+
+            if (isLiveVoice)
+            {
+                return (needsReinitialization || liveVoiceChanged)
+                    ? PersistentThreadSaveAction.ClearIds
+                    : PersistentThreadSaveAction.KeepExisting;
+            }
+
+            bool hasRealtimeIds = IsRealtimeThreadId(threadId) || IsRealtimeAssistantId(assistantId);
+            if (needsReinitialization || liveVoiceChanged || hasRealtimeIds ||
+                string.IsNullOrEmpty(threadId) || string.IsNullOrEmpty(assistantId))
+            {
+                return PersistentThreadSaveAction.InitializeRestThread;
+            }
+
+            return PersistentThreadSaveAction.KeepExisting;
         }
 
         public static bool IsRagModel(AIModel llmModel)

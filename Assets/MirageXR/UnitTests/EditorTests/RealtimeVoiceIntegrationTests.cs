@@ -239,5 +239,69 @@ namespace Tests
             Assert.AreEqual(1, failingRealtime.StartCallCount);
             Assert.AreEqual(RealtimeUiStatus.ErrorFallback, orchestrator.GetRealtimeStatus());
         }
+
+        [Test]
+        public void IsRealtimeIds_ClassifiesRealtimeVsRestVsEmpty()
+        {
+            Assert.IsTrue(InstructorRealtimeVoiceController.IsRealtimeThreadId("rt_abc123"));
+            Assert.IsTrue(InstructorRealtimeVoiceController.IsRealtimeThreadId("  RT_999 "));
+            Assert.IsFalse(InstructorRealtimeVoiceController.IsRealtimeThreadId("conv_abc123"));
+            Assert.IsFalse(InstructorRealtimeVoiceController.IsRealtimeThreadId("thread_123"));
+            Assert.IsFalse(InstructorRealtimeVoiceController.IsRealtimeThreadId(string.Empty));
+            Assert.IsFalse(InstructorRealtimeVoiceController.IsRealtimeThreadId(null));
+
+            Assert.IsTrue(InstructorRealtimeVoiceController.IsRealtimeAssistantId("asst_rt_abc123"));
+            Assert.IsTrue(InstructorRealtimeVoiceController.IsRealtimeAssistantId(" ASST_RT_1 "));
+            Assert.IsFalse(InstructorRealtimeVoiceController.IsRealtimeAssistantId("asst_abc123"));
+            Assert.IsFalse(InstructorRealtimeVoiceController.IsRealtimeAssistantId(string.Empty));
+            Assert.IsFalse(InstructorRealtimeVoiceController.IsRealtimeAssistantId(null));
+        }
+
+        [Test]
+        public void DeterminePersistentThreadSaveAction_HandlesAllModeSwitchingCases()
+        {
+            // Non-persistent always clears IDs in both modes.
+            Assert.AreEqual(
+                PersistentThreadSaveAction.ClearIds,
+                InstructorRealtimeVoiceController.DeterminePersistentThreadSaveAction(false, false, false, false, "conv_1", "asst_1"));
+            Assert.AreEqual(
+                PersistentThreadSaveAction.ClearIds,
+                InstructorRealtimeVoiceController.DeterminePersistentThreadSaveAction(false, true, false, false, "rt_1", "asst_rt_1"));
+
+            // Persistent + Record->Send with unchanged REST IDs keeps them without calling /llm/init.
+            Assert.AreEqual(
+                PersistentThreadSaveAction.KeepExisting,
+                InstructorRealtimeVoiceController.DeterminePersistentThreadSaveAction(true, false, false, false, "conv_1", "asst_1"));
+
+            // Persistent + Record->Send with missing IDs initializes REST.
+            Assert.AreEqual(
+                PersistentThreadSaveAction.InitializeRestThread,
+                InstructorRealtimeVoiceController.DeterminePersistentThreadSaveAction(true, false, false, false, null, null));
+
+            // Switching Live Voice ON -> OFF with rt_... IDs (even when prompt/model didn't change) must initialize REST.
+            Assert.AreEqual(
+                PersistentThreadSaveAction.InitializeRestThread,
+                InstructorRealtimeVoiceController.DeterminePersistentThreadSaveAction(true, false, false, true, "rt_abc", "asst_rt_abc"));
+
+            // Persistent + Record->Send with lingering rt_... IDs must initialize REST even if liveVoiceChanged is false.
+            Assert.AreEqual(
+                PersistentThreadSaveAction.InitializeRestThread,
+                InstructorRealtimeVoiceController.DeterminePersistentThreadSaveAction(true, false, false, false, "rt_abc", "asst_rt_abc"));
+
+            // Switching Live Voice OFF -> ON with REST conv_... IDs clears IDs and does NOT call REST /llm/init.
+            Assert.AreEqual(
+                PersistentThreadSaveAction.ClearIds,
+                InstructorRealtimeVoiceController.DeterminePersistentThreadSaveAction(true, true, false, true, "conv_1", "asst_1"));
+
+            // Editing prompt/model/name while Live Voice ON clears IDs instead of calling REST /llm/init.
+            Assert.AreEqual(
+                PersistentThreadSaveAction.ClearIds,
+                InstructorRealtimeVoiceController.DeterminePersistentThreadSaveAction(true, true, true, false, "rt_1", "asst_rt_1"));
+
+            // Persistent + Live Voice ON with unchanged settings keeps existing rt_... IDs.
+            Assert.AreEqual(
+                PersistentThreadSaveAction.KeepExisting,
+                InstructorRealtimeVoiceController.DeterminePersistentThreadSaveAction(true, true, false, false, "rt_1", "asst_rt_1"));
+        }
     }
 }

@@ -35,6 +35,8 @@ namespace MirageXR.View
         private Content<InstructorContentData> _instructorContent;
         private string _assistantId;
         private string _threadId;
+        private string _realtimeAssistantId;
+        private string _realtimeThreadId;
         private string _history;
         private string _lastSpokenText;
         private InstructorRealtimeVoiceController _realtimeController;
@@ -79,14 +81,23 @@ namespace MirageXR.View
 
             var data = _instructorContent.ContentData;
 
-            if (data != null && !string.IsNullOrEmpty(data.ThreadId) && !string.IsNullOrEmpty(data.AssistantId))
+            if (data != null && HasValidRestIds(data.ThreadId, data.AssistantId))
             {
                 _threadId = data.ThreadId;
                 _assistantId = data.AssistantId;
             }
-            else if (data == null || !data.LiveVoice || !InstructorRealtimeVoiceController.SupportsRealtimeVoice(data))
+            else if (data != null && HasRealtimeIds(data.ThreadId, data.AssistantId))
             {
-                await EnsureRestInitializedAsync();
+                _realtimeThreadId = data.ThreadId;
+                _realtimeAssistantId = data.AssistantId;
+            }
+
+            if (data == null || !data.LiveVoice || !InstructorRealtimeVoiceController.SupportsRealtimeVoice(data))
+            {
+                if (!HasValidRestIds(_threadId, _assistantId))
+                {
+                    await EnsureRestInitializedAsync();
+                }
             }
 
             if (data != null)
@@ -156,8 +167,25 @@ namespace MirageXR.View
             var data = content?.ContentData;
             if (data == null) return;
 
-            _threadId = data.ThreadId;
-            _assistantId = data.AssistantId;
+            if (HasValidRestIds(data.ThreadId, data.AssistantId))
+            {
+                _threadId = data.ThreadId;
+                _assistantId = data.AssistantId;
+            }
+            else if (HasRealtimeIds(data.ThreadId, data.AssistantId))
+            {
+                _realtimeThreadId = data.ThreadId;
+                _realtimeAssistantId = data.AssistantId;
+                _threadId = null;
+                _assistantId = null;
+            }
+            else
+            {
+                _threadId = null;
+                _assistantId = null;
+                _realtimeThreadId = null;
+                _realtimeAssistantId = null;
+            }
 
             gameObject.name = data.CharacterName;
             PlayAnimationClip(data.AnimationClip);
@@ -500,8 +528,8 @@ namespace MirageXR.View
                 () => _instructorContent?.ContentData,
                 (threadId, assistantId) =>
                 {
-                    _threadId = threadId;
-                    _assistantId = assistantId;
+                    _realtimeThreadId = threadId;
+                    _realtimeAssistantId = assistantId;
                     var data = _instructorContent?.ContentData;
                     if (data != null && data.PersistentThread == true && (RootObject.Instance?.LEE?.ActivityManager?.IsEditorMode ?? false))
                     {
@@ -528,9 +556,24 @@ namespace MirageXR.View
             return _realtimeController;
         }
 
+        private static bool HasValidRestIds(string threadId, string assistantId) =>
+            !string.IsNullOrEmpty(threadId) &&
+            !string.IsNullOrEmpty(assistantId) &&
+            !InstructorRealtimeVoiceController.IsRealtimeThreadId(threadId) &&
+            !InstructorRealtimeVoiceController.IsRealtimeAssistantId(assistantId);
+
+        private static bool HasRealtimeIds(string threadId, string assistantId) =>
+            InstructorRealtimeVoiceController.IsRealtimeThreadId(threadId) ||
+            InstructorRealtimeVoiceController.IsRealtimeAssistantId(assistantId);
+
         private async UniTask EnsureRestInitializedAsync()
         {
-            if (!string.IsNullOrEmpty(_threadId) && !string.IsNullOrEmpty(_assistantId)) return;
+            if (HasValidRestIds(_threadId, _assistantId)) return;
+            if (HasRealtimeIds(_threadId, _assistantId))
+            {
+                _threadId = null;
+                _assistantId = null;
+            }
 
             var data = _instructorContent?.ContentData;
             if (data == null || data.LanguageModel == null) return;
