@@ -306,6 +306,7 @@ namespace MirageXR
 
                 if (_speakerAudioSource != null && _streamingPlayer != null)
                 {
+                    _streamingPlayer.EnsureStreamingStarted();
                     LipSyncBinder.AttachStreamingAudio(_speakerAudioSource, _streamingPlayer);
                 }
 
@@ -451,15 +452,21 @@ namespace MirageXR
                 }
             }
 
-            if (_streamingPlayer == null && _speakerAudioSource != null)
+            if (_speakerAudioSource != null)
             {
-                _streamingPlayer = _speakerAudioSource.GetComponent<StreamingAudioPlayer>();
+                _speakerAudioSource.dopplerLevel = 0f;
+                _speakerAudioSource.pitch = 1f;
+
                 if (_streamingPlayer == null)
                 {
-                    _streamingPlayer = _speakerAudioSource.gameObject.AddComponent<StreamingAudioPlayer>();
+                    _streamingPlayer = _speakerAudioSource.GetComponent<StreamingAudioPlayer>();
+                    if (_streamingPlayer == null)
+                    {
+                        _streamingPlayer = _speakerAudioSource.gameObject.AddComponent<StreamingAudioPlayer>();
+                    }
+                    _streamingPlayer.OnPlaybackDrained -= HandlePlaybackDrained;
+                    _streamingPlayer.OnPlaybackDrained += HandlePlaybackDrained;
                 }
-                _streamingPlayer.OnPlaybackDrained -= HandlePlaybackDrained;
-                _streamingPlayer.OnPlaybackDrained += HandlePlaybackDrained;
             }
         }
 
