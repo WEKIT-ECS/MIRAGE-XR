@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Threading;
 using Cysharp.Threading.Tasks;
 using i5.Toolkit.Core.VerboseLogging;
+using LearningExperienceEngine.NewDataModel;
+using TMPro;
 using UnityEngine;
 using UnityEngine.Serialization;
 using UnityEngine.UI;
@@ -33,6 +35,15 @@ namespace MirageXR
         [SerializeField] private GameObject _Loading;
         [SerializeField] private GameObject _Panel;
 
+        [Header("Optional Realtime Voice UI")]
+        [SerializeField] private GameObject _legacyRecorderPanel;
+        [SerializeField] private GameObject _liveVoicePanel;
+        [SerializeField] private GameObject _liveVoiceLoading;
+        [SerializeField] private Button _btnUnmute;
+        [SerializeField] private Button _btnMute;
+        [SerializeField] private TMP_Text _statusLabel;
+        [SerializeField] private Toggle _toggleHandsFreeBargeIn;
+
         /// <summary>
         /// Maximum record time in seconds.
         /// </summary>
@@ -55,6 +66,7 @@ namespace MirageXR
 
         private CancellationTokenSource _source;
         private CancellationToken _cancellationToken;
+        private RealtimeRecorderUiCoordinator _realtimeCoordinator;
 
         
 
@@ -68,8 +80,28 @@ namespace MirageXR
             instructorOrchestrator.OnVirtualInstructorsRemoved.AddListener(OnVirtualInstructorsRemoved);
 
             _btnSendRecord.onClick.AddListener(SendRecording);
-            _btnRecord.onClick.AddListener(StartRecording); 
-            
+            _btnRecord.onClick.AddListener(StartRecording);
+            if (_btnUnmute != null) _btnUnmute.onClick.AddListener(StartRecording);
+            if (_btnMute != null) _btnMute.onClick.AddListener(SendRecording);
+
+            _realtimeCoordinator = new RealtimeRecorderUiCoordinator(
+                _Record,
+                _SendRecord,
+                _Loading,
+                null,
+                null,
+                null,
+                _btnUnmute != null ? _btnUnmute.gameObject : null,
+                _btnMute != null ? _btnMute.gameObject : null,
+                _statusLabel,
+                _toggleHandsFreeBargeIn,
+                StartLegacyRecording,
+                SendLegacyRecording,
+                () => RootObject.Instance?.LEE?.MicrophoneManager?.IsRecording == true,
+                _legacyRecorderPanel,
+                _liveVoicePanel,
+                _liveVoiceLoading);
+
             if (instructorOrchestrator.IsVirtualInstructorInList())
             {
                 _Panel.SetActive(true);
@@ -78,10 +110,12 @@ namespace MirageXR
             {
                 _Panel.SetActive(false);
             }
+            _realtimeCoordinator.ResetFallbackAndSync();
         }
 
         private void OnDestroy()
         {
+            _realtimeCoordinator?.Dispose();
             if (RootObject.Instance is null)
             {
                 return;
@@ -98,6 +132,7 @@ namespace MirageXR
             if (instructors is { Count: > 0 })
             {
                 _Panel.SetActive(true);
+                _realtimeCoordinator?.ResetFallbackAndSync();
             }
         }
 
@@ -107,12 +142,21 @@ namespace MirageXR
             {
                 _Panel.SetActive(false);
             }
+            _realtimeCoordinator?.ResetFallbackAndSync();
         }
 
         /// <summary>
-        /// Starts the recording process.
+        /// Starts legacy Push-to-Talk recording or unmutes Realtime Voice session.
         /// </summary>
         public void StartRecording()
+        {
+            if (_realtimeCoordinator != null)
+                _realtimeCoordinator.HandlePrimaryAction();
+            else
+                StartLegacyRecording();
+        }
+
+        private void StartLegacyRecording()
         {
             StartRecordingAsync().Forget();
         }
@@ -163,9 +207,17 @@ namespace MirageXR
         }
 
         /// <summary>
-        /// Sends the recording to the virtual instructor and plays back the response.
+        /// Stops and sends legacy recording or mutes Realtime Voice mic.
         /// </summary>
         public void SendRecording()
+        {
+            if (_realtimeCoordinator != null)
+                _realtimeCoordinator.HandleSecondaryAction();
+            else
+                SendLegacyRecording();
+        }
+
+        private void SendLegacyRecording()
         {
             ClearCancellationTokenSource();
             _SendRecord.gameObject.SetActive(false);
@@ -215,6 +267,7 @@ namespace MirageXR
             {
                 _Loading.SetActive(false);
                 _Record.gameObject.SetActive(true);
+                _realtimeCoordinator?.RefreshVisualState();
             }
         }
 

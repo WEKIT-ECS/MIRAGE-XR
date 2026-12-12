@@ -1,4 +1,5 @@
 using System;
+using System.Threading;
 using System.Threading.Tasks;
 using Cysharp.Threading.Tasks;
 using i5.Toolkit.Core.VerboseLogging;
@@ -25,6 +26,8 @@ namespace MirageXR.View
 
         public event Action<AudioClip> OnInstructorResponseAvailable;
         public event Action<string, float> OnInstructorSpokenText;
+        public event Action<bool, bool> OnRealtimeStateChanged;
+        public event Action<RealtimeUiStatus, string> OnRealtimeStatusChanged;
         
         private const float CharacterHeight = 1.8f;
 
@@ -32,8 +35,25 @@ namespace MirageXR.View
         private Content<InstructorContentData> _instructorContent;
         private string _assistantId;
         private string _threadId;
+        private string _realtimeAssistantId;
+        private string _realtimeThreadId;
         private string _history;
         private string _lastSpokenText;
+        private InstructorRealtimeVoiceController _realtimeController;
+        private bool _prevStartConversation;
+        private bool _prevLiveVoice;
+        private CancellationTokenSource _startConversationCts;
+
+        public bool SupportsRealtimeVoice => InstructorRealtimeVoiceController.SupportsRealtimeVoice(_instructorContent?.ContentData);
+        public bool IsRealtimeSessionActive => _realtimeController != null && _realtimeController.IsSessionActive;
+        public bool IsRealtimeMuted => _realtimeController == null || _realtimeController.IsMuted;
+        public RealtimeUiStatus RealtimeStatus => _realtimeController?.Status ?? RealtimeUiStatus.Idle;
+
+        public RealtimeBargeInMode BargeInMode
+        {
+            get => GetRealtimeController().BargeInMode;
+            set => GetRealtimeController().BargeInMode = value;
+        }
 
         [SerializeField] private GameObject _loadingIndicatorPrefab;
         private GameObject _currentLoadingIndicator;
@@ -64,31 +84,22 @@ namespace MirageXR.View
 
             var data = _instructorContent.ContentData;
 
-            if (data != null && !string.IsNullOrEmpty(data.ThreadId) && !string.IsNullOrEmpty(data.AssistantId))
+            if (data != null && HasValidRestIds(data.ThreadId, data.AssistantId))
             {
                 _threadId = data.ThreadId;
                 _assistantId = data.AssistantId;
             }
-            else
+            else if (data != null && HasRealtimeIds(data.ThreadId, data.AssistantId))
             {
-                var response = await ArtificialIntelligenceManager.InitializeInstructorAsync(
-                    _instructorContent.ContentData.CharacterName, 
-                    _instructorContent.ContentData.Prompt, 
-                    _instructorContent.ContentData.LanguageModel.ApiName);
+                _realtimeThreadId = data.ThreadId;
+                _realtimeAssistantId = data.AssistantId;
+            }
 
-                if (response == null)
+            if (data == null || !data.LiveVoice || !InstructorRealtimeVoiceController.SupportsRealtimeVoice(data))
+            {
+                if (!HasValidRestIds(_threadId, _assistantId))
                 {
-                    Debug.LogError("Failed to initialize instructor");
-                    return;
-                }
-                _threadId = response.ThreadId;
-                _assistantId = response.AssistantId;
-
-                if (data != null && data.PersistentThread == true && (RootObject.Instance?.LEE?.ActivityManager?.IsEditorMode ?? false))
-                {
-                    data.ThreadId = _threadId;
-                    data.AssistantId = _assistantId;
-                    RootObject.Instance.LEE.ContentManager.UpdateContent(_instructorContent);
+                    await EnsureRestInitializedAsync();
                 }
             }
 
@@ -109,11 +120,6 @@ namespace MirageXR.View
                 {
                     turnToUser = gameObject.AddComponent<TurnToUser>();
                     turnToUser.RotationOffset = Quaternion.Euler(0, 180, 0);
-                }
-
-                if (data.StartConversation == true)
-                {
-                    StartConversationAsync().Forget();
                 }
             }
 
@@ -147,6 +153,13 @@ namespace MirageXR.View
             {
                 Debug.LogError($"Error setting up spatial VI Control Panel: {e.Message}");
             }
+
+            if (data != null)
+            {
+                _prevStartConversation = data.StartConversation == true;
+                _prevLiveVoice = InstructorRealtimeVoiceController.SupportsRealtimeVoice(data);
+                TriggerAutoStartConversationIfNeeded(data, isUpdate: false, prevStartConversation: false, prevLiveVoice: false);
+            }
         }
 
         /// <summary>
@@ -159,11 +172,44 @@ namespace MirageXR.View
             var data = content?.ContentData;
             if (data == null) return;
 
-            _threadId = data.ThreadId;
-            _assistantId = data.AssistantId;
+            if (HasValidRestIds(data.ThreadId, data.AssistantId))
+            {
+                _threadId = data.ThreadId;
+                _assistantId = data.AssistantId;
+            }
+            else if (HasRealtimeIds(data.ThreadId, data.AssistantId))
+            {
+                _realtimeThreadId = data.ThreadId;
+                _realtimeAssistantId = data.AssistantId;
+                _threadId = null;
+                _assistantId = null;
+            }
+            else
+            {
+                _threadId = null;
+                _assistantId = null;
+                _realtimeThreadId = null;
+                _realtimeAssistantId = null;
+            }
 
             gameObject.name = data.CharacterName;
             PlayAnimationClip(data.AnimationClip);
+
+            if (!data.LiveVoice || !InstructorRealtimeVoiceController.SupportsRealtimeVoice(data))
+            {
+                CancelPendingAutoStart();
+                if (_realtimeController != null)
+                {
+                    _realtimeController.StopAsync(true).Forget();
+                }
+            }
+
+            if (data.StartConversation != true)
+            {
+                CancelPendingAutoStart();
+            }
+
+            RootObject.Instance?.VirtualInstructorOrchestrator?.NotifyInstructorUpdated(this);
 
             if (data.StandOnFloorPlane && RootObject.Instance?.FloorManagerWithRaycastFallback != null)
             {
@@ -182,26 +228,125 @@ namespace MirageXR.View
                 turnToUser.RotationOffset = Quaternion.Euler(0, 180, 0);
             }
 
-            if (data.StartConversation == true)
+            bool prevStart = _prevStartConversation;
+            bool prevLive = _prevLiveVoice;
+            _prevStartConversation = data.StartConversation == true;
+            _prevLiveVoice = InstructorRealtimeVoiceController.SupportsRealtimeVoice(data);
+
+            TriggerAutoStartConversationIfNeeded(data, isUpdate: true, prevStart, prevLive);
+        }
+
+        private void CancelPendingAutoStart()
+        {
+            if (_startConversationCts != null)
             {
-                StartConversationAsync().Forget();
+                _startConversationCts.Cancel();
+                _startConversationCts.Dispose();
+                _startConversationCts = null;
             }
         }
 
-        private async UniTaskVoid StartConversationAsync()
+        private void TriggerAutoStartConversationIfNeeded(
+            InstructorContentData data,
+            bool isUpdate,
+            bool prevStartConversation,
+            bool prevLiveVoice)
+        {
+            bool realtimeBusy = IsRealtimeSessionActive || (_realtimeController?.IsConnecting ?? false);
+            var mode = InstructorRealtimeVoiceController.DetermineAutoStartConversationMode(
+                data,
+                isUpdate,
+                prevStartConversation,
+                prevLiveVoice,
+                realtimeBusy);
+
+            if (mode == AutoStartConversationMode.None)
+            {
+                return;
+            }
+
+            CancelPendingAutoStart();
+            _startConversationCts = new CancellationTokenSource();
+            var token = _startConversationCts.Token;
+
+            if (mode == AutoStartConversationMode.RealtimeLiveVoice)
+            {
+                StartLiveVoiceConversationAsync(token).Forget();
+            }
+            else
+            {
+                StartConversationAsync(token).Forget();
+            }
+        }
+
+        private async UniTaskVoid StartLiveVoiceConversationAsync(CancellationToken token)
         {
             try
             {
-                await UniTask.Delay(500);
-                var clip = await AskInstructorWithStringQuestion("get started");
-                if (clip != null)
+                await UniTask.Delay(500, cancellationToken: token);
+                if (this == null || token.IsCancellationRequested) return;
+
+                var data = _instructorContent?.ContentData;
+                if (data == null || data.StartConversation != true || !InstructorRealtimeVoiceController.SupportsRealtimeVoice(data))
                 {
-                    PlayAudio(clip);
+                    return;
                 }
+
+                var controller = GetRealtimeController();
+                if (controller.IsSessionActive || controller.IsConnecting)
+                {
+                    return;
+                }
+
+                // Auto-enable microphone and connect WebSocket immediately.
+                bool started = await controller.StartAsync(startUnmuted: true, cancellationToken: token);
+                if (this == null || token.IsCancellationRequested) return;
+
+                if (started)
+                {
+                    controller.SendText("get started");
+                }
+                else
+                {
+                    Debug.LogWarning("[Instructor] Live Voice auto-start unavailable; falling back to REST conversation start.");
+                    await StartConversationInternalAsync(token);
+                }
+            }
+            catch (OperationCanceledException)
+            {
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning($"[Instructor] StartLiveVoiceConversation failed: {ex.Message}");
+            }
+        }
+
+        private async UniTaskVoid StartConversationAsync(CancellationToken token = default)
+        {
+            try
+            {
+                await StartConversationInternalAsync(token);
+            }
+            catch (OperationCanceledException)
+            {
             }
             catch (Exception ex)
             {
                 Debug.LogWarning($"[Instructor] StartConversation failed: {ex.Message}");
+            }
+        }
+
+        private async UniTask StartConversationInternalAsync(CancellationToken token)
+        {
+            await UniTask.Delay(500, cancellationToken: token);
+            if (this == null || token.IsCancellationRequested) return;
+
+            var clip = await AskInstructorWithStringQuestion("get started");
+            if (this == null || token.IsCancellationRequested) return;
+
+            if (clip != null)
+            {
+                PlayAudio(clip);
             }
         }
 
@@ -322,6 +467,7 @@ namespace MirageXR.View
                     return null;
                 }
                 AppLog.LogDebug($"AI question: '{message}'");
+                await EnsureRestInitializedAsync();
                 var response = await ArtificialIntelligenceManager.SendMessageToAssistantAsync(_instructorContent.ContentData.LanguageModel.ApiName, message, _instructorContent.ContentData.Prompt, _assistantId, _threadId);
                 if (string.IsNullOrEmpty(response))
                 {
@@ -350,6 +496,7 @@ namespace MirageXR.View
             SetWaitingState(true);
             try
             {
+                await EnsureRestInitializedAsync();
                 var response = await ArtificialIntelligenceManager.SendMessageToAssistantAsync(_instructorContent.ContentData.LanguageModel.ApiName, message, _instructorContent.ContentData.Prompt, _assistantId, _threadId);
                 if (string.IsNullOrEmpty(response))
                 {
@@ -482,8 +629,103 @@ namespace MirageXR.View
             }
         }
 
+        private InstructorRealtimeVoiceController GetRealtimeController()
+        {
+            if (_realtimeController != null) return _realtimeController;
+
+            _realtimeController = new InstructorRealtimeVoiceController(
+                this,
+                () => _instructorContent?.ContentData,
+                (threadId, assistantId) =>
+                {
+                    _realtimeThreadId = threadId;
+                    _realtimeAssistantId = assistantId;
+                    var data = _instructorContent?.ContentData;
+                    if (data != null && data.PersistentThread == true && (RootObject.Instance?.LEE?.ActivityManager?.IsEditorMode ?? false))
+                    {
+                        data.ThreadId = threadId;
+                        data.AssistantId = assistantId;
+                        RootObject.Instance?.LEE?.ContentManager?.UpdateContent(_instructorContent);
+                        return true;
+                    }
+                    return false;
+                },
+                (text, duration) =>
+                {
+                    _lastSpokenText = text;
+                    OnInstructorSpokenText?.Invoke(text, duration);
+                });
+
+            _realtimeController.OnRealtimeStateChanged += (active, muted) => OnRealtimeStateChanged?.Invoke(active, muted);
+            _realtimeController.OnRealtimeStatusChanged += (status, detail) =>
+            {
+                SetWaitingState(status == RealtimeUiStatus.Connecting || status == RealtimeUiStatus.Thinking);
+                OnRealtimeStatusChanged?.Invoke(status, detail);
+            };
+
+            return _realtimeController;
+        }
+
+        private static bool HasValidRestIds(string threadId, string assistantId) =>
+            !string.IsNullOrEmpty(threadId) &&
+            !string.IsNullOrEmpty(assistantId) &&
+            !InstructorRealtimeVoiceController.IsRealtimeThreadId(threadId) &&
+            !InstructorRealtimeVoiceController.IsRealtimeAssistantId(assistantId);
+
+        private static bool HasRealtimeIds(string threadId, string assistantId) =>
+            InstructorRealtimeVoiceController.IsRealtimeThreadId(threadId) ||
+            InstructorRealtimeVoiceController.IsRealtimeAssistantId(assistantId);
+
+        private async UniTask EnsureRestInitializedAsync()
+        {
+            if (HasValidRestIds(_threadId, _assistantId)) return;
+            if (HasRealtimeIds(_threadId, _assistantId))
+            {
+                _threadId = null;
+                _assistantId = null;
+            }
+
+            var data = _instructorContent?.ContentData;
+            if (data == null || data.LanguageModel == null) return;
+
+            var response = await ArtificialIntelligenceManager.InitializeInstructorAsync(
+                data.CharacterName,
+                data.Prompt,
+                data.LanguageModel.ApiName);
+
+            if (response == null)
+            {
+                Debug.LogError("Failed to initialize instructor");
+                return;
+            }
+
+            _threadId = response.ThreadId;
+            _assistantId = response.AssistantId;
+
+            if (data.PersistentThread == true && (RootObject.Instance?.LEE?.ActivityManager?.IsEditorMode ?? false))
+            {
+                data.ThreadId = _threadId;
+                data.AssistantId = _assistantId;
+                RootObject.Instance?.LEE?.ContentManager?.UpdateContent(_instructorContent);
+            }
+        }
+
+        public UniTask<bool> StartRealtimeVoiceAsync(bool startUnmuted = true, CancellationToken cancellationToken = default)
+            => GetRealtimeController().StartAsync(startUnmuted, cancellationToken);
+
+        public void SetRealtimeMuted(bool muted)
+            => GetRealtimeController().SetMuted(muted);
+
+        public UniTask StopRealtimeVoiceAsync(bool immediateFlush = true)
+            => _realtimeController != null ? _realtimeController.StopAsync(immediateFlush) : UniTask.CompletedTask;
+
+        public UniTask InterruptRealtimeAssistantAsync()
+            => _realtimeController != null ? _realtimeController.InterruptAssistantAsync() : UniTask.CompletedTask;
+
         private void OnDestroy()
         {
+            CancelPendingAutoStart();
+            _realtimeController?.Dispose();
             if (_controlPanelInstance != null)
             {
                 Destroy(_controlPanelInstance);
@@ -505,6 +747,7 @@ namespace MirageXR.View
             SetWaitingState(true);
             try
             {
+                await EnsureRestInitializedAsync();
                 var response = await ArtificialIntelligenceManager.SendMessageToAssistantAsync(_instructorContent.ContentData.LanguageModel.ApiName, message, _instructorContent.ContentData.Prompt, _assistantId, _threadId);
                 if (string.IsNullOrEmpty(response))
                 {

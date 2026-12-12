@@ -39,6 +39,7 @@ namespace MirageXR
 
         [Header("Configuration Checkboxes")]
         [SerializeField] private Toggle _togglePersistentThread;
+        [SerializeField] private Toggle _toggleLiveVoice;
         [SerializeField] private Toggle _toggleStartConversation;
         [SerializeField] private Toggle _toggleFollowUser;
         [SerializeField] private Toggle _toggleEyesFollowUser;
@@ -198,6 +199,7 @@ namespace MirageXR
                 }
 
                 if (_togglePersistentThread != null) _togglePersistentThread.isOn = data.PersistentThread == true;
+                if (_toggleLiveVoice != null) _toggleLiveVoice.isOn = data.LiveVoice;
                 if (_toggleStartConversation != null) _toggleStartConversation.isOn = data.StartConversation == true;
                 if (_toggleFollowUser != null) _toggleFollowUser.isOn = data.FollowUser;
                 if (_toggleEyesFollowUser != null) _toggleEyesFollowUser.isOn = data.EyesFollowUser;
@@ -212,6 +214,7 @@ namespace MirageXR
                 {
                     characterModelSelectionElement.Thumbnail.ElementId = _prefabName;
                 }
+                if (_toggleLiveVoice != null) _toggleLiveVoice.isOn = false;
                 if (_toggleStandOnFloorPlane != null) _toggleStandOnFloorPlane.isOn = true;
             }
         }
@@ -250,15 +253,18 @@ namespace MirageXR
                 return;
             }
 
+            EnsureTogglesInitialized();
             string threadId = null;
             string assistantId = null;
             bool isPersistent = _togglePersistentThread != null && _togglePersistentThread.isOn;
+            bool isLiveVoice = _toggleLiveVoice != null && _toggleLiveVoice.isOn;
 
             var prompt = GetPrompt();
             var charName = string.IsNullOrEmpty(_prefabName) ? defaultCharacter : _prefabName;
             var llm = GetLLM();
 
             bool needsReinitialization = false;
+            bool liveVoiceChanged = false;
 
             if (IsContentUpdate && Content is Content<InstructorContentData> existingInstructor && existingInstructor.ContentData != null)
             {
@@ -270,6 +276,7 @@ namespace MirageXR
                 bool nameChanged = prevData.CharacterName != charName;
                 bool modelChanged = prevData.LanguageModel?.ApiName != llm?.ApiName;
                 bool toggledToPersistent = (prevData.PersistentThread != true) && isPersistent;
+                liveVoiceChanged = prevData.LiveVoice != isLiveVoice;
 
                 if (promptChanged || nameChanged || modelChanged || toggledToPersistent)
                 {
@@ -281,32 +288,46 @@ namespace MirageXR
                 needsReinitialization = true;
             }
 
-            if (isPersistent)
-            {
-                if (needsReinitialization || string.IsNullOrEmpty(threadId) || string.IsNullOrEmpty(assistantId))
-                {
-                    try
-                    {
-                        var initResp = await RootObject.Instance.LEE.ArtificialIntelligenceManager.InitializeInstructorAsync(
-                            charName,
-                            prompt,
-                            llm?.ApiName);
-                        if (initResp != null)
-                        {
-                            threadId = initResp.ThreadId;
-                            assistantId = initResp.AssistantId;
-                        }
-                    }
-                    catch (Exception ex)
-                    {
-                        Debug.LogError($"[Instructor] Failed to pre-initialize persistent thread: {ex.Message}");
-                    }
-                }
-            }
-            else
+            var saveAction = InstructorRealtimeVoiceController.DeterminePersistentThreadSaveAction(
+                isPersistent,
+                isLiveVoice,
+                needsReinitialization,
+                liveVoiceChanged,
+                threadId,
+                assistantId);
+
+            if (saveAction == PersistentThreadSaveAction.ClearIds)
             {
                 threadId = null;
                 assistantId = null;
+            }
+            else if (saveAction == PersistentThreadSaveAction.InitializeRestThread)
+            {
+                if (needsReinitialization ||
+                    liveVoiceChanged ||
+                    InstructorRealtimeVoiceController.IsRealtimeThreadId(threadId) ||
+                    InstructorRealtimeVoiceController.IsRealtimeAssistantId(assistantId))
+                {
+                    threadId = null;
+                    assistantId = null;
+                }
+
+                try
+                {
+                    var initResp = await RootObject.Instance.LEE.ArtificialIntelligenceManager.InitializeInstructorAsync(
+                        charName,
+                        prompt,
+                        llm?.ApiName);
+                    if (initResp != null)
+                    {
+                        threadId = initResp.ThreadId;
+                        assistantId = initResp.AssistantId;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Debug.LogError($"[Instructor] Failed to pre-initialize persistent thread: {ex.Message}");
+                }
             }
 
             var data = new InstructorContentData
@@ -321,6 +342,7 @@ namespace MirageXR
                 CharacterModelUrl = _characterModelUrl,
                 VoiceInstruction = _voiceInstruction,
                 PersistentThread = isPersistent,
+                LiveVoice = isLiveVoice,
                 ThreadId = threadId,
                 AssistantId = assistantId,
                 StartConversation = _toggleStartConversation != null && _toggleStartConversation.isOn,
@@ -426,6 +448,7 @@ namespace MirageXR
         private void EnsureTogglesInitialized()
         {
             if (_togglePersistentThread == null) _togglePersistentThread = FindToggleInSettings("Persistent thread");
+            if (_toggleLiveVoice == null) _toggleLiveVoice = FindToggleInSettings("Live Voice");
             if (_toggleStartConversation == null) _toggleStartConversation = FindToggleInSettings("Start conversation immediately");
             if (_toggleFollowUser == null) _toggleFollowUser = FindToggleInSettings("Follow user");
             if (_toggleEyesFollowUser == null) _toggleEyesFollowUser = FindToggleInSettings("Eyes follow user");

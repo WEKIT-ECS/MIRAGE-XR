@@ -1,6 +1,10 @@
 using System;
 using System.Collections.Generic;
+using System.Threading;
 using System.Threading.Tasks;
+using Cysharp.Threading.Tasks;
+using LearningExperienceEngine;
+using LearningExperienceEngine.NewDataModel;
 using UnityEngine;
 using UnityEngine.Events;
 
@@ -18,6 +22,8 @@ namespace MirageXR
         public UnityEventVirtualInstructorList OnVirtualInstructorsRemoved => _onVirtualInstructorsRemoved;
 
         public event Action<bool> OnInstructorAvailabilityChanged;
+        public event Action<bool, bool> OnRealtimeVoiceStateChanged;
+        public event Action<RealtimeUiStatus, string> OnRealtimeVoiceStatusChanged;
 
         private readonly UnityEventVirtualInstructorList _onVirtualInstructorsAdded = new();
         private readonly UnityEventVirtualInstructorList _onVirtualInstructorsRemoved = new();
@@ -30,17 +36,30 @@ namespace MirageXR
             if (instructor == null || _instructors.Contains(instructor)) return;
 
             _instructors.Add(instructor);
+            instructor.OnRealtimeStateChanged += HandleInstructorRealtimeStateChanged;
+            instructor.OnRealtimeStatusChanged += HandleInstructorRealtimeStatusChanged;
             _onVirtualInstructorsAdded.Invoke(new List<IVirtualInstructor>(_instructors));
             NotifyAvailability();
+            OnRealtimeVoiceStateChanged?.Invoke(IsRealtimeSessionActive(), IsRealtimeMuted());
+            OnRealtimeVoiceStatusChanged?.Invoke(GetRealtimeStatus(), string.Empty);
         }
 
         public void RemoveInstructor(IVirtualInstructor instructor)
         {
             if (instructor == null || !_instructors.Contains(instructor)) return;
 
+            instructor.OnRealtimeStateChanged -= HandleInstructorRealtimeStateChanged;
+            instructor.OnRealtimeStatusChanged -= HandleInstructorRealtimeStatusChanged;
+            if (instructor.IsRealtimeSessionActive)
+            {
+                instructor.StopRealtimeVoiceAsync(true).Forget();
+            }
+
             _instructors.Remove(instructor);
             _onVirtualInstructorsRemoved.Invoke(new List<IVirtualInstructor>(_instructors));
             NotifyAvailability();
+            OnRealtimeVoiceStateChanged?.Invoke(IsRealtimeSessionActive(), IsRealtimeMuted());
+            OnRealtimeVoiceStatusChanged?.Invoke(GetRealtimeStatus(), string.Empty);
         }
 
         public bool IsVirtualInstructorInList() => _instructors.Count > 0;
@@ -94,16 +113,113 @@ namespace MirageXR
             return clip;
         }
 
+        public IVirtualInstructor GetActiveInstructor() => DetermineVirtualInstructor();
+
+        public bool IsRealtimeVoiceAvailable()
+        {
+            var instructor = DetermineVirtualInstructor();
+            return instructor != null && instructor.SupportsRealtimeVoice;
+        }
+
+        public bool IsRealtimeSessionActive()
+        {
+            var instructor = DetermineVirtualInstructor();
+            return instructor != null && instructor.IsRealtimeSessionActive;
+        }
+
+        public bool IsRealtimeMuted()
+        {
+            var instructor = DetermineVirtualInstructor();
+            return instructor == null || instructor.IsRealtimeMuted;
+        }
+
+        public RealtimeUiStatus GetRealtimeStatus()
+        {
+            var instructor = DetermineVirtualInstructor();
+            return instructor?.RealtimeStatus ?? RealtimeUiStatus.Idle;
+        }
+
+        public RealtimeBargeInMode GetBargeInMode()
+        {
+            var instructor = DetermineVirtualInstructor();
+            if (instructor != null) return instructor.BargeInMode;
+            return UserSettings.realtimeHandsFreeFullDuplex
+                ? RealtimeBargeInMode.HandsFreeFullDuplex
+                : RealtimeBargeInMode.EchoProtectedBargeIn;
+        }
+
+        public void SetBargeInMode(RealtimeBargeInMode mode)
+        {
+            UserSettings.realtimeHandsFreeFullDuplex = mode == RealtimeBargeInMode.HandsFreeFullDuplex;
+            foreach (var instructor in _instructors)
+            {
+                if (instructor != null)
+                {
+                    instructor.BargeInMode = mode;
+                }
+            }
+        }
+
+        public async UniTask<bool> StartOrUnmuteRealtimeAsync(CancellationToken cancellationToken = default)
+        {
+            var instructor = DetermineVirtualInstructor();
+            if (instructor == null || !instructor.SupportsRealtimeVoice) return false;
+
+            if (instructor.IsRealtimeSessionActive)
+            {
+                instructor.SetRealtimeMuted(false);
+                return true;
+            }
+
+            return await instructor.StartRealtimeVoiceAsync(true, cancellationToken);
+        }
+
+        public void MuteRealtime()
+        {
+            foreach (var instructor in _instructors)
+            {
+                if (instructor != null && instructor.IsRealtimeSessionActive)
+                {
+                    instructor.SetRealtimeMuted(true);
+                }
+            }
+        }
+
+        public async UniTask StopRealtimeAsync(bool immediateFlush = true)
+        {
+            foreach (var instructor in _instructors)
+            {
+                if (instructor != null && instructor.IsRealtimeSessionActive)
+                {
+                    await instructor.StopRealtimeVoiceAsync(immediateFlush);
+                }
+            }
+        }
+
+        public async UniTask InterruptRealtimeAssistantAsync()
+        {
+            var instructor = DetermineVirtualInstructor();
+            if (instructor != null && instructor.IsRealtimeSessionActive)
+            {
+                await instructor.InterruptRealtimeAssistantAsync();
+            }
+        }
+
         private IVirtualInstructor DetermineVirtualInstructor()
         {
-            if (_instructors.Count == 0 || Camera.main == null)
+            if (_instructors.Count == 0)
             {
-                Debug.LogWarning("[Orchestrator] No instructors or camera available.");
                 return null;
             }
 
             if (_instructors.Count == 1)
                 return _instructors[0];
+
+            if (Camera.main == null)
+            {
+                Debug.LogWarning("[Orchestrator] No camera available to disambiguate multiple instructors.");
+                return _instructors[0];
+            }
 
             var cam = Camera.main;
             IVirtualInstructor closest = null;
@@ -141,6 +257,24 @@ namespace MirageXR
         private void NotifyAvailability()
         {
             OnInstructorAvailabilityChanged?.Invoke(_instructors.Count > 0);
+        }
+
+        public void NotifyInstructorUpdated(IVirtualInstructor instructor)
+        {
+            if (instructor == null || !_instructors.Contains(instructor)) return;
+
+            OnRealtimeVoiceStateChanged?.Invoke(IsRealtimeSessionActive(), IsRealtimeMuted());
+            OnRealtimeVoiceStatusChanged?.Invoke(GetRealtimeStatus(), string.Empty);
+        }
+
+        private void HandleInstructorRealtimeStateChanged(bool isSessionActive, bool isMuted)
+        {
+            OnRealtimeVoiceStateChanged?.Invoke(isSessionActive, isMuted);
+        }
+
+        private void HandleInstructorRealtimeStatusChanged(RealtimeUiStatus status, string detail)
+        {
+            OnRealtimeVoiceStatusChanged?.Invoke(status, detail);
         }
     }
 }
