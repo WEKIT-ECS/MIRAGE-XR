@@ -630,6 +630,7 @@ namespace MirageXR
 
         private void HandleAssistantAudioStart(string _)
         {
+            CommitPendingAssistantTranscript();
             _pendingAssistantTranscript.Clear();
             SetStatus(RealtimeUiStatus.Speaking, "Speaking...");
         }
