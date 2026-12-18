@@ -308,6 +308,10 @@ namespace MirageXR
                 {
                     _streamingPlayer.EnsureStreamingStarted();
                     LipSyncBinder.AttachStreamingAudio(_speakerAudioSource, _streamingPlayer);
+                    // Re-apply after AudioSource.Play() starts so iOS FMOD cannot revert the route to the earpiece.
+                    RealtimeBargeInPolicy.TryConfigurePlatformVoiceAudioMode(
+                        session.BargeInPolicy.Mode == RealtimeBargeInMode.HandsFreeFullDuplex,
+                        sessionActive: true);
                 }
 
                 SetStatus(session.IsMuted ? RealtimeUiStatus.Muted : RealtimeUiStatus.Listening,
