@@ -574,5 +574,45 @@ namespace MirageXR.Tests.EditorTests
                 Marshal.FreeHGlobal(ptr);
             }
         }
+
+        [Test]
+        public void VisionOSBufferPacker_DefaultBudgetCapsAt400kInSingleChunk()
+        {
+            Assert.AreEqual(400_000, VisionOSGaussianSplatBufferPacker.DefaultVisionOSTargetSplatBudget);
+            Assert.LessOrEqual(
+                VisionOSGaussianSplatBufferPacker.DefaultVisionOSTargetSplatBudget,
+                VisionOSGaussianSplatBufferPacker.MaxRealityKitSplatsPerChunk);
+
+            const int count = 400_005;
+            const int stride = 48;
+            var raw = new byte[count * stride];
+            ushort opacityHalf = VisionOSGaussianSplatBufferPacker.FloatToHalf(0.8f);
+            ushort scaleHalf = VisionOSGaussianSplatBufferPacker.FloatToHalf(-1.0f);
+            byte[] opacityBytes = BitConverter.GetBytes(opacityHalf);
+            byte[] scaleBytes = BitConverter.GetBytes(scaleHalf);
+            for (int i = 0; i < count; i++)
+            {
+                int off = i * stride;
+                Buffer.BlockCopy(opacityBytes, 0, raw, off + VisionOSGaussianSplatBufferPacker.OffsetOpacity, 2);
+                Buffer.BlockCopy(scaleBytes, 0, raw, off + VisionOSGaussianSplatBufferPacker.OffsetScale + 0, 2);
+                Buffer.BlockCopy(scaleBytes, 0, raw, off + VisionOSGaussianSplatBufferPacker.OffsetScale + 2, 2);
+                Buffer.BlockCopy(scaleBytes, 0, raw, off + VisionOSGaussianSplatBufferPacker.OffsetScale + 4, 2);
+            }
+
+            IntPtr ptr = Marshal.AllocHGlobal(raw.Length);
+            try
+            {
+                Marshal.Copy(raw, 0, ptr, raw.Length);
+                int kept = VisionOSGaussianSplatBufferPacker.DecimateByImportanceInPlace(ref ptr, count, stride);
+                Assert.AreEqual(400_000, kept);
+
+                int[] chunks = VisionOSGaussianSplatBufferPacker.InterleaveAndChunkInPlace(ptr, kept, stride);
+                Assert.AreEqual(new[] { 400_000 }, chunks);
+            }
+            finally
+            {
+                if (ptr != IntPtr.Zero) Marshal.FreeHGlobal(ptr);
+            }
+        }
     }
 }
