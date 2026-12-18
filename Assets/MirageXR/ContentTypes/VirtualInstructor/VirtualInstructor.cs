@@ -1,4 +1,5 @@
 using System;
+using System.Threading;
 using Cysharp.Threading.Tasks;
 using LearningExperienceEngine.DataModel;
 using LearningExperienceEngine.NewDataModel;
@@ -17,7 +18,21 @@ namespace MirageXR
 
         public event Action<AudioClip> OnInstructorResponseAvailable;
         public event Action<string, float> OnInstructorSpokenText;
+        public event Action<bool, bool> OnRealtimeStateChanged;
+        public event Action<RealtimeUiStatus, string> OnRealtimeStatusChanged;
         private string _lastSpokenText;
+        private InstructorRealtimeVoiceController _realtimeController;
+
+        public bool SupportsRealtimeVoice => InstructorRealtimeVoiceController.SupportsRealtimeVoice(InstructorData);
+        public bool IsRealtimeSessionActive => _realtimeController != null && _realtimeController.IsSessionActive;
+        public bool IsRealtimeMuted => _realtimeController == null || _realtimeController.IsMuted;
+        public RealtimeUiStatus RealtimeStatus => _realtimeController?.Status ?? RealtimeUiStatus.Idle;
+
+        public RealtimeBargeInMode BargeInMode
+        {
+            get => GetRealtimeController().BargeInMode;
+            set => GetRealtimeController().BargeInMode = value;
+        }
         
         private const float CharacterHeight = 1.8f;
 
@@ -26,6 +41,8 @@ namespace MirageXR
         private InstructorContentData InstructorData { get; set; }
         private string _assistantId;
         private string _threadId;
+        private string _realtimeAssistantId;
+        private string _realtimeThreadId;
         private Animator _animator;
 
         [SerializeField] private LearningExperienceEngine.ToggleObject _toggleObject;
@@ -147,9 +164,56 @@ namespace MirageXR
             return await ArtificialIntelligenceManager.ConvertTextToSpeechAsync(message, InstructorData.TextToSpeechModel.ApiName, InstructorData.VoiceInstruction);
         }
 
+        private InstructorRealtimeVoiceController GetRealtimeController()
+        {
+            if (_realtimeController != null) return _realtimeController;
+
+            _realtimeController = new InstructorRealtimeVoiceController(
+                this,
+                () => InstructorData,
+                (threadId, assistantId) =>
+                {
+                    _realtimeThreadId = threadId;
+                    _realtimeAssistantId = assistantId;
+                    if (InstructorData != null && InstructorData.PersistentThread == true)
+                    {
+                        InstructorData.ThreadId = threadId;
+                        InstructorData.AssistantId = assistantId;
+                        if (_toggleObject != null)
+                        {
+                            _toggleObject.option = JsonConvert.SerializeObject(InstructorData);
+                        }
+                        return true;
+                    }
+                    return false;
+                },
+                (text, duration) =>
+                {
+                    _lastSpokenText = text;
+                    OnInstructorSpokenText?.Invoke(text, duration);
+                });
+
+            _realtimeController.OnRealtimeStateChanged += (active, muted) => OnRealtimeStateChanged?.Invoke(active, muted);
+            _realtimeController.OnRealtimeStatusChanged += (status, detail) => OnRealtimeStatusChanged?.Invoke(status, detail);
+            return _realtimeController;
+        }
+
+        public UniTask<bool> StartRealtimeVoiceAsync(bool startUnmuted = true, CancellationToken cancellationToken = default)
+            => GetRealtimeController().StartAsync(startUnmuted, cancellationToken);
+
+        public void SetRealtimeMuted(bool muted)
+            => GetRealtimeController().SetMuted(muted);
+
+        public UniTask StopRealtimeVoiceAsync(bool immediateFlush = true)
+            => _realtimeController != null ? _realtimeController.StopAsync(immediateFlush) : UniTask.CompletedTask;
+
+        public UniTask InterruptRealtimeAssistantAsync()
+            => _realtimeController != null ? _realtimeController.InterruptAssistantAsync() : UniTask.CompletedTask;
+
         private void OnDestroy()
         {
-            RootObject.Instance.VirtualInstructorOrchestrator.RemoveInstructor(this);
+            _realtimeController?.Dispose();
+            RootObject.Instance?.VirtualInstructorOrchestrator?.RemoveInstructor(this);
         }
     }
 }

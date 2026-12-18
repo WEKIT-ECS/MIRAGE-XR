@@ -187,9 +187,13 @@ namespace MirageXR
         
         private void ResetUI()
         {
-            _Loading.SetActive(false);
-            _SendRecord.SetActive(false);
-            _Record.SetActive(true);
+            if (RealtimeCoordinator == null || !RealtimeCoordinator.IsRealtimeModeActive)
+            {
+                _Loading.SetActive(false);
+                _SendRecord.SetActive(false);
+                _Record.SetActive(true);
+            }
+            RealtimeCoordinator?.RefreshVisualState();
         }
 
         private void PlayAudio(AudioClip clip)
@@ -241,9 +245,13 @@ namespace MirageXR
                 Debug.LogError($"[InstructorRecorderMobile] Error during response: {ex.Message}");
             }
 
-            _Loading.SetActive(false);
-            _SendRecord.SetActive(false);
-            _Record.SetActive(true);
+            if (RealtimeCoordinator == null || !RealtimeCoordinator.IsRealtimeModeActive)
+            {
+                _Loading.SetActive(false);
+                _SendRecord.SetActive(false);
+                _Record.SetActive(true);
+            }
+            RealtimeCoordinator?.RefreshVisualState();
         }
     }
 }

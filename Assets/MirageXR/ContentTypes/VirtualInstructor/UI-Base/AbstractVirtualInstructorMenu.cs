@@ -4,6 +4,7 @@ using System.Linq;
 using System.Runtime.InteropServices;
 using JetBrains.Annotations;
 using LearningExperienceEngine.DataModel;
+using LearningExperienceEngine.NewDataModel;
 using UnityEngine;
 
 namespace MirageXR
@@ -72,6 +73,16 @@ namespace MirageXR
             {
                 Debug.LogError($"[InstructorMenu] No {type} models available. Cannot select configured model: '{configName}'");
                 return null;
+            }
+
+            if (string.Equals(type, "TTS", StringComparison.OrdinalIgnoreCase))
+            {
+                var preferred = InstructorRealtimeVoiceController.SelectPreferredTtsModel(models, configName);
+                if (preferred != null)
+                {
+                    Debug.Log($"[InstructorMenu] Selected {type} model: '{preferred.ApiName}'");
+                    return preferred;
+                }
             }
 
             if (string.IsNullOrEmpty(configName))
