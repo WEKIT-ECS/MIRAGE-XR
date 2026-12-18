@@ -350,8 +350,16 @@ namespace MirageXR
             {
                 _streamingPlayer.EnsureStreamingStarted();
             }
-            SetStatus(muted ? RealtimeUiStatus.Muted : RealtimeUiStatus.Listening,
-                muted ? "Muted" : "Listening...");
+            if (muted)
+            {
+                SetStatus(RealtimeUiStatus.Muted, "Muted");
+            }
+            else if (Status != RealtimeUiStatus.Thinking &&
+                     Status != RealtimeUiStatus.Speaking &&
+                     Status != RealtimeUiStatus.Searching)
+            {
+                SetStatus(RealtimeUiStatus.Listening, "Listening...");
+            }
             NotifyStateChanged();
         }
 
@@ -785,7 +793,6 @@ namespace MirageXR
         private void ShowLiveCaption(string text, float duration, string speaker)
         {
             if (string.IsNullOrWhiteSpace(text)) return;
-            CaptionManager.Instance?.ShowCaption(text, duration, speaker);
             EventManager.ShowCaption(text, duration, speaker);
         }
 
