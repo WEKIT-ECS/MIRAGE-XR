@@ -110,8 +110,11 @@ namespace MirageXR.EditorTools
                     Debug.LogWarning($"[CrossCheck] cannot load scene {scenePath}");
                     continue;
                 }
-                var loaded = EditorSceneManager.LoadSceneInPlayMode(scenePath, new LoadSceneParameters(LoadSceneMode.Single));
-                if (!loaded.IsValid())
+                var existing = SceneManager.GetSceneByPath(scenePath);
+                bool wasOpen = existing.IsValid() && existing.isLoaded;
+                var openMode = EditorSceneManager.sceneCount > 0 ? OpenSceneMode.Additive : OpenSceneMode.Single;
+                var loaded = wasOpen ? existing : EditorSceneManager.OpenScene(scenePath, openMode);
+                if (!loaded.IsValid() || !loaded.isLoaded)
                 {
                     Debug.LogWarning($"[CrossCheck] failed to load {scenePath}");
                     continue;
@@ -120,14 +123,24 @@ namespace MirageXR.EditorTools
                 {
                     foreach (var dep in SafeCollect(root))
                     {
-                        var guid = GetGuid(AssetDatabase.GetMainAssetPath(dep));
+                        var guid = GetGuid(AssetDatabase.GetAssetPath(dep));
                         if (!string.IsNullOrEmpty(guid))
                         {
                             closure.Add(guid);
                         }
                     }
                 }
-                EditorSceneManager.UnloadAllScenes();
+                if (!wasOpen)
+                {
+                    if (EditorSceneManager.sceneCount > 1)
+                    {
+                        EditorSceneManager.CloseScene(loaded, true);
+                    }
+                    else
+                    {
+                        EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+                    }
+                }
             }
             File.WriteAllLines(Path.Combine(Dir, "closure_start.txt"), closure.ToArray());
             Debug.Log($"[CrossCheck] part A: start closure = {closure.Count} guids");
@@ -146,8 +159,8 @@ namespace MirageXR.EditorTools
                 var t0 = System.Diagnostics.Stopwatch.StartNew();
                 foreach (var id in ids)
                 {
-                    var mainPath = AssetDatabase.GetMainAssetPath(id);
-                    if (mainPath.Length == 0 || seenMain.Contains(mainPath))
+                    var mainPath = AssetDatabase.GUIDToAssetPath(id);
+                    if (string.IsNullOrEmpty(mainPath) || seenMain.Contains(mainPath))
                     {
                         continue;
                     }
@@ -246,7 +259,7 @@ namespace MirageXR.EditorTools
         {
             try
             {
-                return EditorUtility.CollectDependencies(src, true);
+                return EditorUtility.CollectDependencies(new[] { src });
             }
             catch (Exception e)
             {
