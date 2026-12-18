@@ -215,20 +215,20 @@ namespace MirageXR.Tests.EditorTests
         [Test]
         public void EstimateSpzFromStream_VisionOSDecimationBoundsSteadyStateGpuMemory()
         {
-            // 3.84M SH0 splats (like 'home') are decimated to 1M before GPU upload on visionOS (~107 MB steady).
+            // 3.84M SH0 splats (like 'home') are decimated to 400k before GPU upload on visionOS (~43 MB steady).
             byte[] homeSpz = CreateSyntheticGzipSpz(version: 3, numPoints: 3_839_189, shDegree: 0);
             using var ms = new MemoryStream(homeSpz);
             var est = AssetMemoryEstimator.EstimateFromStream(ms, homeSpz.Length, AssetMemoryKind.SpzSplat, isVisionOS: true);
 
             Assert.IsTrue(est.UsedHeaderInspection);
-            Assert.Less(est.EstimatedSteadyStateBytes, 150L * MB);
+            Assert.Less(est.EstimatedSteadyStateBytes, 60L * MB);
             Assert.Less(est.EstimatedPeakBytes, 400L * MB);
         }
 
         [Test]
         public void CheckBytesBeforeUnpack_ReasonableSpzSplat_AllowedOnVisionOS()
         {
-            // 1,000,000 SH0 splats -> ~48 MB buffer, ~180 MB peak on visionOS -> easily fits in 3000 MB safe budget
+            // 1,000,000 SH0 splats decimated to 400k -> ~18 MB GPU buffer -> easily fits in 3000 MB safe budget
             byte[] okSpz = CreateSyntheticGzipSpz(version: 2, numPoints: 1_000_000, shDegree: 0);
             var visionGuard = new AssetMemoryGuard(CreateVisionOSProvider(4000));
             var result = visionGuard.CheckBytesBeforeUnpack(okSpz, AssetMemoryKind.SpzSplat, "room_scan.spz");

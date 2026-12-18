@@ -15,10 +15,11 @@ import RealityKit
 /// - offset 24 ( 6 B): scale              (`.half3`, log-space, `scaleActivation = .exponential`, 8-byte aligned, +2 B zero pad)
 /// - offset 32 (6*(deg+1)^2 B): sphericalHarmonics (`.half3`, channel-major, 16-byte aligned)
 ///
-/// For point clouds exceeding RealityKit's per-resource limit (currently 400,000 splats on
-/// visionOS 27.2), `VisionOSGaussianSplatBufferPacker` partitions splats in-place into spatially
-/// coherent chunks. Each chunk is attached as a child `Entity` referencing the same single
-/// `LowLevelBuffer` via byte offsets (zero extra GPU memory copy).
+/// `VisionOSGaussianSplatBufferPacker` defaults to RealityKit's 400,000-splat single-component
+/// budget so digital twins attach as one globally depth-sorted `GaussianSplatComponent`. If a
+/// larger budget is passed or an OS/device enforces a lower per-resource limit, chunks attach
+/// across child `Entity` nodes referencing the same single `LowLevelBuffer` via byte offsets
+/// (zero extra GPU memory copy).
 ///
 /// Invoked from `UnityFramework` via `VisionOSGaussianSplatBridge.swift` using
 /// `NSClassFromString("MirageXRVisionOSGaussianSplatHost")`.
@@ -119,9 +120,10 @@ private final class MirageXRVisionOSGaussianSplatRegistry {
 
         do {
             let mb = Double(alignedCapacity) / (1024.0 * 1024.0)
+            let chunkDesc = resolvedChunks.count == 1 ? "1 chunk" : "\(resolvedChunks.count) interleaved chunks"
             print(String(
-                format: "[VisionOSGaussianSplatHost] Allocating LowLevelBuffer: %.1f MB (%d splats, %d spatial chunks, SH=%d, stride=%d B).",
-                mb, splatCount, resolvedChunks.count, clampedDegree, strideBytes
+                format: "[VisionOSGaussianSplatHost] Allocating LowLevelBuffer: %.1f MB (%d splats, %@, SH=%d, stride=%d B).",
+                mb, splatCount, chunkDesc, clampedDegree, strideBytes
             ))
 
             let lowLevelBuffer = try LowLevelBuffer(
@@ -195,7 +197,8 @@ private final class MirageXRVisionOSGaussianSplatRegistry {
             }
 
             entries[handleId] = SplatEntry(entity: rootEntity, buffer: lowLevelBuffer, subscriptions: subscriptions)
-            print("[VisionOSGaussianSplatHost] Attached \(splatCount) splats across \(attachedChunkEntities.count) interleaved RealityKit GaussianSplatComponent(s) (subscriptions=\(subscriptions.count)).")
+            let attachedDesc = attachedChunkEntities.count == 1 ? "1 RealityKit GaussianSplatComponent" : "\(attachedChunkEntities.count) interleaved RealityKit GaussianSplatComponents"
+            print("[VisionOSGaussianSplatHost] Attached \(splatCount) splats across \(attachedDesc) (subscriptions=\(subscriptions.count)).")
             return true
         } catch {
             recordError("Failed to create RealityKit GaussianSplatComponent: \(error)")

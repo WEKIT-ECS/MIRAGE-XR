@@ -171,9 +171,10 @@ namespace MirageXR
                 string decimationNote = packed.OriginalCount > packed.Count
                     ? $" (decimated from {packed.OriginalCount:N0} by importance)"
                     : string.Empty;
+                string chunkLabel = chunkCounts.Length == 1 ? "1 chunk" : $"{chunkCounts.Length} interleaved chunks";
                 Debug.Log(
                     $"[VisionOSGaussianSplatRenderer] Decoded '{label}': {packed.Count:N0} splats{decimationNote}, " +
-                    $"{chunkCounts.Length} interleaved chunk(s), SH={packed.ShDegree}, " +
+                    $"{chunkLabel}, SH={packed.ShDegree}, " +
                     $"stride={packed.StrideBytes} B, staging={packed.ByteLength / (1024f * 1024f):F1} MB " +
                     $"(streaming={packed.UsedStreamingDecoder}).");
 
@@ -231,8 +232,9 @@ namespace MirageXR
                 }
 
                 _activeHandleId = handleId;
+                string attachedChunkLabel = chunkCounts.Length == 1 ? "1 chunk" : $"{chunkCounts.Length} interleaved chunks";
                 Debug.Log(
-                    $"[VisionOSGaussianSplatRenderer] Attached {packed.Count:N0} splats across {chunkCounts.Length} interleaved chunk(s) " +
+                    $"[VisionOSGaussianSplatRenderer] Attached {packed.Count:N0} splats across {attachedChunkLabel} " +
                     $"(SH degree {packed.ShDegree}) to RealityKit Entity for '{label}'.");
                 LogDelayedRenderingStatusAsync(label, ct).Forget();
                 return true;

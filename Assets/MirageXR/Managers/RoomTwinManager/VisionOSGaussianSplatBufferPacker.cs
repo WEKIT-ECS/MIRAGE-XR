@@ -111,11 +111,16 @@ namespace MirageXR
         public const int MaxRealityKitSplatsPerChunk = 400_000;
 
         /// <summary>
-        /// Default total splat budget uploaded to RealityKit on visionOS. Clouds larger than this
-        /// are decimated by visual importance (<c>opacity * surfaceArea</c>) and split into spatially
-        /// interleaved chunks so the entire room stays visible even if RealityKit throttles rendering.
+        /// Default total splat budget uploaded to RealityKit on visionOS. Capped at
+        /// <see cref="MaxRealityKitSplatsPerChunk"/> (400,000) so the entire digital twin renders
+        /// inside a single RealityKit <c>GaussianSplatComponent</c> entity (preserving global
+        /// back-to-front sorting, avoiding cross-chunk seams, staying within the 90 fps GPU
+        /// render budget without triggering <c>isRenderingLimited</c> throttling, and cutting
+        /// GPU memory by ~60%). Larger clouds are decimated in-place by visual importance
+        /// (<c>opacity * surfaceArea</c>). Multi-chunk <c>InterleaveAndChunkInPlace</c> remains
+        /// available if a higher custom budget is passed explicitly.
         /// </summary>
-        public const int DefaultVisionOSTargetSplatBudget = 1_000_000;
+        public const int DefaultVisionOSTargetSplatBudget = MaxRealityKitSplatsPerChunk;
 
         public const int OffsetPosition = 0;   // 3 * float  = 12 bytes (16-byte aligned)
         public const int OffsetOpacity = 12;   // 1 * half   =  2 bytes (4-byte aligned, +2 B zero pad)
