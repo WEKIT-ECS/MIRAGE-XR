@@ -1,134 +1,99 @@
-﻿using System.Collections;
+﻿using System;
 using System.IO;
-using System.Linq;
-using MirageXR;
 using NUnit.Framework;
 using UnityEngine;
-using UnityEngine.TestTools;
-
 
 namespace Tests
 {
     public class ActivityParserTests
     {
-
-        //[UnityTest]
-        //public IEnumerator JsonFile_Exist_Test()
-        //{
-        //    // Get all the files inside the application path and sort them by creation date.
-        //    var FileExist = false;
-        //    var sortedFileInfos = new DirectoryInfo(Application.persistentDataPath).GetFiles().ToList();
-        //    foreach (var file in sortedFileInfos)
-        //    {
-        //        // Only interested in the activity json files...
-        //        if (file.Name.ToLower().EndsWith("_activity.json") ||
-        //            file.Name.ToLower().EndsWith("-activity.json") ||
-        //            file.Name.ToLower().EndsWith("activity.json"))
-        //        {
-        //            FileExist = true;
-        //        }
-
-        //    }
-
-        //    Assert.IsTrue(FileExist);
-        //    yield return null;
-        //}
-
-
-        [UnityTest]
-        public IEnumerator JsonFile_NoneEmptyValues_Test()
-        {
-            // Get all the files inside the application path and sort them by creation date.
-            var sortedFileInfos = new DirectoryInfo(Application.persistentDataPath).GetFiles().ToList();
-            foreach (var file in sortedFileInfos)
-            {
-                // Only interested in the activity json files...
-                if (file.Name.ToLower().EndsWith("_activity.json") ||
-                    file.Name.ToLower().EndsWith("-activity.json") ||
-                    file.Name.ToLower().EndsWith("activity.json"))
-                {
-                    // Read in the presumed activity json.
-                    var url = File.ReadAllText(Path.Combine(Application.persistentDataPath, file.Name));
-
-                    // Convert the file into an activity object.
-                    var activity = JsonUtility.FromJson<LearningExperienceEngine.Activity>(url);
-
-                    Assert.IsNotEmpty(activity.id);
-                    Assert.IsNotEmpty(activity.name);
-                    //Assert.IsNotEmpty(activity.language);
-                    Assert.IsNotEmpty(activity.start);
-                    Assert.IsNotEmpty(activity.workplace);
-                }
-            }
-
-            yield return null;
-        }
-
-
-        [UnityTest]
-        public IEnumerator JsonFile_SessionObjectInTheScene_Test()
-        {
-            // Get all the files inside the application path and sort them by creation date.
-            var sortedFileInfos = new DirectoryInfo(Application.persistentDataPath).GetFiles().ToList();
-            foreach (var file in sortedFileInfos)
-            {
-                // Only interested in the activity json files...
-                if (file.Name.ToLower().EndsWith("_activity.json") ||
-                    file.Name.ToLower().EndsWith("-activity.json") ||
-                    file.Name.ToLower().EndsWith("activity.json"))
-                {
-                    UnitTestManager unitTestManager = new GameObject().AddComponent<UnitTestManager>();
-
-                    Assert.IsNotNull(unitTestManager.ObjectExists(file.Name));
-                }
-            }
-
-            yield return null;
-        }
-
-        [UnityTest]
-        public IEnumerator JsonFile_workplaceFileExist_Test()
-        {
-            // Get all the files inside the application path and sort them by creation date.
-            var sortedFileInfos = new DirectoryInfo(Application.persistentDataPath).GetFiles().ToList();
-            foreach (var file in sortedFileInfos)
-            {
-                // Only interested in the activity json files...
-                if (file.Name.ToLower().EndsWith("_activity.json") ||
-                    file.Name.ToLower().EndsWith("-activity.json") ||
-                    file.Name.ToLower().EndsWith("activity.json"))
-                {
-
-                    // Read in the presumed activity json.
-                    var url = File.ReadAllText(Path.Combine(Application.persistentDataPath, file.Name));
-                    // Convert the file into an activity object.
-                    var activity = JsonUtility.FromJson<LearningExperienceEngine.Activity>(url);
-
-                    var workplaceExist = false;
-                    var path = Path.Combine(Application.persistentDataPath,  activity.id);
-                    if (File.Exists($"{path}_workplace.json") ||
-                        File.Exists($"{path}-workplace.json") ||
-                        File.Exists($"{path}workplace.json"))
-                    {
-                        workplaceExist = true;
-                    }
-
-                    Assert.IsTrue(workplaceExist);
-
-                }
-            }
-
-            yield return null;
-        }
-
+        private string _tempDir;
 
         [TearDown]
-        public void AfterTest()
+        public void TearDown()
         {
-            foreach (var gameObject in GameObject.FindObjectsOfType<UnitTestManager>())
-                //destroy all file which are created for testing
-                Object.DestroyImmediate(gameObject);
+            if (!string.IsNullOrEmpty(_tempDir) && Directory.Exists(_tempDir))
+            {
+                try
+                {
+                    Directory.Delete(_tempDir, true);
+                }
+                catch (IOException)
+                {
+                    // best effort cleanup
+                }
+            }
+            _tempDir = null;
         }
 
+        [Test]
+        public void BundledActivityJson_DeserializesNonEmptyRequiredFields()
+        {
+            var asset = Resources.Load<TextAsset>("calibrationTest-activity");
+            Assert.IsNotNull(asset, "Expected bundled fixture calibrationTest-activity.json in Resources.");
+
+            var activity = JsonUtility.FromJson<LearningExperienceEngine.Activity>(asset.text);
+            Assert.IsNotNull(activity);
+            Assert.IsNotEmpty(activity.id);
+            Assert.IsNotEmpty(activity.name);
+            Assert.IsNotEmpty(activity.start);
+            Assert.IsNotEmpty(activity.workplace);
+            Assert.IsNotNull(activity.actions);
+            Assert.IsNotEmpty(activity.actions);
+        }
+
+        [Test]
+        public void BundledWorkplaceJson_ExistsAndDeserializesPlaces()
+        {
+            var asset = Resources.Load<TextAsset>("calibrationTest-workplace");
+            Assert.IsNotNull(asset, "Expected bundled fixture calibrationTest-workplace.json in Resources.");
+
+            var workplace = JsonUtility.FromJson<LearningExperienceEngine.Workplace>(asset.text);
+            Assert.IsNotNull(workplace);
+            Assert.IsNotEmpty(workplace.id);
+            Assert.IsNotNull(workplace.places);
+            Assert.IsNotEmpty(workplace.places);
+        }
+
+        [Test]
+        public void ActivityAndWorkplaceFiles_InTempDirectory_RoundTripAndPairCorrectly()
+        {
+            _tempDir = Path.Combine(Path.GetTempPath(), "MirageXR-ActivityParserTests-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(_tempDir);
+
+            const string activityId = "test-activity-123";
+            var activityJson = JsonUtility.ToJson(new LearningExperienceEngine.Activity
+            {
+                id = activityId,
+                name = "Temp Test Activity",
+                start = "TS-001",
+                workplace = $"{activityId}_workplace.json"
+            });
+            var workplaceJson = JsonUtility.ToJson(new LearningExperienceEngine.Workplace
+            {
+                id = $"{activityId}_workplace.json",
+                name = "Temp Test Workplace"
+            });
+
+            var activityPath = Path.Combine(_tempDir, $"{activityId}_activity.json");
+            var workplacePath = Path.Combine(_tempDir, $"{activityId}_workplace.json");
+            File.WriteAllText(activityPath, activityJson);
+            File.WriteAllText(workplacePath, workplaceJson);
+
+            var loadedActivity = JsonUtility.FromJson<LearningExperienceEngine.Activity>(File.ReadAllText(activityPath));
+            Assert.IsNotNull(loadedActivity);
+            Assert.AreEqual(activityId, loadedActivity.id);
+            Assert.AreEqual("Temp Test Activity", loadedActivity.name);
+            Assert.AreEqual("TS-001", loadedActivity.start);
+            Assert.AreEqual($"{activityId}_workplace.json", loadedActivity.workplace);
+
+            var pairedWorkplacePath = Path.Combine(_tempDir, $"{loadedActivity.id}_workplace.json");
+            Assert.IsTrue(File.Exists(pairedWorkplacePath));
+
+            var loadedWorkplace = JsonUtility.FromJson<LearningExperienceEngine.Workplace>(File.ReadAllText(pairedWorkplacePath));
+            Assert.IsNotNull(loadedWorkplace);
+            Assert.AreEqual($"{activityId}_workplace.json", loadedWorkplace.id);
+            Assert.AreEqual("Temp Test Workplace", loadedWorkplace.name);
+        }
     }
 }

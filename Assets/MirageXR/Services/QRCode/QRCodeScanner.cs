@@ -57,7 +57,7 @@ namespace MirageXR
 
         private void Awake()
         {
-            InitializeReader();
+            EnsureReaderInitialized();
         }
 
         private void OnDestroy()
@@ -69,6 +69,14 @@ namespace MirageXR
         private void OnDisable()
         {
             StopScanning();
+        }
+
+        private void EnsureReaderInitialized()
+        {
+            if (_barcodeReader == null)
+            {
+                InitializeReader();
+            }
         }
 
         private void InitializeReader()
@@ -220,6 +228,7 @@ namespace MirageXR
                         ? new Pose(currentCam.transform.position, currentCam.transform.rotation)
                         : (Pose?)null;
 
+                    EnsureReaderInitialized();
                     Result decodeResult = null;
                     try
                     {
@@ -583,6 +592,7 @@ namespace MirageXR
                 return null;
             }
 
+            EnsureReaderInitialized();
             Result decodeResult = null;
             try
             {
@@ -672,6 +682,7 @@ namespace MirageXR
                 return null;
             }
 
+            EnsureReaderInitialized();
             Result decodeResult = null;
             try
             {

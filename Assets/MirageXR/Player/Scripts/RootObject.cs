@@ -41,7 +41,7 @@ namespace MirageXR
 		private IFileCacheService _fileCacheService;
 		private MirageXRServiceBootstrapper _serviceBootstrapper;
 
-		public Camera BaseCamera => _viewManager.Camera;
+		public Camera BaseCamera => _viewManager?.Camera;
 
 		public LearningExperienceEngine.LearningExperienceEngine LEE => _lee;
 		public EditorSceneService EditorSceneService => _editorSceneService;
@@ -224,6 +224,11 @@ namespace MirageXR
 		{
 			_fileCacheService?.Dispose(); // flushes the cache indices
 
+			if (Instance == this)
+			{
+				Instance = null;
+			}
+
 			if (!_isInitialized)
 			{
 				return;
@@ -234,7 +239,6 @@ namespace MirageXR
 			//_activityManager.OnDestroy();
 			_planeManager.Dispose();
 			_lee.Dispose();
-			Instance = null;
 		}
 	}
 }

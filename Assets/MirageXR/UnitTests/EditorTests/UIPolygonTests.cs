@@ -1,66 +1,73 @@
-﻿using NUnit.Framework;
-using UnityEngine.TestTools;
+﻿using System.Collections.Generic;
+using NUnit.Framework;
 using UnityEngine;
-using System.Collections;
-using UnityEngine.UI;
 using UnityEngine.UI.Extensions;
 
 namespace Tests
 {
-    public class UIPolygonTests: UIPolygon
+    public class UIPolygonTests
     {
-        
-        [UnityTest]
-        public IEnumerator mainTexture_IsNotNull_Test()
+        private sealed class TestableUIPolygon : UIPolygon
         {
-            GameObject obj = new GameObject();
-            obj.AddComponent<UIPolygon>();
-            obj.AddComponent<UnitTestManager>();
-
-            Assert.IsNotNull(obj.GetComponent<UIPolygon>().mainTexture);
-            yield return null;
+            public UIVertex[] CallSetVbo(Vector2[] vertices, Vector2[] uvs) => SetVbo(vertices, uvs);
         }
 
-        [UnityTest]
-        public IEnumerator DrawPolygon_Test()
+        private readonly List<GameObject> _createdObjects = new List<GameObject>();
+
+        private GameObject CreateObject(string name)
         {
-            GameObject obj = new GameObject();
-            obj.AddComponent<UIPolygon>();
-            obj.AddComponent<UnitTestManager>();
-
-            obj.GetComponent<UIPolygon>().DrawPolygon(6);
-            Assert.AreEqual(7, obj.GetComponent<UIPolygon>().VerticesDistances.Length);
-            Assert.AreEqual(new float[] { 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 0.0f }, obj.GetComponent<UIPolygon>().VerticesDistances);
-
-            yield return null;
+            var go = new GameObject(name);
+            _createdObjects.Add(go);
+            return go;
         }
 
-        [UnityTest]
-        public IEnumerator SetVbo_Test()
+        [Test]
+        public void mainTexture_IsNotNull_Test()
         {
-            Vector2[] vec =  { new Vector2(1, 2), new Vector2(1, 3) };
+            var obj = CreateObject("UIPolygonTest_MainTexture");
+            var polygon = obj.AddComponent<UIPolygon>();
+
+            Assert.IsNotNull(polygon.mainTexture);
+        }
+
+        [Test]
+        public void DrawPolygon_Test()
+        {
+            var obj = CreateObject("UIPolygonTest_Draw");
+            var polygon = obj.AddComponent<UIPolygon>();
+
+            polygon.DrawPolygon(6);
+            Assert.AreEqual(7, polygon.VerticesDistances.Length);
+            Assert.AreEqual(new float[] { 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 0.0f }, polygon.VerticesDistances);
+        }
+
+        [Test]
+        public void SetVbo_Test()
+        {
+            var obj = CreateObject("UIPolygonTest_SetVbo");
+            var polygon = obj.AddComponent<TestableUIPolygon>();
+
+            Vector2[] vec = { new Vector2(1, 2), new Vector2(1, 3) };
             Vector2[] uvs = { new Vector2(3, 3), new Vector2(1, 2) };
-   
-            UIVertex[] vx = new UIVertex[4];
 
             var vert = UIVertex.simpleVert;
-            vert.color = new Color(255, 255, 255);
+            vert.color = Color.white;
             vert.position = new Vector2(1, 2);
-            vert.uv0 = new Vector2(3,3);
-            Assert.AreEqual(vert, SetVbo(vec, uvs)[0]);
-            yield return null;
+            vert.uv0 = new Vector2(3, 3);
+            Assert.AreEqual(vert, polygon.CallSetVbo(vec, uvs)[0]);
         }
-
 
         [TearDown]
         public void AfterTest()
         {
-            foreach (var gameobject in GameObject.FindObjectsOfType<UnitTestManager>())
-                //destroy all file which are created for testing
-                Object.DestroyImmediate(gameobject);
+            foreach (var go in _createdObjects)
+            {
+                if (go != null)
+                {
+                    Object.DestroyImmediate(go);
+                }
+            }
+            _createdObjects.Clear();
         }
-
     }
-
-
 }
