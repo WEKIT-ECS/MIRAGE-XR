@@ -67,112 +67,135 @@ namespace MirageXR.UnitTests
         public void DecodeTexture_NullTexture_ReturnsNullAndInvokesError()
         {
             var go = new GameObject("TestScanner");
-            var scanner = go.AddComponent<QRCodeScanner>();
+            try
+            {
+                var scanner = go.AddComponent<QRCodeScanner>();
 
-            string errorMessage = null;
-            scanner.OnScanError += err => errorMessage = err;
+                string errorMessage = null;
+                scanner.OnScanError += err => errorMessage = err;
 
-            var result = scanner.DecodeTexture(null);
+                var result = scanner.DecodeTexture(null);
 
-            Assert.IsNull(result);
-            Assert.AreEqual("Invalid image texture.", errorMessage);
-            Assert.IsFalse(scanner.IsScanning);
-
-            Object.DestroyImmediate(go);
+                Assert.IsNull(result);
+                Assert.AreEqual("Invalid image texture.", errorMessage);
+                Assert.IsFalse(scanner.IsScanning);
+            }
+            finally
+            {
+                Object.DestroyImmediate(go);
+            }
         }
 
         [Test]
         public void DecodeTexture_ValidQRCodeTexture_ReturnsScanResult()
         {
             var go = new GameObject("TestScanner");
-            var scanner = go.AddComponent<QRCodeScanner>();
-
-            string expectedGuid = "550e8400-e29b-41d4-a716-446655440000";
-            string qrText = $"https://repository.wekit-ecs.com/deeplink/?activity={expectedGuid}";
-
-            var writer = new BarcodeWriterGeneric
+            Texture2D texture = null;
+            try
             {
-                Format = BarcodeFormat.QR_CODE,
-                Options = new ZXing.QrCode.QrCodeEncodingOptions
-                {
-                    Height = 200,
-                    Width = 200,
-                    Margin = 1
-                }
-            };
+                var scanner = go.AddComponent<QRCodeScanner>();
 
-            var bitMatrix = writer.Encode(qrText);
-            var texture = new Texture2D(bitMatrix.Width, bitMatrix.Height);
-            for (int x = 0; x < bitMatrix.Width; x++)
-            {
-                for (int y = 0; y < bitMatrix.Height; y++)
+                string expectedGuid = "550e8400-e29b-41d4-a716-446655440000";
+                string qrText = $"https://repository.wekit-ecs.com/deeplink/?activity={expectedGuid}";
+
+                var writer = new BarcodeWriterGeneric
                 {
-                    texture.SetPixel(x, bitMatrix.Height - 1 - y, bitMatrix[x, y] ? Color.black : Color.white);
+                    Format = BarcodeFormat.QR_CODE,
+                    Options = new ZXing.QrCode.QrCodeEncodingOptions
+                    {
+                        Height = 200,
+                        Width = 200,
+                        Margin = 1
+                    }
+                };
+
+                var bitMatrix = writer.Encode(qrText);
+                texture = new Texture2D(bitMatrix.Width, bitMatrix.Height);
+                for (int x = 0; x < bitMatrix.Width; x++)
+                {
+                    for (int y = 0; y < bitMatrix.Height; y++)
+                    {
+                        texture.SetPixel(x, bitMatrix.Height - 1 - y, bitMatrix[x, y] ? Color.black : Color.white);
+                    }
                 }
+                texture.Apply();
+
+                QRCodeScanResult scanResult = null;
+                scanner.OnQRCodeDetected += res => scanResult = res;
+
+                var result = scanner.DecodeTexture(texture);
+
+                Assert.IsNotNull(result);
+                Assert.AreEqual(qrText, result.RawText);
+                Assert.AreEqual(System.Guid.Parse(expectedGuid), result.ActivityId);
+                Assert.AreSame(result, scanResult);
+                Assert.IsFalse(scanner.IsScanning);
             }
-            texture.Apply();
-
-            QRCodeScanResult scanResult = null;
-            scanner.OnQRCodeDetected += res => scanResult = res;
-
-            var result = scanner.DecodeTexture(texture);
-
-            Assert.IsNotNull(result);
-            Assert.AreEqual(qrText, result.RawText);
-            Assert.AreEqual(System.Guid.Parse(expectedGuid), result.ActivityId);
-            Assert.AreSame(result, scanResult);
-            Assert.IsFalse(scanner.IsScanning);
-
-            Object.DestroyImmediate(texture);
-            Object.DestroyImmediate(go);
+            finally
+            {
+                if (texture != null)
+                {
+                    Object.DestroyImmediate(texture);
+                }
+                Object.DestroyImmediate(go);
+            }
         }
 
         [Test]
         public void DecodeTexture_NonActivityQRCode_WithRequireActivityLink_InvokesInvalidQRCodeDetected()
         {
             var go = new GameObject("TestScanner");
-            var scanner = go.AddComponent<QRCodeScanner>();
-            scanner.RequireActivityLink = true;
-
-            string qrText = "http://en.m.wikipedia.org";
-
-            var writer = new BarcodeWriterGeneric
+            Texture2D texture = null;
+            try
             {
-                Format = BarcodeFormat.QR_CODE,
-                Options = new ZXing.QrCode.QrCodeEncodingOptions
-                {
-                    Height = 200,
-                    Width = 200,
-                    Margin = 1
-                }
-            };
+                var scanner = go.AddComponent<QRCodeScanner>();
+                scanner.RequireActivityLink = true;
 
-            var bitMatrix = writer.Encode(qrText);
-            var texture = new Texture2D(bitMatrix.Width, bitMatrix.Height);
-            for (int x = 0; x < bitMatrix.Width; x++)
-            {
-                for (int y = 0; y < bitMatrix.Height; y++)
+                string qrText = "http://en.m.wikipedia.org";
+
+                var writer = new BarcodeWriterGeneric
                 {
-                    texture.SetPixel(x, bitMatrix.Height - 1 - y, bitMatrix[x, y] ? Color.black : Color.white);
+                    Format = BarcodeFormat.QR_CODE,
+                    Options = new ZXing.QrCode.QrCodeEncodingOptions
+                    {
+                        Height = 200,
+                        Width = 200,
+                        Margin = 1
+                    }
+                };
+
+                var bitMatrix = writer.Encode(qrText);
+                texture = new Texture2D(bitMatrix.Width, bitMatrix.Height);
+                for (int x = 0; x < bitMatrix.Width; x++)
+                {
+                    for (int y = 0; y < bitMatrix.Height; y++)
+                    {
+                        texture.SetPixel(x, bitMatrix.Height - 1 - y, bitMatrix[x, y] ? Color.black : Color.white);
+                    }
                 }
+                texture.Apply();
+
+                QRCodeScanResult scanResult = null;
+                string invalidDetected = null;
+                scanner.OnQRCodeDetected += res => scanResult = res;
+                scanner.OnInvalidQRCodeDetected += raw => invalidDetected = raw;
+
+                var result = scanner.DecodeTexture(texture);
+
+                Assert.IsNotNull(result);
+                Assert.AreEqual(qrText, result.RawText);
+                Assert.AreEqual(System.Guid.Empty, result.ActivityId);
+                Assert.IsNull(scanResult); // OnQRCodeDetected should NOT be invoked for non-activity link
+                Assert.AreEqual(qrText, invalidDetected); // OnInvalidQRCodeDetected should be invoked
             }
-            texture.Apply();
-
-            QRCodeScanResult scanResult = null;
-            string invalidDetected = null;
-            scanner.OnQRCodeDetected += res => scanResult = res;
-            scanner.OnInvalidQRCodeDetected += raw => invalidDetected = raw;
-
-            var result = scanner.DecodeTexture(texture);
-
-            Assert.IsNotNull(result);
-            Assert.AreEqual(qrText, result.RawText);
-            Assert.AreEqual(System.Guid.Empty, result.ActivityId);
-            Assert.IsNull(scanResult); // OnQRCodeDetected should NOT be invoked for non-activity link
-            Assert.AreEqual(qrText, invalidDetected); // OnInvalidQRCodeDetected should be invoked
-
-            Object.DestroyImmediate(texture);
-            Object.DestroyImmediate(go);
+            finally
+            {
+                if (texture != null)
+                {
+                    Object.DestroyImmediate(texture);
+                }
+                Object.DestroyImmediate(go);
+            }
         }
     }
 }

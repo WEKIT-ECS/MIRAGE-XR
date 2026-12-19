@@ -5,6 +5,7 @@ using NUnit.Framework;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.UI;
+using Object = UnityEngine.Object;
 
 namespace Tests
 {
@@ -17,11 +18,10 @@ namespace Tests
         private Image checkIcon;
 
         private Color standardColor;
-        private Color activeColor;
         private Color completedColor;
 
         private ActionListItem actionListItem;
-        private RootObject rootObject;
+        private LearningExperienceEngine.LearningExperienceEngine lee;
 
         [SetUp]
         public void SetUp()
@@ -35,7 +35,6 @@ namespace Tests
             checkIcon = GenerateGameObjectWithComponent<Image>("Check Icon");
 
             standardColor = Color.blue;
-            activeColor = Color.red;
             completedColor = Color.green;
 
             actionListItem = GenerateGameObjectWithComponent<ActionListItem>("Action List Item");
@@ -47,15 +46,20 @@ namespace Tests
             SetPrivateField(actionListItem, "deleteButton", deleteButton);
             SetPrivateField(actionListItem, "checkIcon", checkIcon);
 
-            if (!RootObject.Instance)
+            SetStaticPrivateProperty(typeof(LearningExperienceEngine.LearningExperienceEngine), "Instance", null);
+            lee = GenerateGameObjectWithComponent<LearningExperienceEngine.LearningExperienceEngine>("LearningExperienceEngine");
+            SetPrivateField(lee, "_brandManager", GenerateGameObjectWithComponent<BrandManager>("BrandManager"));
+            CallPrivateMethod(lee, "Awake");
+        }
+
+        [TearDown]
+        public void TearDown()
+        {
+            SetStaticPrivateProperty(typeof(LearningExperienceEngine.LearningExperienceEngine), "Instance", null);
+            if (lee != null)
             {
-                rootObject = GenerateGameObjectWithComponent<RootObject>("root");
-                CallPrivateMethod(rootObject, "Awake");
-                CallPrivateMethod(rootObject, "Initialization");
-            }
-            else
-            {
-                rootObject = RootObject.Instance;
+                Object.DestroyImmediate(lee.gameObject);
+                lee = null;
             }
         }
 
@@ -221,7 +225,16 @@ namespace Tests
 
         private static void SetPrivateProperty<T>(object obj, string propertyName, T value)
         {
-            obj.GetType().GetProperty(propertyName)?.SetValue(obj, value);
+            var prop = obj.GetType().GetProperty(propertyName, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+            var setter = prop?.GetSetMethod(true);
+            Assert.IsNotNull(setter, $"Could not find setter for property '{propertyName}' on {obj.GetType().Name}.");
+            setter.Invoke(obj, new object[] { value });
+        }
+
+        private static void SetStaticPrivateProperty(System.Type type, string propertyName, object value)
+        {
+            var prop = type.GetProperty(propertyName, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);
+            prop?.GetSetMethod(true)?.Invoke(null, new[] { value });
         }
 
         private static void CallPrivateMethod(object obj, string methodName, params object[] parameters)

@@ -33,7 +33,7 @@ namespace MirageXR
         /// <param name="text">Text to be spoken.</param>
         public static void Speak(string text)
         {
-            maggieManager.Speak(text);
+            maggieManager?.Speak(text);
         }
 
         /// <summary>
@@ -41,7 +41,7 @@ namespace MirageXR
         /// </summary>
         public static void ActivityReady()
         {
-            maggieManager.ActivityReady();
+            maggieManager?.ActivityReady();
         }
 
         /// <summary>
@@ -49,7 +49,7 @@ namespace MirageXR
         /// </summary>
         public static void Ok()
         {
-            maggieManager.Ok();
+            maggieManager?.Ok();
         }
 
         /// <summary>
@@ -57,12 +57,12 @@ namespace MirageXR
         /// </summary>
         public static void Error()
         {
-            maggieManager.Error();
+            maggieManager?.Error();
         }
 
         public static void Stop()
         {
-            maggieManager.Stop();
+            maggieManager?.Stop();
         }
     }
 }
