@@ -666,7 +666,7 @@ namespace MirageXR.View
 
         private static bool IsMobileUi()
         {
-            return RootObject.Instance?.PlatformManager?.GetUiType() == UiType.Mobile;
+            return RootObject.Instance?.PlatformManager?.GetUiType() == UiType.Screen;
         }
 
         private void ReleaseRenderTexture()

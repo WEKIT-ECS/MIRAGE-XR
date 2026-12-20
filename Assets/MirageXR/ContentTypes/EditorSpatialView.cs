@@ -8,7 +8,7 @@ namespace MirageXR
 {
     public abstract class EditorSpatialView : PopupBase
     {
-        [SerializeField] private Button _btnAccept;
+        [SerializeField] protected Button _btnAccept;
         [SerializeField] private Button _btnClose;
 
         protected Content Content;
