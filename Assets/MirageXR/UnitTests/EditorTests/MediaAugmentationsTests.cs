@@ -597,5 +597,76 @@ namespace MirageXR.UnitTests
                 Assert.IsTrue(spatialPrefab.Contains($"{field}: {{fileID: "), $"Spatial PostItEditor missing {field}");
             }
         }
+
+        [Test]
+        public void EditorSpatialView_TryToGetArguments_FindsContentInSingleOrMultiArgs()
+        {
+            const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+            var contentField = typeof(EditorSpatialView).GetField("Content", flags);
+            var isUpdateField = typeof(EditorSpatialView).GetField("IsContentUpdate", flags);
+            Assert.NotNull(contentField);
+            Assert.NotNull(isUpdateField);
+
+            var postIt = new Content<PostItContentData>
+            {
+                Id = Guid.NewGuid(),
+                Type = ContentType.PostIt,
+                ContentData = new PostItContentData { Text = "Spatial note" }
+            };
+
+            var go = new GameObject("SpatialEditorArgsTest");
+            try
+            {
+                var editor = go.AddComponent<PostItEditorSpatialView>();
+                var method = typeof(EditorSpatialView).GetMethod("TryToGetArguments", flags);
+                Assert.NotNull(method);
+
+                // Single Content arg
+                Assert.IsTrue((bool)method.Invoke(editor, new object[] { new object[] { postIt } }));
+                Assert.AreSame(postIt, contentField.GetValue(editor));
+                Assert.IsTrue((bool)isUpdateField.GetValue(editor));
+
+                // Multi-arg with extra leading object (e.g. step + content)
+                Assert.IsTrue((bool)method.Invoke(editor, new object[] { new object[] { "extra", postIt } }));
+                Assert.AreSame(postIt, contentField.GetValue(editor));
+                Assert.IsTrue((bool)isUpdateField.GetValue(editor));
+
+                // No Content resets state to create mode
+                Assert.IsTrue((bool)method.Invoke(editor, new object[] { new object[] { } }));
+                Assert.IsNull(contentField.GetValue(editor));
+                Assert.IsFalse((bool)isUpdateField.GetValue(editor));
+            }
+            finally
+            {
+                Object.DestroyImmediate(go);
+            }
+        }
+
+        [Test]
+        public void SpatialEditors_AudioAndVideo_PreserveSettingsTrimCaptionsAndWirePrefabs()
+        {
+            var audioCode = File.ReadAllText("Assets/MirageXR/ContentTypes/Audio/Editors/Spatial/AudioEditorSpatialView.cs");
+            Assert.IsTrue(audioCode.Contains("Mathf.Clamp(_currentRangeValue, MIN_RANGE, MAX_RANGE)"), "AudioEditorSpatialView must save _currentRangeValue, not _sliderPlayer.value");
+            Assert.IsFalse(audioCode.Contains("SoundRange = _sliderPlayer.value"), "AudioEditorSpatialView must not save _sliderPlayer.value to SoundRange");
+            Assert.IsTrue(audioCode.Contains("string.IsNullOrWhiteSpace(caption) ? null : caption.Trim()"), "AudioEditorSpatialView must trim/null whitespace-only captions");
+            Assert.IsTrue(audioCode.Contains("shouldUploadNewFile"), "AudioEditorSpatialView must avoid re-uploading unchanged audio files");
+
+            var audioPrefab = File.ReadAllText("Assets/MirageXR/ContentTypes/Audio/Editors/Spatial/AudioEditor_Spatial.prefab");
+            Assert.IsTrue(audioPrefab.Contains("_captionInputField: {fileID: "), "AudioEditor_Spatial.prefab missing _captionInputField");
+            Assert.IsTrue(audioPrefab.Contains("_btnGenerateCaption: {fileID: "), "AudioEditor_Spatial.prefab missing _btnGenerateCaption");
+
+            var videoCode = File.ReadAllText("Assets/MirageXR/ContentTypes/Video/Editors/Spatial/VideoEditorSpatialView.cs");
+            Assert.IsTrue(videoCode.Contains("IsFullscreen = _isFullscreen;"), "VideoEditorSpatialView must preserve _isFullscreen");
+            Assert.IsFalse(videoCode.Contains("IsFullscreen = false;"), "VideoEditorSpatialView must not hardcode IsFullscreen = false");
+            Assert.IsTrue(videoCode.Contains("string.IsNullOrWhiteSpace(caption) ? null : caption.Trim()"), "VideoEditorSpatialView must trim/null whitespace-only captions");
+
+            var videoPrefab = File.ReadAllText("Assets/MirageXR/ContentTypes/Video/Editors/Spatial/VideoEditorSpatial.prefab");
+            Assert.IsTrue(videoPrefab.Contains("_toggleFullscreen: {fileID: "), "VideoEditorSpatial.prefab missing _toggleFullscreen");
+
+            var videoViewCode = File.ReadAllText("Assets/MirageXR/View/Content/VideoContentView.cs");
+            Assert.IsTrue(videoViewCode.Contains("UpdateSpatialFullscreenPose"), "VideoContentView must position Spatial fullscreen in front of camera");
+            Assert.IsTrue(videoViewCode.Contains("RenderMode.WorldSpace"), "VideoContentView must use WorldSpace canvas for Spatial fullscreen");
+            Assert.IsTrue(videoViewCode.Contains("TrackedDeviceGraphicRaycaster"), "VideoContentView Spatial fullscreen must include TrackedDeviceGraphicRaycaster");
+        }
     }
 }

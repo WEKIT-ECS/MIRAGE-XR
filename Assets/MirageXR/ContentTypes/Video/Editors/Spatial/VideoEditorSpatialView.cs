@@ -27,6 +27,7 @@ namespace MirageXR
         [Header("Video Settings Toggles")]
         [SerializeField] private Toggle _toggleAutoPlay;
         [SerializeField] private Toggle _toggleMute;
+        [SerializeField] private Toggle _toggleFullscreen;
         [SerializeField] private Toggle _toggleBillboard;
         [SerializeField] private Toggle _togglePerspectivePlacement;
         [Space]
@@ -50,6 +51,7 @@ namespace MirageXR
 
         private bool _autoPlay = true;
         private bool _isMuted;
+        private bool _isFullscreen;
         private bool _isBillboarded = true;
         private bool _isPerspectivePlaced;
         private string _caption = string.Empty;
@@ -65,6 +67,7 @@ namespace MirageXR
             {
                 _autoPlay = _videoContent.ContentData.AutoPlay;
                 _isMuted = _videoContent.ContentData.IsMuted;
+                _isFullscreen = _videoContent.ContentData.IsFullscreen;
                 _isBillboarded = _videoContent.ContentData.IsBillboarded;
                 _isPerspectivePlaced = _videoContent.ContentData.IsPerspectivePlaced;
                 _caption = _videoContent.ContentData.Caption ?? string.Empty;
@@ -85,6 +88,7 @@ namespace MirageXR
 
             WireToggle(_toggleAutoPlay, _autoPlay, val => _autoPlay = val);
             WireToggle(_toggleMute, _isMuted, OnMuteToggleChanged);
+            WireToggle(_toggleFullscreen, _isFullscreen, val => _isFullscreen = val);
             WireToggle(_toggleBillboard, _isBillboarded, OnBillboardToggleChanged);
             WireToggle(_togglePerspectivePlacement, _isPerspectivePlaced, OnPerspectiveToggleChanged);
 
@@ -274,10 +278,11 @@ namespace MirageXR
                 _videoContent.ContentData.SoundRange = 1f;
                 _videoContent.ContentData.AutoPlay = _autoPlay;
                 _videoContent.ContentData.IsMuted = _isMuted;
-                _videoContent.ContentData.IsFullscreen = false;
+                _videoContent.ContentData.IsFullscreen = _isFullscreen;
                 _videoContent.ContentData.IsBillboarded = _isBillboarded && !_isPerspectivePlaced;
                 _videoContent.ContentData.IsPerspectivePlaced = _isPerspectivePlaced;
-                _videoContent.ContentData.Caption = _captionInputField != null ? _captionInputField.text : _caption;
+                var caption = _captionInputField != null ? _captionInputField.text : _caption;
+                _videoContent.ContentData.Caption = string.IsNullOrWhiteSpace(caption) ? null : caption.Trim();
 
                 if (shouldUploadNewFile)
                 {

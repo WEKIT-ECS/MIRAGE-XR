@@ -7,6 +7,7 @@ using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 using UnityEngine.Video;
+using UnityEngine.XR.Interaction.Toolkit.UI;
 
 namespace MirageXR.View
 {
@@ -23,6 +24,10 @@ namespace MirageXR.View
         private const int MinRenderTextureDimension = 64;
         private const float DefaultDisplayHeight = 0.5f;
         private const float ControlsVerticalMargin = 0.06f;
+        private const float SpatialFullscreenDistance = 1.6f;
+        private const float SpatialFullscreenScale = 0.001f;
+        private const float SpatialFullscreenWidth = 1600f;
+        private const float SpatialFullscreenHeight = 1000f;
 
         [SerializeField] private VideoPlayer videoPlayer;
         [SerializeField] private AudioSource audioSource;
@@ -126,7 +131,7 @@ namespace MirageXR.View
 
             if (buttonFullscreen != null)
             {
-                buttonFullscreen.gameObject.SetActive(IsMobileUi() && !IsEditModeActive());
+                buttonFullscreen.gameObject.SetActive(!IsEditModeActive());
             }
         }
 
@@ -436,7 +441,7 @@ namespace MirageXR.View
             {
                 _hasPlayedOnce = true;
                 videoPlayer.Play();
-                if (_isFullscreenDefault && IsMobileUi() && !IsEditModeActive())
+                if (_isFullscreenDefault && !IsEditModeActive())
                 {
                     OpenFullscreen();
                 }
@@ -527,6 +532,7 @@ namespace MirageXR.View
             }
 
             UpdatePlaybackProgressAndCaptions();
+            UpdateSpatialFullscreenPose();
         }
 
         private void UpdatePlaybackProgressAndCaptions()
@@ -592,14 +598,14 @@ namespace MirageXR.View
         {
             if (buttonFullscreen != null)
             {
-                buttonFullscreen.gameObject.SetActive(IsMobileUi() && !isEditMode);
+                buttonFullscreen.gameObject.SetActive(!isEditMode);
             }
 
             if (isEditMode)
             {
                 CloseFullscreen();
             }
-            else if (isActiveAndEnabled && _isPrepared && _isFullscreenDefault && IsMobileUi())
+            else if (isActiveAndEnabled && _isPrepared && _isFullscreenDefault)
             {
                 OpenFullscreen();
             }
@@ -607,7 +613,7 @@ namespace MirageXR.View
 
         public void OpenFullscreen()
         {
-            if (!IsMobileUi() || IsEditModeActive() || _renderTexture == null)
+            if (IsEditModeActive() || _renderTexture == null)
             {
                 return;
             }
@@ -620,7 +626,27 @@ namespace MirageXR.View
             _fullscreenRawImage.texture = _renderTexture;
             _fullscreenAspectFitter.aspectRatio = _naturalAspect;
             _fullscreenOverlay.SetActive(true);
+            UpdateSpatialFullscreenPose();
             UpdateControlIcons();
+        }
+
+        private void UpdateSpatialFullscreenPose()
+        {
+            if (_fullscreenOverlay == null || !_fullscreenOverlay.activeSelf || IsMobileUi())
+            {
+                return;
+            }
+
+            var cam = _camera != null ? _camera : (RootObject.Instance?.BaseCamera ?? Camera.main);
+            if (cam == null)
+            {
+                return;
+            }
+
+            var camTransform = cam.transform;
+            _fullscreenOverlay.transform.SetPositionAndRotation(
+                camTransform.position + camTransform.forward * SpatialFullscreenDistance,
+                camTransform.rotation);
         }
 
         public void CloseFullscreen()
@@ -633,15 +659,32 @@ namespace MirageXR.View
 
         private void CreateFullscreenOverlay()
         {
-            _fullscreenOverlay = new GameObject("VideoFullscreenOverlay", typeof(RectTransform), typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
-            var canvas = _fullscreenOverlay.GetComponent<Canvas>();
-            canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-            canvas.sortingOrder = 100;
+            var isMobile = IsMobileUi();
+            _fullscreenOverlay = isMobile
+                ? new GameObject("VideoFullscreenOverlay", typeof(RectTransform), typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster))
+                : new GameObject("VideoFullscreenOverlay", typeof(RectTransform), typeof(Canvas), typeof(GraphicRaycaster), typeof(TrackedDeviceGraphicRaycaster));
 
-            var scaler = _fullscreenOverlay.GetComponent<CanvasScaler>();
-            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-            scaler.referenceResolution = new Vector2(1080, 1920);
-            scaler.matchWidthOrHeight = 0.5f;
+            var canvas = _fullscreenOverlay.GetComponent<Canvas>();
+            if (isMobile)
+            {
+                canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+                canvas.sortingOrder = 100;
+
+                var scaler = _fullscreenOverlay.GetComponent<CanvasScaler>();
+                scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+                scaler.referenceResolution = new Vector2(1080, 1920);
+                scaler.matchWidthOrHeight = 0.5f;
+            }
+            else
+            {
+                canvas.renderMode = RenderMode.WorldSpace;
+                canvas.worldCamera = _camera != null ? _camera : (RootObject.Instance?.BaseCamera ?? Camera.main);
+                canvas.sortingOrder = 100;
+                _fullscreenOverlay.transform.SetParent(null, false);
+                var overlayRect = _fullscreenOverlay.GetComponent<RectTransform>();
+                overlayRect.sizeDelta = new Vector2(SpatialFullscreenWidth, SpatialFullscreenHeight);
+                overlayRect.localScale = Vector3.one * SpatialFullscreenScale;
+            }
 
             // Dark letterbox background
             var bgGo = new GameObject("Background", typeof(RectTransform), typeof(Image));
