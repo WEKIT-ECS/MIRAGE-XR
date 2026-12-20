@@ -10,6 +10,7 @@ namespace Tests
     {
         private const string SpatialPrefabPath = "Assets/MirageXR/ContentTypes/VirtualInstructor/Resources/VI_Control_Panel.prefab";
         private const string MobilePrefabPath = "Assets/MirageXR/Design/MobileUI/Prefabs/ActivityView.prefab";
+        private const string MobileInstructorEditorPrefabPath = "Assets/MirageXR/ContentTypes/VirtualInstructor/Editors/Mobile/VirtualInstructorEditor.prefab";
 
         [Test]
         public void FormatStatusText_CoversAllRealtimeStatusesAndMuting()
@@ -61,6 +62,17 @@ namespace Tests
             Assert.IsTrue(statusLabel.transform.IsChildOf(livePanel.transform));
             Assert.AreNotSame(btnRecord, btnUnmute);
             Assert.AreNotSame(btnSend, btnMute);
+
+            bool hasTrackedDeviceRaycaster = false;
+            foreach (var comp in prefab.GetComponents<Component>())
+            {
+                if (comp != null && comp.GetType().Name == "TrackedDeviceGraphicRaycaster")
+                {
+                    hasTrackedDeviceRaycaster = true;
+                    break;
+                }
+            }
+            Assert.IsTrue(hasTrackedDeviceRaycaster, "VI_Control_Panel WorldSpace Canvas must have TrackedDeviceGraphicRaycaster for XR input.");
         }
 
         [Test]
@@ -99,9 +111,41 @@ namespace Tests
             Assert.AreNotSame(btnRecord, btnUnmute);
             Assert.AreNotSame(btnSend, btnMute);
 
-            // Legacy Record/Send buttons must not have Inspector SetActive overrides fighting Live Voice UI.
+            // Legacy Record/Send/Cancel buttons must not have Inspector SetActive overrides fighting script UI state.
             Assert.AreEqual(0, btnRecord.onClick.GetPersistentEventCount(), "_btnRecord should have 0 persistent Inspector m_OnClick calls.");
             Assert.AreEqual(0, btnSend.onClick.GetPersistentEventCount(), "_btnSendRecord should have 0 persistent Inspector m_OnClick calls.");
+            var btnCancel = so.FindProperty("_btnCancelRecording")?.objectReferenceValue as Button;
+            Assert.IsNotNull(btnCancel, "_btnCancelRecording must be wired on Mobile ActivityView");
+            Assert.AreEqual(0, btnCancel.onClick.GetPersistentEventCount(), "_btnCancelRecording (Loading) should have 0 persistent Inspector m_OnClick calls.");
+        }
+
+        [Test]
+        public void MobileVirtualInstructorEditorPrefab_HasAllOptionTogglesExplicitlyWired()
+        {
+            var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(MobileInstructorEditorPrefabPath);
+            Assert.IsNotNull(prefab, $"Could not load {MobileInstructorEditorPrefabPath}");
+
+            var editor = prefab.GetComponent<VirtualInstructorViewMobile>();
+            Assert.IsNotNull(editor, "VirtualInstructorViewMobile component missing on Mobile editor prefab");
+
+            var so = new SerializedObject(editor);
+            string[] toggleProps =
+            {
+                "_togglePersistentThread",
+                "_toggleLiveVoice",
+                "_toggleStartConversation",
+                "_toggleFollowUser",
+                "_toggleEyesFollowUser",
+                "_toggleStandOnFloorPlane"
+            };
+
+            var seen = new System.Collections.Generic.HashSet<Toggle>();
+            foreach (string propName in toggleProps)
+            {
+                var toggle = so.FindProperty(propName)?.objectReferenceValue as Toggle;
+                Assert.IsNotNull(toggle, $"{propName} must be explicitly wired on VirtualInstructorEditor.prefab");
+                Assert.IsTrue(seen.Add(toggle), $"{propName} must reference a distinct Toggle component");
+            }
         }
     }
 }
