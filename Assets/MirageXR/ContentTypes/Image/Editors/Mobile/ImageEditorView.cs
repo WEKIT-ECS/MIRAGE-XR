@@ -189,7 +189,6 @@ public class ImageEditorView : PopupEditorBase
             {
                 _imageCaption = generated.Trim();
                 if (_captionText != null) _captionText.text = _imageCaption;
-                if (_captionPreview != null) _captionPreview.text = _imageCaption;
             }
             else
             {
