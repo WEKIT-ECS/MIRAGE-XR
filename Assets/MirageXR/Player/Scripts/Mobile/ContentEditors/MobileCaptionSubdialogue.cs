@@ -8,7 +8,7 @@ namespace MirageXR
 {
     /// <summary>
     /// Reusable controller for the mobile "Add captions &gt;" subdialogue shared by Audio and Video editors.
-    /// Drives pre-nested instances of <c>ImageCaptionEditor_v2.prefab</c> (with <c>Btn_GenerateCaption</c> above <c>Donebtn</c>)
+    /// Drives pre-nested instances of <c>CaptionEditor_v2.prefab</c> (with <c>Btn_GenerateCaption</c> above <c>Donebtn</c>)
     /// and <c>ImageCaptionPreview_v2.prefab</c> wired directly in each editor prefab.
     /// </summary>
     public sealed class MobileCaptionSubdialogue

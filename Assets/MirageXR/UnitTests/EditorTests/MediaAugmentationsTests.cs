@@ -254,12 +254,14 @@ namespace MirageXR.UnitTests
             var settingsBlock = imageText.Substring(settingsIdx, Math.Min(500, imageText.Length - settingsIdx));
             Assert.IsTrue(settingsBlock.Contains("m_Father: {fileID: 1796892249489803945}"), "ImageSettingsGroup m_Father must be BottomPanel");
             Assert.IsFalse(settingsBlock.Contains("3755888453489142029"), "Btn_GenerateCaption must not remain under ImageSettingsGroup");
-            Assert.IsTrue(imageText.Contains("m_CorrespondingSourceObject: {fileID: 900100005, guid: 020172682f826d24bb56676e30e8ab04,"), "ImageEditor must reference shared Btn_GenerateCaption on ImageCaptionEditor_v2");
+            Assert.IsTrue(imageText.Contains("m_CorrespondingSourceObject: {fileID: 900100005, guid: 020172682f826d24bb56676e30e8ab04,"), "ImageEditor must reference shared Btn_GenerateCaption on CaptionEditor_v2");
 
-            // Shared ImageCaptionEditor_v2.prefab must contain Btn_GenerateCaption between CaptionText and Donebtn
-            var capText = File.ReadAllText("Assets/MirageXR/ContentTypes/Image/Editors/Mobile/NewUI/ImageCaptionEditor_v2.prefab");
+            // Shared CaptionEditor_v2.prefab must contain Btn_GenerateCaption between CaptionText and Donebtn
+            var capText = File.ReadAllText("Assets/MirageXR/ContentTypes/Image/Editors/Mobile/NewUI/CaptionEditor_v2.prefab");
+            Assert.IsTrue(capText.Contains("m_text: Add caption"), "CaptionEditor_v2 title should be 'Add caption'");
+            Assert.IsFalse(capText.Contains("m_text: Add image caption"), "CaptionEditor_v2 title should not say 'Add image caption'");
             var capBottomIdx = capText.IndexOf("--- !u!224 &1796892249489803945", StringComparison.Ordinal);
-            Assert.GreaterOrEqual(capBottomIdx, 0, "Missing ImageCaptionEditor_v2 BottomPanel");
+            Assert.GreaterOrEqual(capBottomIdx, 0, "Missing CaptionEditor_v2 BottomPanel");
             var capBottomBlock = capText.Substring(capBottomIdx, Math.Min(600, capText.Length - capBottomIdx));
             var inputPos = capBottomBlock.IndexOf("4165650929622821193", StringComparison.Ordinal);
             var genPos = capBottomBlock.IndexOf("900100002", StringComparison.Ordinal);
@@ -290,9 +292,9 @@ namespace MirageXR.UnitTests
 
         private static void AssertNestedCaptionSubdialogues(string prefabText, string label)
         {
-            Assert.IsTrue(prefabText.Contains("m_SourcePrefab: {fileID: 100100000, guid: 020172682f826d24bb56676e30e8ab04, type: 3}"), $"{label} must embed ImageCaptionEditor_v2 prefab instance");
+            Assert.IsTrue(prefabText.Contains("m_SourcePrefab: {fileID: 100100000, guid: 020172682f826d24bb56676e30e8ab04, type: 3}"), $"{label} must embed CaptionEditor_v2 prefab instance");
             Assert.IsTrue(prefabText.Contains("m_SourcePrefab: {fileID: 100100000, guid: 1ee4ff6d62bc0b24c9193c7dca14ab4b, type: 3}"), $"{label} must embed ImageCaptionPreview_v2 prefab instance");
-            Assert.IsTrue(System.Text.RegularExpressions.Regex.IsMatch(prefabText, @"target: \{fileID: 8371701705238998898, guid: 020172682f826d24bb56676e30e8ab04,\s*type: 3\}\s*propertyPath: m_IsActive\s*value: 0\b"), $"{label} ImageCaptionEditor_v2 must start inactive");
+            Assert.IsTrue(System.Text.RegularExpressions.Regex.IsMatch(prefabText, @"target: \{fileID: 8371701705238998898, guid: 020172682f826d24bb56676e30e8ab04,\s*type: 3\}\s*propertyPath: m_IsActive\s*value: 0\b"), $"{label} CaptionEditor_v2 must start inactive");
             Assert.IsTrue(System.Text.RegularExpressions.Regex.IsMatch(prefabText, @"target: \{fileID: 8371701705238998898, guid: 1ee4ff6d62bc0b24c9193c7dca14ab4b,\s*type: 3\}\s*propertyPath: m_IsActive\s*value: 0\b"), $"{label} ImageCaptionPreview_v2 must start inactive");
             Assert.IsFalse(prefabText.Contains("_captionEditorPrefab:"), $"{label} must not reference _captionEditorPrefab");
             Assert.IsFalse(prefabText.Contains("_captionPreviewPrefab:"), $"{label} must not reference _captionPreviewPrefab");
