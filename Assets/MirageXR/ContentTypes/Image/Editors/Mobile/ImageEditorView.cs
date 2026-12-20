@@ -313,12 +313,14 @@ public class ImageEditorView : PopupEditorBase
                 }
             }
 
-            if (!IsContentUpdate && _hintPrefab != null && !LearningExperienceEngine.UserSettings.dontShowNewAugmentationHint)
-            {
-                PopupsViewer.Instance.Show(_hintPrefab);
-            }
-
+            var showHint = !IsContentUpdate && _hintPrefab != null && !LearningExperienceEngine.UserSettings.dontShowNewAugmentationHint;
+            var hintPrefab = _hintPrefab;
             Close();
+
+            if (showHint)
+            {
+                PopupsViewer.Instance.Show(hintPrefab);
+            }
         }
         finally
         {

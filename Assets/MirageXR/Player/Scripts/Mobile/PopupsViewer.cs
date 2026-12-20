@@ -65,21 +65,23 @@ public class PopupsViewer : MonoBehaviour
 
     private void UpdateView()
     {
-        if (_stack.Count == 0)
+        while (_stack.Count > 0)
         {
-            _btnBackground.gameObject.SetActive(false);
+            var popup = _stack.Peek();
+            if (popup == null || popup.isMarkedToDelete)
+            {
+                _stack.Pop();
+                DestroyPopup(popup);
+                continue;
+            }
+
+            ShowPopup(popup);
             return;
         }
 
-        var popup = _stack.Peek();
-        if (popup.isMarkedToDelete)
+        if (_btnBackground != null)
         {
-            popup.Close();
-            UpdateView();
-        }
-        else
-        {
-            ShowPopup(popup);
+            _btnBackground.gameObject.SetActive(false);
         }
     }
 
@@ -87,9 +89,12 @@ public class PopupsViewer : MonoBehaviour
     {
         popup.gameObject.SetActive(true);
         popup.transform.SetAsLastSibling();
-        var lastSiblingIndex = popup.transform.GetSiblingIndex();
-        _btnBackground.transform.SetSiblingIndex(lastSiblingIndex - 1);
-        _btnBackground.gameObject.SetActive(popup.showBackground);
+        if (_btnBackground != null)
+        {
+            var lastSiblingIndex = popup.transform.GetSiblingIndex();
+            _btnBackground.transform.SetSiblingIndex(Mathf.Max(0, lastSiblingIndex - 1));
+            _btnBackground.gameObject.SetActive(popup.showBackground);
+        }
     }
 
     private void OnOutTap()
@@ -118,8 +123,25 @@ public class PopupsViewer : MonoBehaviour
 
         if (_stack.Peek() == popup)
         {
-            Destroy(_stack.Pop().gameObject);
+            DestroyPopup(_stack.Pop());
             UpdateView();
+        }
+    }
+
+    private static void DestroyPopup(PopupBase popup)
+    {
+        if (popup == null)
+        {
+            return;
+        }
+
+        if (Application.isPlaying)
+        {
+            Destroy(popup.gameObject);
+        }
+        else
+        {
+            DestroyImmediate(popup.gameObject);
         }
     }
 }

@@ -1,9 +1,11 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
 using LearningExperienceEngine.DataModel;
 using NUnit.Framework;
 using UnityEngine;
+using UnityEngine.UI;
 using Object = UnityEngine.Object;
 
 namespace MirageXR.UnitTests
@@ -180,6 +182,58 @@ namespace MirageXR.UnitTests
             var noContentArg = InvokeTryToGetArguments((object)null);
             Assert.IsNull(noContentArg.content);
             Assert.IsFalse(noContentArg.isUpdate);
+        }
+
+        private class TestPopupBottom : PopupBase
+        {
+            protected override bool TryToGetArguments(params object[] args) => true;
+        }
+
+        private class TestPopupTop : PopupBase
+        {
+            protected override bool TryToGetArguments(params object[] args) => true;
+        }
+
+        [Test]
+        public void PopupsViewer_ClosingMarkedPopupUnderTopPopup_DoesNotRecurseInfinitely()
+        {
+            const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+            var bgField = typeof(PopupsViewer).GetField("_btnBackground", flags);
+            var stackField = typeof(PopupsViewer).GetField("_stack", flags);
+            Assert.NotNull(bgField);
+            Assert.NotNull(stackField);
+
+            var viewerGo = new GameObject("PopupsViewerTest", typeof(RectTransform));
+            var bgGo = new GameObject("Background", typeof(RectTransform), typeof(Button));
+            bgGo.transform.SetParent(viewerGo.transform, false);
+            var bottomPrefabGo = new GameObject("BottomPrefab", typeof(RectTransform));
+            var topPrefabGo = new GameObject("TopPrefab", typeof(RectTransform));
+
+            try
+            {
+                var viewer = viewerGo.AddComponent<PopupsViewer>();
+                bgField.SetValue(viewer, bgGo.GetComponent<Button>());
+
+                var bottomPrefab = bottomPrefabGo.AddComponent<TestPopupBottom>();
+                var topPrefab = topPrefabGo.AddComponent<TestPopupTop>();
+
+                var bottom = viewer.Show(bottomPrefab);
+                var top = viewer.Show(topPrefab);
+
+                // Simulate VideoEditorView/ImageEditorView calling Show(hint) before Close()
+                bottom.Close();
+                top.Close();
+
+                var stack = (Stack<PopupBase>)stackField.GetValue(viewer);
+                Assert.AreEqual(0, stack.Count);
+                Assert.IsFalse(bgGo.activeSelf);
+            }
+            finally
+            {
+                Object.DestroyImmediate(topPrefabGo);
+                Object.DestroyImmediate(bottomPrefabGo);
+                Object.DestroyImmediate(viewerGo);
+            }
         }
     }
 }
