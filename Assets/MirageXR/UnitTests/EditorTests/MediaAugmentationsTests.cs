@@ -343,5 +343,28 @@ namespace MirageXR.UnitTests
                 Assert.IsFalse(prefabText.Contains($"{field}: {{fileID: 0}}"), $"{label} {field} must be wired to a non-zero fileID");
             }
         }
+
+        [Test]
+        public void MobileMediaEditorPrefabs_UseCompactToggleSizes()
+        {
+            foreach (var (label, path, expectedCount) in new[]
+            {
+                ("VideoEditor", "Assets/MirageXR/ContentTypes/Video/Editors/Mobile/VideoEditor.prefab", 5),
+                ("ImageEditor", "Assets/MirageXR/ContentTypes/Image/Editors/Mobile/ImageEditor.prefab", 2),
+            })
+            {
+                var text = File.ReadAllText(path);
+                Assert.IsFalse(text.Contains("133.37"), $"{label} must not keep oversized 133.37 Toggle Item height");
+                Assert.AreEqual(expectedCount, System.Text.RegularExpressions.Regex.Matches(text, @"target: \{fileID: 541465792810129621, guid: 7cb11a5296227c243a8b34c4c8f0763a,\s*type: 3\}\s*propertyPath: m_SizeDelta\.y\s*value: 75\b").Count, $"{label} Toggle Item height must be 75");
+                Assert.AreEqual(expectedCount, System.Text.RegularExpressions.Regex.Matches(text, @"target: \{fileID: 8137587164883784159, guid: 7cb11a5296227c243a8b34c4c8f0763a,\s*type: 3\}\s*propertyPath: m_LocalScale\.x\s*value: 0\.7\b").Count, $"{label} Toggle switch scale X must be 0.7");
+                Assert.AreEqual(expectedCount, System.Text.RegularExpressions.Regex.Matches(text, @"target: \{fileID: 8393846244850560768, guid: 7cb11a5296227c243a8b34c4c8f0763a,\s*type: 3\}\s*propertyPath: m_fontSize\s*value: 32\b").Count, $"{label} Toggle label fontSize must be 32");
+            }
+
+            var audioText = File.ReadAllText("Assets/MirageXR/ContentTypes/Audio/Editors/Mobile/AudioEditor.prefab");
+            Assert.AreEqual(3, System.Text.RegularExpressions.Regex.Matches(audioText, @"target: \{fileID: 2627964235497976040, guid: 2d5259a1589303e46990babb5e689f37,\s*type: 3\}\s*propertyPath: m_SizeDelta\.x\s*value: 80\b").Count, "AudioEditor toggles width must be 80");
+            Assert.AreEqual(3, System.Text.RegularExpressions.Regex.Matches(audioText, @"target: \{fileID: 2627964235497976040, guid: 2d5259a1589303e46990babb5e689f37,\s*type: 3\}\s*propertyPath: m_SizeDelta\.y\s*value: 50\b").Count, "AudioEditor toggles height must be 50");
+            Assert.AreEqual(3, System.Text.RegularExpressions.Regex.Matches(audioText, @"target: \{fileID: 8778144367825007800, guid: 2d5259a1589303e46990babb5e689f37,\s*type: 3\}\s*propertyPath: m_SizeDelta\.x\s*value: 46\b").Count, "AudioEditor toggle handle width must be 46");
+            Assert.AreEqual(3, System.Text.RegularExpressions.Regex.Matches(audioText, @"target: \{fileID: 8778144367825007800, guid: 2d5259a1589303e46990babb5e689f37,\s*type: 3\}\s*propertyPath: m_AnchoredPosition\.x\s*value: -14\b").Count, "AudioEditor toggle handle X offset must be -14");
+        }
     }
 }
