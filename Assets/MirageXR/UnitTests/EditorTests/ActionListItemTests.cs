@@ -1,4 +1,4 @@
-﻿using LearningExperienceEngine;
+using LearningExperienceEngine;
 using System.Reflection;
 using MirageXR;
 using NUnit.Framework;
