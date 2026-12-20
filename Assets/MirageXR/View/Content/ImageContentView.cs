@@ -12,6 +12,10 @@ namespace MirageXR.View
     {
         private const string ImageFileName = "image.jpg";
         private const float ScaleZ = 0.05f;
+        private const float CaptionVerticalMargin = 0.06f;
+        private const float CaptionPaddingX = 0.12f;
+        private const float CaptionPaddingY = 0.06f;
+        private const float CaptionFontSize = 0.65f;
 
         [SerializeField] private MeshRenderer meshRenderer;
         [SerializeField] private SpriteRenderer spriteRenderer;
@@ -21,6 +25,9 @@ namespace MirageXR.View
         private Sprite _sprite;
         private Camera _camera;
         private bool _isBillboarded;
+        private bool _isPerspectivePlaced;
+        private SpriteRenderer _captionBackdrop;
+        private Sprite _backdropSprite;
 
         protected override async UniTask InitializeContentAsync(Content content)
         {
@@ -42,17 +49,9 @@ namespace MirageXR.View
         protected override void InitializeBoxCollider()
         {
             base.InitializeBoxCollider();
-
-            //BoundsControl.BoundsOverride = BoxCollider;
             BoxCollider.center = Vector3.zero;
             BoxCollider.size = Vector3.one;
         }
-
-        /*protected override void OnScaleStopped()
-        {
-            transform.localScale = new Vector3(transform.localScale.x, transform.localScale.y, ScaleZ);
-            base.OnScaleStopped();
-        }*/
 
         protected override async UniTask OnContentUpdatedAsync(Content content)
         {
@@ -87,7 +86,7 @@ namespace MirageXR.View
             var folderPath = RootObject.Instance.LEE.AssetsManager.GetContentFileFolderPath(activityId, content.Id, content.ContentData.Image.Id);
             var imagePath = Path.Combine(folderPath, ImageFileName);
 
-           if (!File.Exists(imagePath))
+            if (!File.Exists(imagePath))
             {
                 var cancellationToken = gameObject.GetCancellationTokenOnDestroy();
                 var result = await RootObject.Instance.LEE.AssetsManager.TryDownloadAssetUntilSuccessAsync(activityId, content.Id, content.ContentData.Image.Id, cancellationToken);
@@ -105,31 +104,105 @@ namespace MirageXR.View
             spriteRenderer.sprite = _sprite;
             spriteRenderer.drawMode = SpriteDrawMode.Sliced;
             spriteRenderer.size = Vector2.one;
-            //CalculateSize(_texture.width, _texture.height);
             return true;
         }
 
         private void InitializeText(Content<ImageContentData> content)
         {
-            if (!string.IsNullOrEmpty(content.ContentData.Text))
+            if (text == null)
             {
-                text.text = content.ContentData.Text;
-                text.transform.localPosition = new Vector3(0, transform.localScale.y * -0.5f, 0);
+                return;
+            }
+
+            var caption = content?.ContentData?.Text;
+            if (!string.IsNullOrWhiteSpace(caption))
+            {
+                text.gameObject.SetActive(true);
+                text.text = caption.Trim();
+                ApplyCaptionLayout();
             }
             else
             {
+                text.text = string.Empty;
                 text.gameObject.SetActive(false);
+                if (_captionBackdrop != null)
+                {
+                    _captionBackdrop.gameObject.SetActive(false);
+                }
             }
+        }
+
+        private void ApplyCaptionLayout()
+        {
+            var sx = Mathf.Max(0.05f, Mathf.Abs(transform.localScale.x));
+            var sy = Mathf.Max(0.05f, Mathf.Abs(transform.localScale.y));
+            var sz = Mathf.Max(0.01f, Mathf.Abs(transform.localScale.z));
+
+            // Compensate for non-uniform image scale so text glyphs never stretch/squash
+            var uniformWorldScale = Mathf.Clamp(Mathf.Min(sx, sy), 0.25f, 1.5f);
+            var rt = text.rectTransform;
+            rt.pivot = new Vector2(0.5f, 1.0f);
+            rt.anchorMin = new Vector2(0.5f, 0.5f);
+            rt.anchorMax = new Vector2(0.5f, 0.5f);
+
+            var localWidth = sx / uniformWorldScale;
+            rt.sizeDelta = new Vector2(localWidth, 0f);
+            rt.localScale = new Vector3(uniformWorldScale / sx, uniformWorldScale / sy, 1f / sz);
+            // Local -0.5 is always the exact bottom edge of the image regardless of transform.localScale.y
+            var marginLocalY = CaptionVerticalMargin * (uniformWorldScale / sy);
+            rt.localPosition = new Vector3(0f, -0.5f - marginLocalY, -0.02f / sz);
+
+            text.alignment = TextAlignmentOptions.Top;
+            text.enableWordWrapping = true;
+            text.fontSize = CaptionFontSize;
+            text.color = Color.white;
+            text.ForceMeshUpdate();
+
+            EnsureCaptionBackdrop();
+            if (_captionBackdrop != null)
+            {
+                var preferred = text.GetPreferredValues(text.text, localWidth, Mathf.Infinity);
+                var bgWidth = Mathf.Clamp(preferred.x + CaptionPaddingX, 0.2f, localWidth + CaptionPaddingX);
+                var bgHeight = Mathf.Max(0.12f, preferred.y + CaptionPaddingY);
+
+                _captionBackdrop.gameObject.SetActive(true);
+                _captionBackdrop.transform.localPosition = new Vector3(0f, -bgHeight * 0.5f + CaptionPaddingY * 0.1f, 0.01f);
+                _captionBackdrop.transform.localScale = Vector3.one;
+                _captionBackdrop.size = new Vector2(bgWidth, bgHeight);
+            }
+        }
+
+        private void EnsureCaptionBackdrop()
+        {
+            if (_captionBackdrop != null)
+            {
+                return;
+            }
+
+            var bgGo = new GameObject("CaptionBackdrop", typeof(SpriteRenderer));
+            bgGo.transform.SetParent(text.transform, false);
+            _captionBackdrop = bgGo.GetComponent<SpriteRenderer>();
+            _captionBackdrop.drawMode = SpriteDrawMode.Sliced;
+            _captionBackdrop.color = new Color(0f, 0f, 0f, 0.65f);
+            _captionBackdrop.sortingOrder = spriteRenderer != null ? spriteRenderer.sortingOrder + 1 : 1;
+
+            if (_backdropSprite == null)
+            {
+                var tex = Texture2D.whiteTexture;
+                _backdropSprite = Sprite.Create(tex, new Rect(0, 0, tex.width, tex.height), new Vector2(0.5f, 0.5f), tex.width);
+            }
+            _captionBackdrop.sprite = _backdropSprite;
         }
 
         private void InitializeBillboard(Content<ImageContentData> content)
         {
             _isBillboarded = content.ContentData.IsBillboarded;
+            _isPerspectivePlaced = content.ContentData.IsPerspectivePlaced;
         }
 
         private void LateUpdate()
         {
-            if (_isBillboarded)
+            if (_isBillboarded && !_isPerspectivePlaced && _camera != null)
             {
                 DoBillboarding();
             }
@@ -145,8 +218,9 @@ namespace MirageXR.View
 
         private void OnDestroy()
         {
-            Destroy(_sprite);
-            Destroy(_texture);
+            if (_backdropSprite != null) Destroy(_backdropSprite);
+            if (_sprite != null) Destroy(_sprite);
+            if (_texture != null) Destroy(_texture);
         }
     }
 }

@@ -40,20 +40,20 @@ namespace MirageXR
         private Color _colorFont = Color.black;
         private int _fontSize = DefaultFontSize;
         private bool _isBillboarded = DefaultBillboardedValue;
-        private Content<LabelContentData> _contentLabel;
+        private Content<PostItContentData> _contentPostIt;
 
         public override void Initialization(Action<PopupBase> onClose, params object[] args)
         {
             base.Initialization(onClose, args);
 
-            _contentLabel = Content as Content<LabelContentData>;
-            if (_contentLabel != null)
+            _contentPostIt = Content as Content<PostItContentData>;
+            if (_contentPostIt?.ContentData != null)
             {
-                _text = _contentLabel.ContentData.Text ?? string.Empty;
-                _colorBackground = _contentLabel.ContentData.BackgroundColor;
-                _colorFont = _contentLabel.ContentData.FontColor;
-                _fontSize = _contentLabel.ContentData.FontSize > 0 ? _contentLabel.ContentData.FontSize : DefaultFontSize;
-                _isBillboarded = _contentLabel.ContentData.IsBillboarded;
+                _text = _contentPostIt.ContentData.Text ?? string.Empty;
+                _colorBackground = _contentPostIt.ContentData.BackgroundColor;
+                _colorFont = _contentPostIt.ContentData.FontColor;
+                _fontSize = _contentPostIt.ContentData.FontSize > 0 ? _contentPostIt.ContentData.FontSize : DefaultFontSize;
+                _isBillboarded = _contentPostIt.ContentData.IsBillboarded;
             }
             else
             {
@@ -152,7 +152,16 @@ namespace MirageXR
 
         protected override void OnAccept()
         {
-            var content = CreateContent<LabelContentData>(ContentType.Label);
+            if (string.IsNullOrWhiteSpace(_text))
+            {
+                Toast.Instance?.Show("Please enter text for the note.");
+                return;
+            }
+
+            var prevLabelPosition = _contentPostIt?.ContentData?.LabelPosition ?? Vector3.zero;
+            var prevLocation = _contentPostIt?.Location;
+
+            var content = CreateContent<PostItContentData>(ContentType.PostIt);
             if (content == null)
             {
                 return;
@@ -163,6 +172,12 @@ namespace MirageXR
             content.ContentData.FontColor = _colorFont;
             content.ContentData.FontSize = _fontSize;
             content.ContentData.IsBillboarded = _isBillboarded;
+            content.ContentData.LabelPosition = prevLabelPosition;
+
+            if (IsContentUpdate && prevLocation != null)
+            {
+                content.Location = prevLocation;
+            }
 
             if (IsContentUpdate)
             {

@@ -38,10 +38,26 @@ namespace MirageXR.View
 
         private void PlayAudioClip()
         {
-            if (_audioClip != null)
+            if (_audioClip == null || audioSource == null)
             {
-                audioSource.PlayOneShot(_audioClip);
+                return;
             }
+
+            audioSource.Stop();
+            audioSource.clip = _audioClip;
+            audioSource.Play();
+        }
+
+        private void ApplyAudioSettings(Content<AudioContentData> content)
+        {
+            if (audioSource == null || content?.ContentData == null)
+            {
+                return;
+            }
+
+            audioSource.loop = content.ContentData.IsLooped;
+            audioSource.spatialBlend = content.ContentData.Is3dSound ? 1f : 0f;
+            audioSource.maxDistance = Mathf.Max(0.5f, content.ContentData.SoundRange);
         }
         
         protected override void InitializeBoxCollider() { }
@@ -60,12 +76,17 @@ namespace MirageXR.View
                 Initialized = false;
                 Initialized = await InitializeContentAsync(newContent);
             }
+            else
+            {
+                ApplyAudioSettings(newContent);
+            }
 
             await base.OnContentUpdatedAsync(content);
         }
 
         private async UniTask<bool> InitializeContentAsync(Content<AudioContentData> content)
         {
+            ApplyAudioSettings(content);
             return await InitializeAudioClipAsync(content);
         }
 
@@ -99,7 +120,15 @@ namespace MirageXR.View
 
         private void OnDestroy()
         {
-            Destroy(_audioClip);
+            if (audioSource != null)
+            {
+                audioSource.Stop();
+                audioSource.clip = null;
+            }
+            if (_audioClip != null)
+            {
+                Destroy(_audioClip);
+            }
         }
     }
 }

@@ -1,0 +1,129 @@
+using System.IO;
+using NUnit.Framework;
+using UnityEngine;
+
+namespace MirageXR.UnitTests
+{
+    public class MediaAugmentationsTests
+    {
+        [Test]
+        public void PerspectivePlacementUtility_Landscape60Fov_ComputesExactPlaneDimensions()
+        {
+            var pose = new PerspectivePlacementUtility.CapturePose(
+                new Vector3(0f, 1.5f, 0f),
+                Quaternion.identity,
+                60f,
+                isValid: true);
+
+            var loc = PerspectivePlacementUtility.ComputeLocalLocation(pose, 16f / 9f, null, planeDistance: 2f);
+
+            var expectedHeight = 2f * 2f * Mathf.Tan(30f * Mathf.Deg2Rad);
+            var expectedWidth = expectedHeight * (16f / 9f);
+
+            Assert.AreEqual(0f, loc.Position.x, 1e-4f);
+            Assert.AreEqual(1.5f, loc.Position.y, 1e-4f);
+            Assert.AreEqual(2f, loc.Position.z, 1e-4f);
+            Assert.AreEqual(expectedWidth, loc.Scale.x, 1e-4f);
+            Assert.AreEqual(expectedHeight, loc.Scale.y, 1e-4f);
+            Assert.AreEqual(PerspectivePlacementUtility.ContentDepthScale, loc.Scale.z, 1e-4f);
+        }
+
+        [Test]
+        public void PerspectivePlacementUtility_RotatedScaledParentStep_TransformsCorrectly()
+        {
+            var parentGo = new GameObject("StepParent");
+            try
+            {
+                parentGo.transform.position = new Vector3(1f, 0f, 0f);
+                parentGo.transform.rotation = Quaternion.Euler(0f, 90f, 0f);
+                parentGo.transform.localScale = new Vector3(2f, 2f, 2f);
+
+                var pose = new PerspectivePlacementUtility.CapturePose(
+                    new Vector3(1f, 0f, 0f),
+                    Quaternion.Euler(0f, 90f, 0f),
+                    90f,
+                    isValid: true);
+
+                var loc = PerspectivePlacementUtility.ComputeLocalLocation(pose, 1f, parentGo.transform, planeDistance: 1f);
+
+                // In parent local space (scale 2), 1m forward becomes 0.5 local Z
+                Assert.AreEqual(0f, loc.Position.x, 1e-4f);
+                Assert.AreEqual(0f, loc.Position.y, 1e-4f);
+                Assert.AreEqual(0.5f, loc.Position.z, 1e-4f);
+                // 90 deg vFov at d=1m => world height=2m, divided by parent scale 2 => local scale 1
+                Assert.AreEqual(1f, loc.Scale.x, 1e-4f);
+                Assert.AreEqual(1f, loc.Scale.y, 1e-4f);
+            }
+            finally
+            {
+                Object.DestroyImmediate(parentGo);
+            }
+        }
+
+        [Test]
+        public void VideoCaptionScheduler_SplitsLongTextAndMapsTime()
+        {
+            var text = "First sentence is short. Second sentence explains the calibration procedure clearly. Third sentence wraps up the demonstration step.";
+            var scheduler = new VideoCaptionScheduler(text, totalDurationSeconds: 12.0, maxCharsPerChunk: 60);
+
+            Assert.GreaterOrEqual(scheduler.Cues.Count, 2);
+            Assert.AreEqual(0, scheduler.GetCueIndexAtTime(0.0));
+            Assert.AreEqual(scheduler.Cues.Count - 1, scheduler.GetCueIndexAtTime(11.9));
+        }
+
+        [Test]
+        public void VideoCaptionScheduler_EmptyText_ProducesNoCues()
+        {
+            var scheduler = new VideoCaptionScheduler("   ", totalDurationSeconds: 10.0);
+            Assert.AreEqual(0, scheduler.Cues.Count);
+            Assert.AreEqual(-1, scheduler.GetCueIndexAtTime(2.0));
+        }
+
+        [Test]
+        public void Registries_ContainVideoAndPostIt_AndNoDuplicateViewOverride()
+        {
+            var bundleText = File.ReadAllText("Assets/MirageXR/Resources/MirageXRAssetsBundle.asset");
+            Assert.IsTrue(bundleText.Contains("ContentType: 2"), "MirageXRAssetsBundle missing Video (2)");
+            Assert.IsTrue(bundleText.Contains("ContentType: 13"), "MirageXRAssetsBundle missing PostIt (13)");
+
+            var viewText = File.ReadAllText("Assets/MirageXR/Design/MobileUI/Prefabs/View.prefab");
+            Assert.IsFalse(viewText.Contains("'_editors.Array.data[4]'"), "View.prefab still overrides AudioEditor at _editors[4]");
+            Assert.IsTrue(viewText.Contains("value: Post-It"), "View.prefab missing Post-It icon entry");
+
+            var viewSpatialText = File.ReadAllText("Assets/MirageXR/Prefabs/ViewSpatial.prefab");
+            Assert.IsTrue(viewSpatialText.Contains("ContentType: 13"), "ViewSpatial.prefab missing PostIt (13)");
+            Assert.IsTrue(viewSpatialText.Contains("ContentType: 2"), "ViewSpatial.prefab missing Video (2)");
+        }
+
+        [Test]
+        public void SpatialEditorTitles_MatchExpectedNames()
+        {
+            var imagePrefab = File.ReadAllText("Assets/MirageXR/ContentTypes/Image/Editors/Spatial/ImageEditorSpatial_v2.prefab");
+            Assert.IsTrue(imagePrefab.Contains("value: Image"), "ImageEditorSpatial_v2.prefab missing 'Image' title");
+            Assert.IsFalse(imagePrefab.Contains("propertyPath: m_text\n      value: Label"), "ImageEditorSpatial_v2.prefab still has 'Label' m_text");
+
+            var labelPrefab = File.ReadAllText("Assets/MirageXR/ContentTypes/Label/Editors/Spatial/LabelEditor.prefab");
+            Assert.IsTrue(labelPrefab.Contains("value: Label"), "LabelEditor.prefab missing 'Label' title");
+        }
+
+        [Test]
+        public void DeadLegacyFiles_AreDeleted()
+        {
+            Assert.IsFalse(Directory.Exists("Assets/MirageXR/Common/Models"));
+            Assert.IsFalse(Directory.Exists("Assets/MirageXR/ContentTypes/Video/Editors/HoloLens"));
+            Assert.IsFalse(Directory.Exists("Assets/MirageXR/ContentTypes/Image/Editors/HoloLens"));
+            Assert.IsFalse(Directory.Exists("Assets/MirageXR/ContentTypes/Label/Editors/HoloLens"));
+            Assert.IsFalse(File.Exists("Assets/MirageXR/ContentTypes/Audio/Editors/Spatial/AudioEditor.prefab"));
+            Assert.IsFalse(File.Exists("Assets/MirageXR/ContentTypes/Image/CropHandeler.cs"));
+            Assert.IsFalse(File.Exists("Assets/MirageXR/ContentTypes/Image/StaticImageViewer.cs"));
+            Assert.IsFalse(File.Exists("Assets/MirageXR/ContentTypes/Label/Label.cs"));
+        }
+
+        [Test]
+        public void VideoEditorSpatial_HasNoFloatingVideoViewer()
+        {
+            var text = File.ReadAllText("Assets/MirageXR/ContentTypes/Video/Editors/Spatial/VideoEditorSpatial.prefab");
+            Assert.IsFalse(text.Contains("bc49b07160881264a89ead13174eace6"), "VideoEditorSpatial.prefab still references FloatingVideoViewer");
+        }
+    }
+}

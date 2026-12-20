@@ -1,8 +1,10 @@
 ﻿using System;
 using System.IO;
 using Cysharp.Threading.Tasks;
+using i5.Toolkit.Core.VerboseLogging;
 using LearningExperienceEngine.DataModel;
 using MirageXR;
+using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 using Image = UnityEngine.UI.Image;
@@ -12,18 +14,29 @@ public class ImageEditorSpatialView : EditorSpatialView
     private const int MaxPictureSize = 1024;
     private const float ImageHeight = 270f;
     private const float DefaultSize = 0.5f;
+    private const string ImageFileName = "image.jpg";
 
     [SerializeField] private Transform _imageHolder;
     [SerializeField] private Image _image;
     [SerializeField] private Button _btnCaptureImage;
-    [SerializeField] private Button _btnOpenGallery; 
+    [SerializeField] private Button _btnOpenGallery;
     [SerializeField] private Button _btnGenerateCaption;
     [SerializeField] private Button _btnSettings;
+    [SerializeField] private TMP_InputField _captionInputField;
+    [Header("Image Settings Toggles")]
+    [SerializeField] private Toggle _toggleBillboard;
+    [SerializeField] private Toggle _togglePerspectivePlacement;
     [Space]
     [SerializeField] private GameObject _AugmentationSettingsPanel;
 
-    private string _text;
+    private string _text = string.Empty;
     private Texture2D _capturedImage;
+    private bool _hasNewImage;
+    private bool _isBillboarded = true;
+    private bool _isPerspectivePlaced;
+    private bool _isSaving;
+    private bool _isGeneratingCaption;
+    private PerspectivePlacementUtility.CapturePose _capturePose;
     private Content<ImageContentData> _imageContent;
 
     public override void Initialization(Action<PopupBase> onClose, params object[] args)
@@ -32,22 +45,117 @@ public class ImageEditorSpatialView : EditorSpatialView
         base.Initialization(onClose, args);
 
         _imageContent = Content as Content<ImageContentData>;
+        if (_imageContent?.ContentData != null)
+        {
+            _text = _imageContent.ContentData.Text ?? string.Empty;
+            _isBillboarded = _imageContent.ContentData.IsBillboarded;
+            _isPerspectivePlaced = _imageContent.ContentData.IsPerspectivePlaced;
+        }
+
+        if (_captionInputField != null)
+        {
+            _captionInputField.SetTextWithoutNotify(_text);
+            _captionInputField.onValueChanged.AddListener(val => _text = val);
+        }
+
+        WireToggle(_toggleBillboard, _isBillboarded, OnBillboardToggleChanged);
+        WireToggle(_togglePerspectivePlacement, _isPerspectivePlaced, OnPerspectiveToggleChanged);
 
         UpdateView();
-        _btnCaptureImage.onClick.AddListener(OnCaptureImage);
-        _btnOpenGallery.onClick.AddListener(OpenGallery);
-        _btnGenerateCaption.onClick.AddListener(GenerateCaption);
-        _btnSettings.onClick.AddListener(OpenSettings);
+        if (_btnCaptureImage != null) _btnCaptureImage.onClick.AddListener(OnCaptureImage);
+        if (_btnOpenGallery != null) _btnOpenGallery.onClick.AddListener(OpenGallery);
+        if (_btnGenerateCaption != null) _btnGenerateCaption.onClick.AddListener(() => GenerateCaptionAsync().Forget());
+        if (_btnSettings != null) _btnSettings.onClick.AddListener(OpenSettings);
+    }
+
+    private static void WireToggle(Toggle toggle, bool initialValue, UnityEngine.Events.UnityAction<bool> handler)
+    {
+        if (toggle == null)
+        {
+            return;
+        }
+
+        toggle.SetIsOnWithoutNotify(initialValue);
+        toggle.onValueChanged.AddListener(handler);
+    }
+
+    private void OnBillboardToggleChanged(bool value)
+    {
+        _isBillboarded = value;
+        if (value && _isPerspectivePlaced)
+        {
+            _isPerspectivePlaced = false;
+            _togglePerspectivePlacement?.SetIsOnWithoutNotify(false);
+        }
+    }
+
+    private void OnPerspectiveToggleChanged(bool value)
+    {
+        _isPerspectivePlaced = value;
+        if (value && _isBillboarded)
+        {
+            _isBillboarded = false;
+            _toggleBillboard?.SetIsOnWithoutNotify(false);
+        }
     }
 
     private void OpenSettings()
     {
-        _AugmentationSettingsPanel.SetActive(true);
+        if (_AugmentationSettingsPanel != null)
+        {
+            _AugmentationSettingsPanel.SetActive(true);
+        }
     }
 
-    private void GenerateCaption()
+    private async UniTaskVoid GenerateCaptionAsync()
     {
-        // TODO
+        if (_isGeneratingCaption)
+        {
+            return;
+        }
+
+        if (_capturedImage == null)
+        {
+            Toast.Instance?.Show("Please take or pick an image first.");
+            return;
+        }
+
+        _isGeneratingCaption = true;
+        if (_btnGenerateCaption != null) _btnGenerateCaption.interactable = false;
+
+        try
+        {
+            var aiManager = RootObject.Instance?.LEE?.ArtificialIntelligenceManager;
+            if (aiManager == null)
+            {
+                Toast.Instance?.Show("AI service is not available.");
+                return;
+            }
+
+            var generated = await aiManager.GenerateImageCaptionAsync(_capturedImage);
+            if (!string.IsNullOrWhiteSpace(generated))
+            {
+                _text = generated.Trim();
+                if (_captionInputField != null)
+                {
+                    _captionInputField.text = _text;
+                }
+            }
+            else
+            {
+                Toast.Instance?.Show("Could not generate caption. The server endpoint may be unavailable.");
+            }
+        }
+        catch (Exception ex)
+        {
+            AppLog.LogError($"[ImageEditorSpatialView] Failed generating image caption: {ex.Message}");
+            Toast.Instance?.Show("Failed generating image caption.");
+        }
+        finally
+        {
+            _isGeneratingCaption = false;
+            if (_btnGenerateCaption != null) _btnGenerateCaption.interactable = true;
+        }
     }
 
     private void OnDestroy()
@@ -62,46 +170,114 @@ public class ImageEditorSpatialView : EditorSpatialView
 
     private async UniTask OnAcceptAsync()
     {
-        if (_capturedImage == null)
+        if (_isSaving)
         {
             return;
         }
 
-        var activityId = RootObject.Instance.LEE.ActivityManager.ActivityId;
-        var fileId = Guid.NewGuid();
+        var existingFileModel = _imageContent?.ContentData?.Image;
+        var prevLocation = _imageContent?.Location;
+        var hasExistingImage = IsContentUpdate && existingFileModel != null && existingFileModel.Id != Guid.Empty;
 
-        _imageContent = CreateContent<ImageContentData>(ContentType.Image);
-
-        _imageContent.ContentData.IsBillboarded = true;
-        _imageContent.ContentData.Text = null;
-        _imageContent.Location.Scale = CalculateScale(_capturedImage.width, _capturedImage.height);
-
-        await SaveImageAsync(activityId, _imageContent.Id, fileId);
-        _imageContent.ContentData.Image = await RootObject.Instance.LEE.AssetsManager.CreateFileAsync(activityId, _imageContent.Id, fileId);
-
-        if (IsContentUpdate)
+        if (_capturedImage == null && !hasExistingImage)
         {
-            RootObject.Instance.LEE.ContentManager.UpdateContent(_imageContent);
+            Toast.Instance?.Show("No image captured.");
+            return;
         }
-        else
-        {
-            RootObject.Instance.LEE.ContentManager.AddContent(_imageContent);
-        }
-        RootObject.Instance.LEE.AssetsManager.UploadFileAsync(activityId, _imageContent.Id, fileId);
 
-        Close();
+        _isSaving = true;
+        if (_btnAccept != null) _btnAccept.interactable = false;
+
+        try
+        {
+            var activityId = RootObject.Instance.LEE.ActivityManager.ActivityId;
+            var shouldUploadNewFile = _hasNewImage || !hasExistingImage;
+            var fileId = Guid.NewGuid();
+
+            _imageContent = CreateContent<ImageContentData>(ContentType.Image);
+            _imageContent.ContentData.IsBillboarded = _isBillboarded && !_isPerspectivePlaced;
+            _imageContent.ContentData.IsPerspectivePlaced = _isPerspectivePlaced;
+            var captionText = _captionInputField != null ? _captionInputField.text : _text;
+            _imageContent.ContentData.Text = string.IsNullOrWhiteSpace(captionText) ? null : captionText.Trim();
+
+            var aspect = _capturedImage != null
+                ? _capturedImage.width / (float)Mathf.Max(1, _capturedImage.height)
+                : 1f;
+
+            if (_isPerspectivePlaced)
+            {
+                var pose = _capturePose.IsValid
+                    ? _capturePose
+                    : PerspectivePlacementUtility.CapturePose.FromCamera(RootObject.Instance?.BaseCamera ?? Camera.main);
+                _imageContent.Location = PerspectivePlacementUtility.ComputeLocalLocation(
+                    pose,
+                    aspect,
+                    PerspectivePlacementUtility.GetActiveStepTransform());
+            }
+            else if (IsContentUpdate && prevLocation != null)
+            {
+                _imageContent.Location = prevLocation;
+                if (_hasNewImage && _capturedImage != null)
+                {
+                    _imageContent.Location.Scale = CalculateScale(_capturedImage.width, _capturedImage.height);
+                }
+            }
+            else if (_capturedImage != null)
+            {
+                _imageContent.Location.Scale = CalculateScale(_capturedImage.width, _capturedImage.height);
+            }
+
+            if (shouldUploadNewFile)
+            {
+                await SaveImageAsync(activityId, _imageContent.Id, fileId);
+                _imageContent.ContentData.Image = await RootObject.Instance.LEE.AssetsManager.CreateFileAsync(activityId, _imageContent.Id, fileId);
+            }
+            else
+            {
+                _imageContent.ContentData.Image = existingFileModel;
+            }
+
+            if (IsContentUpdate)
+            {
+                RootObject.Instance.LEE.ContentManager.UpdateContent(_imageContent);
+            }
+            else
+            {
+                RootObject.Instance.LEE.ContentManager.AddContent(_imageContent);
+            }
+
+            if (shouldUploadNewFile)
+            {
+                try
+                {
+                    await RootObject.Instance.LEE.AssetsManager.UploadFileAsync(activityId, _imageContent.Id, fileId);
+                }
+                catch (Exception ex)
+                {
+                    AppLog.LogError($"[ImageEditorSpatialView] Failed uploading image to LXR: {ex.Message}");
+                    Toast.Instance?.Show("Image saved locally, but upload failed.");
+                }
+            }
+
+            Close();
+        }
+        finally
+        {
+            _isSaving = false;
+            if (_btnAccept != null) _btnAccept.interactable = true;
+        }
     }
 
     private Vector3 CalculateScale(int textureWidth, int textureHeight)
     {
         if (textureWidth == textureHeight)
         {
-            return Vector3.one;
+            return new Vector3(DefaultSize, DefaultSize, PerspectivePlacementUtility.ContentDepthScale);
         }
 
         return textureWidth > textureHeight
-            ? new Vector3(textureWidth / (float)textureHeight * DefaultSize, DefaultSize, 0.05f)
-            : new Vector3(DefaultSize, textureHeight / (float)textureWidth * DefaultSize, 0.05f);
+            ? new Vector3(textureWidth / (float)textureHeight * DefaultSize, DefaultSize, PerspectivePlacementUtility.ContentDepthScale)
+            : new Vector3(DefaultSize, textureHeight / (float)textureWidth * DefaultSize, PerspectivePlacementUtility.ContentDepthScale);
     }
 
     private async UniTask SaveImageAsync(Guid activityId, Guid contentId, Guid fileId)
@@ -114,7 +290,7 @@ public class ImageEditorSpatialView : EditorSpatialView
         var bytes = _capturedImage.EncodeToJPG();
         var folder = RootObject.Instance.LEE.AssetsManager.GetContentFileFolderPath(activityId, contentId, fileId);
         Directory.CreateDirectory(folder);
-        var filePath = Path.Combine(folder, "image.jpg");  //TODO: move to AssetsManager
+        var filePath = Path.Combine(folder, ImageFileName);
         if (File.Exists(filePath))
         {
             File.Delete(filePath);
@@ -124,70 +300,66 @@ public class ImageEditorSpatialView : EditorSpatialView
 
     private void UpdateView()
     {
-        if (_imageContent != null)
+        if (_imageContent?.ContentData?.Image == null || _imageContent.ContentData.Image.Id == Guid.Empty)
         {
-            var activityId = RootObject.Instance.LEE.ActivityManager.ActivityId;
-            var folder = RootObject.Instance.LEE.AssetsManager.GetContentFileFolderPath(activityId, _imageContent.Id, _imageContent.ContentData.Image.Id);
-            var imagePath = Path.Combine(folder, "image.jpg");  //TODO: move to AssetsManager
-            if (!File.Exists(imagePath))
-            {
-                return;
-            }
+            return;
+        }
 
-            var texture2D = MirageXR.Utilities.LoadTexture(imagePath);
-            SetPreview(texture2D);
+        var activityId = RootObject.Instance.LEE.ActivityManager.ActivityId;
+        var folder = RootObject.Instance.LEE.AssetsManager.GetContentFileFolderPath(activityId, _imageContent.Id, _imageContent.ContentData.Image.Id);
+        var imagePath = Path.Combine(folder, ImageFileName);
+        if (!File.Exists(imagePath))
+        {
+            return;
+        }
+
+        var texture2D = MirageXR.Utilities.LoadTexture(imagePath);
+        if (texture2D != null)
+        {
+            SetPreview(texture2D, isNewImage: false);
         }
     }
 
     private void OnCaptureImage()
     {
-        CaptureImage();
+        RootObject.Instance.ImageTargetManager.enabled = false;
+        _capturePose = PerspectivePlacementUtility.CapturePose.FromCamera(RootObject.Instance?.BaseCamera ?? Camera.main);
+        NativeCameraController.TakePicture(OnPictureTaken);
     }
 
     private void OpenGallery()
     {
-        PickImage(MaxPictureSize);
-    }
-
-    private void PickImage(int maxSize)
-    {
-        NativeGallery.GetImageFromGallery((path) =>
+        NativeGallery.GetImageFromGallery(path =>
         {
             if (path == null)
             {
                 return;
             }
 
-            var texture2D = NativeGallery.LoadImageAtPath(path, maxSize, false);
-
+            var texture2D = NativeGallery.LoadImageAtPath(path, MaxPictureSize, false);
             if (texture2D == null)
             {
                 Debug.Log("Couldn't load texture from " + path);
                 return;
             }
 
-            SetPreview(texture2D);
+            _capturePose = default;
+            SetPreview(texture2D, isNewImage: true);
         });
-    }
-
-    private void CaptureImage()
-    {
-        RootObject.Instance.ImageTargetManager.enabled = false;
-        NativeCameraController.TakePicture(OnPictureTaken);
     }
 
     private void OnPictureTaken(bool result, Texture2D texture2D)
     {
         RootObject.Instance.ImageTargetManager.enabled = true;
-        if (!result)
+        if (!result || texture2D == null)
         {
             return;
         }
 
-        SetPreview(texture2D);
+        SetPreview(texture2D, isNewImage: true);
     }
 
-    private void SetPreview(Texture2D texture2D)
+    private void SetPreview(Texture2D texture2D, bool isNewImage)
     {
         if (_capturedImage)
         {
@@ -195,17 +367,22 @@ public class ImageEditorSpatialView : EditorSpatialView
         }
 
         _capturedImage = texture2D;
+        _hasNewImage = isNewImage;
 
-        var sprite = MirageXR.Utilities.TextureToSprite(_capturedImage);
-        _image.gameObject.SetActive(true);
-        _image.sprite = sprite;
+        if (_image != null)
+        {
+            _image.gameObject.SetActive(true);
+            _image.sprite = MirageXR.Utilities.TextureToSprite(_capturedImage);
+        }
 
-        var rtImageHolder = (RectTransform)_imageHolder.transform;
-        var rtImage = (RectTransform)_image.transform;
-        var width = (float)_capturedImage.width / _capturedImage.height * ImageHeight;
-
-        rtImageHolder.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, ImageHeight);
-        rtImage.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, width);
+        if (_imageHolder != null && _image != null)
+        {
+            var rtImageHolder = (RectTransform)_imageHolder;
+            var rtImage = (RectTransform)_image.transform;
+            var width = (float)_capturedImage.width / Mathf.Max(1, _capturedImage.height) * ImageHeight;
+            rtImageHolder.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, ImageHeight);
+            rtImage.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, width);
+        }
 
         LayoutRebuilder.ForceRebuildLayoutImmediate((RectTransform)transform);
     }

@@ -1,8 +1,10 @@
 using System;
-using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using Cysharp.Threading.Tasks;
+using i5.Toolkit.Core.VerboseLogging;
 using LearningExperienceEngine.DataModel;
+using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
@@ -10,88 +12,229 @@ using UnityEngine.Video;
 
 namespace MirageXR
 {
-    public class VideoEditorSpatialView : EditorSpatialView,  IPointerDownHandler, IPointerUpHandler
+    public class VideoEditorSpatialView : EditorSpatialView, IPointerDownHandler, IPointerUpHandler
     {
+        private const string VideoFileName = "video.mp4";
+        private const float DefaultDisplayHeight = 0.5f;
+
         [SerializeField] private Button _btnCaptureVideo;
-        [SerializeField] private Button _btnOpenGallery; 
+        [SerializeField] private Button _btnOpenGallery;
         [SerializeField] private Button _btnGenerateCaption;
         [SerializeField] private Button _btnSettings;
         [SerializeField] private Button _playButton;
         [SerializeField] private Button _pauseButton;
+        [SerializeField] private TMP_InputField _captionInputField;
+        [Header("Video Settings Toggles")]
+        [SerializeField] private Toggle _toggleAutoPlay;
+        [SerializeField] private Toggle _toggleMute;
+        [SerializeField] private Toggle _toggleBillboard;
+        [SerializeField] private Toggle _togglePerspectivePlacement;
         [Space]
         [SerializeField] private GameObject _AugmentationSettingsPanel;
-        
         [Space]
         [SerializeField] private RenderTexture renderTex;
         [SerializeField] private RawImage _videoDisplay;
         [SerializeField] private VideoPlayer _videoPlayer;
+        [SerializeField] private AudioSource _audioSource;
         [SerializeField] private Slider _slider;
-        private bool _slide = false;
-        
-        private string _text;
-        private Texture2D _capturedImage;
+
+        private bool _slide;
         private Content<VideoContentData> _videoContent;
         private string _videoFilePath;
-        
+        private string _tempRecordedPath;
         private bool _videoWasRecorded;
-        private string _newFileName;
+        private bool _isSaving;
+        private bool _isGeneratingCaption;
+        private float _videoAspect = 16f / 9f;
+        private PerspectivePlacementUtility.CapturePose _capturePose;
+
+        private bool _autoPlay = true;
+        private bool _isMuted;
+        private bool _isBillboarded = true;
+        private bool _isPerspectivePlaced;
+        private string _caption = string.Empty;
 
         public override void Initialization(Action<PopupBase> onClose, params object[] args)
         {
             _showBackground = false;
             base.Initialization(onClose, args);
-            
+
             _videoContent = Content as Content<VideoContentData>;
-            
-            _btnCaptureVideo.onClick.AddListener(OnStartRecordingVideo);
-            _btnOpenGallery.onClick.AddListener(OpenGallery);
-            _btnGenerateCaption.onClick.AddListener(GenerateCaption);
-            _btnSettings.onClick.AddListener(OpenSettings);
-            _playButton.onClick.AddListener(Play);
-            _pauseButton.onClick.AddListener(Pause);
-            
-            _playButton.gameObject.SetActive(false);
-            _pauseButton.gameObject.SetActive(false);
-            _videoDisplay.gameObject.SetActive(false);
-            
+
+            if (_videoContent?.ContentData != null)
+            {
+                _autoPlay = _videoContent.ContentData.AutoPlay;
+                _isMuted = _videoContent.ContentData.IsMuted;
+                _isBillboarded = _videoContent.ContentData.IsBillboarded;
+                _isPerspectivePlaced = _videoContent.ContentData.IsPerspectivePlaced;
+                _caption = _videoContent.ContentData.Caption ?? string.Empty;
+            }
+
+            if (_btnCaptureVideo != null) _btnCaptureVideo.onClick.AddListener(OnStartRecordingVideo);
+            if (_btnOpenGallery != null) _btnOpenGallery.onClick.AddListener(OpenGallery);
+            if (_btnGenerateCaption != null) _btnGenerateCaption.onClick.AddListener(() => GenerateCaptionAsync().Forget());
+            if (_btnSettings != null) _btnSettings.onClick.AddListener(OpenSettings);
+            if (_playButton != null) _playButton.onClick.AddListener(Play);
+            if (_pauseButton != null) _pauseButton.onClick.AddListener(Pause);
+
+            if (_captionInputField != null)
+            {
+                _captionInputField.SetTextWithoutNotify(_caption);
+                _captionInputField.onValueChanged.AddListener(val => _caption = val);
+            }
+
+            WireToggle(_toggleAutoPlay, _autoPlay, val => _autoPlay = val);
+            WireToggle(_toggleMute, _isMuted, OnMuteToggleChanged);
+            WireToggle(_toggleBillboard, _isBillboarded, OnBillboardToggleChanged);
+            WireToggle(_togglePerspectivePlacement, _isPerspectivePlaced, OnPerspectiveToggleChanged);
+
+            if (_playButton != null) _playButton.gameObject.SetActive(false);
+            if (_pauseButton != null) _pauseButton.gameObject.SetActive(false);
+            if (_videoDisplay != null) _videoDisplay.gameObject.SetActive(false);
+
+            UpdatePreviewAudioMute();
             UpdateView();
         }
-        
+
+        private static void WireToggle(Toggle toggle, bool initialValue, UnityEngine.Events.UnityAction<bool> handler)
+        {
+            if (toggle == null)
+            {
+                return;
+            }
+
+            toggle.SetIsOnWithoutNotify(initialValue);
+            toggle.onValueChanged.AddListener(handler);
+        }
+
+        private void OnMuteToggleChanged(bool value)
+        {
+            _isMuted = value;
+            UpdatePreviewAudioMute();
+        }
+
+        private void UpdatePreviewAudioMute()
+        {
+            if (_audioSource != null)
+            {
+                _audioSource.mute = _isMuted;
+            }
+            if (_videoPlayer != null && _videoPlayer.audioOutputMode == VideoAudioOutputMode.Direct)
+            {
+                _videoPlayer.SetDirectAudioMute(0, _isMuted);
+            }
+        }
+
+        private void OnBillboardToggleChanged(bool value)
+        {
+            _isBillboarded = value;
+            if (value && _isPerspectivePlaced)
+            {
+                _isPerspectivePlaced = false;
+                _togglePerspectivePlacement?.SetIsOnWithoutNotify(false);
+            }
+        }
+
+        private void OnPerspectiveToggleChanged(bool value)
+        {
+            _isPerspectivePlaced = value;
+            if (value && _isBillboarded)
+            {
+                _isBillboarded = false;
+                _toggleBillboard?.SetIsOnWithoutNotify(false);
+            }
+        }
+
         private void Update()
         {
-            if (_videoPlayer.isPlaying && !_slide)
+            if (_videoPlayer != null && _videoPlayer.isPlaying && !_slide && _videoPlayer.frameCount > 0 && _slider != null)
             {
-                _slider.value = (float)_videoPlayer.frame / (float)_videoPlayer.frameCount;
+                _slider.value = (float)_videoPlayer.frame / _videoPlayer.frameCount;
             }
         }
 
         private void Pause()
         {
-            _videoPlayer.Pause();
-            _playButton.gameObject.SetActive(true);
-            _pauseButton.gameObject.SetActive(false);
+            _videoPlayer?.Pause();
+            if (_playButton != null) _playButton.gameObject.SetActive(true);
+            if (_pauseButton != null) _pauseButton.gameObject.SetActive(false);
         }
 
         private void Play()
         {
-            _videoPlayer.Play();
-            _playButton.gameObject.SetActive(false);
-            _pauseButton.gameObject.SetActive(true);
+            UpdatePreviewAudioMute();
+            _videoPlayer?.Play();
+            if (_playButton != null) _playButton.gameObject.SetActive(false);
+            if (_pauseButton != null) _pauseButton.gameObject.SetActive(true);
         }
 
         private void OpenSettings()
         {
-            _AugmentationSettingsPanel.SetActive(true);
+            if (_AugmentationSettingsPanel != null)
+            {
+                _AugmentationSettingsPanel.SetActive(true);
+            }
         }
 
-        private void GenerateCaption()
+        private async UniTaskVoid GenerateCaptionAsync()
         {
-            // TODO
+            if (_isGeneratingCaption)
+            {
+                return;
+            }
+
+            if (string.IsNullOrEmpty(_videoFilePath) || !File.Exists(_videoFilePath))
+            {
+                Toast.Instance?.Show("Record or pick a video first.");
+                return;
+            }
+
+            _isGeneratingCaption = true;
+            if (_btnGenerateCaption != null) _btnGenerateCaption.interactable = false;
+
+            try
+            {
+                var aiManager = RootObject.Instance?.LEE?.ArtificialIntelligenceManager;
+                if (aiManager == null)
+                {
+                    Toast.Instance?.Show("AI service is not available.");
+                    return;
+                }
+
+                var sttModel = aiManager.GetSttModels()?.FirstOrDefault()?.ApiName ?? "openai";
+                var bytes = await File.ReadAllBytesAsync(_videoFilePath);
+                // Send as audio/mp4 for compatibility with current LXR /stt/ validation (WEKIT-ECS/lxr#353)
+                var transcript = await aiManager.ConvertSpeechToTextAsync(bytes, VideoFileName, "audio/mp4", sttModel);
+
+                if (!string.IsNullOrWhiteSpace(transcript))
+                {
+                    _caption = transcript.Trim();
+                    if (_captionInputField != null)
+                    {
+                        _captionInputField.text = _caption;
+                    }
+                }
+                else
+                {
+                    Toast.Instance?.Show("Could not generate captions for this video.");
+                }
+            }
+            catch (Exception ex)
+            {
+                AppLog.LogError($"[VideoEditorSpatialView] Failed generating video caption: {ex.Message}");
+                Toast.Instance?.Show("Failed generating video captions.");
+            }
+            finally
+            {
+                _isGeneratingCaption = false;
+                if (_btnGenerateCaption != null) _btnGenerateCaption.interactable = true;
+            }
         }
 
         private void OnDestroy()
         {
             ClearVideoPreview();
+            TryDeleteTempRecording();
         }
 
         protected override void OnAccept()
@@ -101,45 +244,122 @@ namespace MirageXR
 
         private async UniTask OnAcceptAsync()
         {
-            if (!_videoWasRecorded)
+            if (_isSaving)
             {
                 return;
             }
 
-            var activityId = RootObject.Instance.LEE.ActivityManager.ActivityId;
-            var fileId = Guid.NewGuid();
+            var existingFileModel = _videoContent?.ContentData?.Video;
+            var prevLocation = _videoContent?.Location;
+            var hasExistingVideo = IsContentUpdate && existingFileModel != null && existingFileModel.Id != Guid.Empty;
 
-            _videoContent = CreateContent<VideoContentData>(ContentType.Video);
-
-            await SaveVideoAsync(activityId, _videoContent.Id, fileId);
-            _videoContent.ContentData.Is3dSound = false;
-            _videoContent.ContentData.IsLooped = true;
-            _videoContent.ContentData.SoundRange = 1f;
-            _videoContent.ContentData.Video = await RootObject.Instance.LEE.AssetsManager.CreateFileAsync(activityId, _videoContent.Id, fileId);
-
-            if (IsContentUpdate)
+            if (!_videoWasRecorded && !hasExistingVideo)
             {
-                RootObject.Instance.LEE.ContentManager.UpdateContent(_videoContent);
+                Toast.Instance?.Show("No video recorded.");
+                return;
             }
-            else
-            {
-                RootObject.Instance.LEE.ContentManager.AddContent(_videoContent);
-            }
-            RootObject.Instance.LEE.AssetsManager.UploadFileAsync(activityId, _videoContent.Id, fileId).Forget();
 
-            Close();
+            _isSaving = true;
+            if (_btnAccept != null) _btnAccept.interactable = false;
+
+            try
+            {
+                var activityId = RootObject.Instance.LEE.ActivityManager.ActivityId;
+                var shouldUploadNewFile = _videoWasRecorded || !hasExistingVideo;
+                var fileId = Guid.NewGuid();
+
+                _videoContent = CreateContent<VideoContentData>(ContentType.Video);
+                _videoContent.ContentData.Is3dSound = false;
+                _videoContent.ContentData.IsLooped = true;
+                _videoContent.ContentData.SoundRange = 1f;
+                _videoContent.ContentData.AutoPlay = _autoPlay;
+                _videoContent.ContentData.IsMuted = _isMuted;
+                _videoContent.ContentData.IsFullscreen = false;
+                _videoContent.ContentData.IsBillboarded = _isBillboarded && !_isPerspectivePlaced;
+                _videoContent.ContentData.IsPerspectivePlaced = _isPerspectivePlaced;
+                _videoContent.ContentData.Caption = _captionInputField != null ? _captionInputField.text : _caption;
+
+                if (shouldUploadNewFile)
+                {
+                    await SaveVideoAsync(activityId, _videoContent.Id, fileId);
+                    _videoContent.ContentData.Video = await RootObject.Instance.LEE.AssetsManager.CreateFileAsync(activityId, _videoContent.Id, fileId);
+                    TryDeleteTempRecording();
+                }
+                else
+                {
+                    _videoContent.ContentData.Video = existingFileModel;
+                }
+
+                if (_videoPlayer != null && _videoPlayer.width > 0 && _videoPlayer.height > 0)
+                {
+                    _videoAspect = Mathf.Clamp(_videoPlayer.width / (float)_videoPlayer.height, 0.2f, 5f);
+                }
+
+                if (_isPerspectivePlaced)
+                {
+                    var pose = _capturePose.IsValid
+                        ? _capturePose
+                        : PerspectivePlacementUtility.CapturePose.FromCamera(RootObject.Instance?.BaseCamera ?? Camera.main);
+                    _videoContent.Location = PerspectivePlacementUtility.ComputeLocalLocation(
+                        pose,
+                        _videoAspect,
+                        PerspectivePlacementUtility.GetActiveStepTransform());
+                }
+                else if (IsContentUpdate && prevLocation != null)
+                {
+                    _videoContent.Location = prevLocation;
+                }
+                else
+                {
+                    var location = Location.GetDefaultStartLocation();
+                    location.Scale = _videoAspect >= 1f
+                        ? new Vector3(DefaultDisplayHeight * _videoAspect, DefaultDisplayHeight, PerspectivePlacementUtility.ContentDepthScale)
+                        : new Vector3(DefaultDisplayHeight, DefaultDisplayHeight / Mathf.Max(0.2f, _videoAspect), PerspectivePlacementUtility.ContentDepthScale);
+                    _videoContent.Location = location;
+                }
+
+                if (IsContentUpdate)
+                {
+                    RootObject.Instance.LEE.ContentManager.UpdateContent(_videoContent);
+                }
+                else
+                {
+                    RootObject.Instance.LEE.ContentManager.AddContent(_videoContent);
+                }
+
+                if (shouldUploadNewFile)
+                {
+                    try
+                    {
+                        await RootObject.Instance.LEE.AssetsManager.UploadFileAsync(activityId, _videoContent.Id, fileId);
+                    }
+                    catch (Exception ex)
+                    {
+                        AppLog.LogError($"[VideoEditorSpatialView] Failed uploading video to LXR: {ex.Message}");
+                        Toast.Instance?.Show("Video saved locally, but upload failed.");
+                    }
+                }
+
+                Close();
+            }
+            finally
+            {
+                _isSaving = false;
+                if (_btnAccept != null) _btnAccept.interactable = true;
+            }
         }
-        
+
         private async UniTask SaveVideoAsync(Guid activityId, Guid contentId, Guid fileId)
         {
             if (string.IsNullOrEmpty(_videoFilePath) || !File.Exists(_videoFilePath))
             {
-                return;
+                throw new FileNotFoundException("Recorded or selected video file not found.", _videoFilePath);
             }
+
             var videoBytes = await File.ReadAllBytesAsync(_videoFilePath);
             var folder = RootObject.Instance.LEE.AssetsManager.GetContentFileFolderPath(activityId, contentId, fileId);
             Directory.CreateDirectory(folder);
-            var filePath = Path.Combine(folder, "video.mp4");
+            var filePath = Path.Combine(folder, VideoFileName);
             if (File.Exists(filePath))
             {
                 File.Delete(filePath);
@@ -147,21 +367,49 @@ namespace MirageXR
             await File.WriteAllBytesAsync(filePath, videoBytes);
         }
 
-        private void UpdateView()
+        private void TryDeleteTempRecording()
         {
-            if (_videoContent != null)
+            if (string.IsNullOrEmpty(_tempRecordedPath))
             {
-                var activityId = RootObject.Instance.LEE.ActivityManager.ActivityId;
-                var folder = RootObject.Instance.LEE.AssetsManager.GetContentFileFolderPath(activityId, _videoContent.Id, _videoContent.ContentData.Video.Id);
-                var videoPath = Path.Combine(folder, "video.mp4");  //TODO: move to AssetsManager
-                if (!File.Exists(videoPath))
+                return;
+            }
+
+            try
+            {
+                if (File.Exists(_tempRecordedPath))
                 {
-                    return;
+                    File.Delete(_tempRecordedPath);
                 }
-                SetupVideoPlayer(videoPath);
+            }
+            catch (Exception ex)
+            {
+                AppLog.LogWarning($"[VideoEditorSpatialView] Could not delete temp recording: {ex.Message}");
+            }
+            finally
+            {
+                _tempRecordedPath = null;
             }
         }
-        
+
+        private void UpdateView()
+        {
+            if (_videoContent?.ContentData?.Video == null || _videoContent.ContentData.Video.Id == Guid.Empty)
+            {
+                return;
+            }
+
+            var activityId = RootObject.Instance.LEE.ActivityManager.ActivityId;
+            var folder = RootObject.Instance.LEE.AssetsManager.GetContentFileFolderPath(activityId, _videoContent.Id, _videoContent.ContentData.Video.Id);
+            var videoPath = Path.Combine(folder, VideoFileName);
+            if (!File.Exists(videoPath))
+            {
+                return;
+            }
+
+            _videoFilePath = videoPath;
+            SetupVideoPlayer(videoPath);
+        }
+
         private void SetupVideoPlayer(string videoPath)
         {
             if (!File.Exists(videoPath))
@@ -170,37 +418,41 @@ namespace MirageXR
                 return;
             }
 
+            if (_videoPlayer == null)
+            {
+                return;
+            }
+
             _videoPlayer.url = videoPath;
             _videoPlayer.targetTexture = renderTex;
-            _videoDisplay.texture = renderTex;
+            if (_videoDisplay != null)
+            {
+                _videoDisplay.texture = renderTex;
+                _videoDisplay.gameObject.SetActive(true);
+            }
 
-            _videoDisplay.gameObject.SetActive(true);
-            _playButton.gameObject.SetActive(true);
-            _pauseButton.gameObject.SetActive(false);
-            _slider.value = 0;
+            UpdatePreviewAudioMute();
+            if (_playButton != null) _playButton.gameObject.SetActive(true);
+            if (_pauseButton != null) _pauseButton.gameObject.SetActive(false);
+            if (_slider != null) _slider.value = 0;
         }
-        
+
         private void OnStartRecordingVideo()
         {
-            StartRecordingVideo();
-        }
-        
-        private void StartRecordingVideo()
-        {
             RootObject.Instance.ImageTargetManager.enabled = false;
+            _capturePose = PerspectivePlacementUtility.CapturePose.FromCamera(RootObject.Instance?.BaseCamera ?? Camera.main);
 
-            _newFileName = $"MirageXR_Video_{DateTime.Now.ToFileTimeUtc()}.mp4";
-            var filepath = Path.Combine(Application.dataPath, _newFileName);
-
-            NativeCameraController.StartRecordingVideo(filepath, StopRecordingVideo);
+            var fileName = $"MirageXR_Video_{DateTime.UtcNow.Ticks}.mp4";
+            _tempRecordedPath = Path.Combine(Application.temporaryCachePath, fileName);
+            NativeCameraController.StartRecordingVideo(_tempRecordedPath, StopRecordingVideo);
         }
-        
+
         private void StopRecordingVideo(bool result, string filePath)
         {
             _videoWasRecorded = result;
             RootObject.Instance.ImageTargetManager.enabled = true;
 
-            if (result)
+            if (result && !string.IsNullOrEmpty(filePath))
             {
                 _videoFilePath = filePath;
                 SetupVideoPlayer(_videoFilePath);
@@ -209,17 +461,13 @@ namespace MirageXR
 
         private void OpenGallery()
         {
-            PickVideo();
-        }
-        
-        private void PickVideo()
-        {
-            NativeGallery.GetVideoFromGallery((path) =>
+            NativeGallery.GetVideoFromGallery(path =>
             {
                 if (!string.IsNullOrEmpty(path))
                 {
                     _videoFilePath = path;
                     _videoWasRecorded = true;
+                    _capturePose = default;
                     SetupVideoPlayer(_videoFilePath);
                 }
             });
@@ -227,17 +475,27 @@ namespace MirageXR
 
         private void ClearVideoPreview()
         {
-            _videoPlayer.Stop();
-            _videoPlayer.targetTexture = null;
-            _videoDisplay.texture = null;
+            if (_videoPlayer != null)
+            {
+                _videoPlayer.Stop();
+                _videoPlayer.targetTexture = null;
+            }
 
-            RenderTexture.active = renderTex;
-            GL.Clear(true, true, Color.clear);
-            RenderTexture.active = null;
+            if (_videoDisplay != null)
+            {
+                _videoDisplay.texture = null;
+                _videoDisplay.gameObject.SetActive(false);
+            }
 
-            _videoDisplay.gameObject.SetActive(false);
-            _playButton.gameObject.SetActive(false);
-            _pauseButton.gameObject.SetActive(false);
+            if (renderTex != null)
+            {
+                RenderTexture.active = renderTex;
+                GL.Clear(true, true, Color.clear);
+                RenderTexture.active = null;
+            }
+
+            if (_playButton != null) _playButton.gameObject.SetActive(false);
+            if (_pauseButton != null) _pauseButton.gameObject.SetActive(false);
         }
 
         public void OnPointerDown(PointerEventData eventData)
@@ -247,7 +505,7 @@ namespace MirageXR
 
         public void OnPointerUp(PointerEventData eventData)
         {
-            if (_videoPlayer.frameCount > 0)
+            if (_videoPlayer != null && _videoPlayer.frameCount > 0 && _slider != null)
             {
                 var frame = _slider.value * _videoPlayer.frameCount;
                 _videoPlayer.frame = (long)frame;

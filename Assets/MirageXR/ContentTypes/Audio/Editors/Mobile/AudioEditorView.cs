@@ -9,6 +9,7 @@ using i5.Toolkit.Core.VerboseLogging;
 using LearningExperienceEngine.DataModel;
 using TMPro;
 using UnityEngine;
+using UnityEngine.Networking;
 using UnityEngine.UI;
 using ContentType = LearningExperienceEngine.DataModel.ContentType;
 
@@ -86,6 +87,8 @@ public class AudioEditorView : PopupEditorBase
     private int _scrollRectStep;
     private string[] _audioFileType;
     private Content<AudioContentData> _audioContent;
+    private bool _audioRecordedOrPicked;
+    private bool _isSaving;
 
     private string _inputTriggerStepNumber = string.Empty;
 
@@ -310,6 +313,7 @@ public class AudioEditorView : PopupEditorBase
         _recordStartTime = 0;
         SetPlayerActive(true);
         _audioClip = RootObject.Instance.LEE.MicrophoneManager.Stop();
+        _audioRecordedOrPicked = _audioClip != null;
         _groupPlayControls.interactable = true;
         StopCoroutine(_updateRecordTimerCoroutine);
         
@@ -508,35 +512,42 @@ public class AudioEditorView : PopupEditorBase
             }, _audioFileType );
     }
     
-    private  IEnumerator LoadAudioClip(string path)
+    private IEnumerator LoadAudioClip(string path)
     {
-        var correctedPath = "file://" + path;
-        using (WWW www = new WWW(correctedPath))
+        var ext = Path.GetExtension(path)?.ToLowerInvariant();
+        var myAudioType = ext switch
         {
-            yield return www;
+            ".mp3" => AudioType.MPEG,
+            ".ogg" => AudioType.OGGVORBIS,
+            ".m4a" => AudioType.ACC,
+            ".aac" => AudioType.ACC,
+            _ => AudioType.WAV
+        };
 
-            if (www.error != null)
-            {
-                Debug.LogError("Failed to load audio: " + www.error);
-            }
-            else
-            {
-                AudioType myAudioType = AudioType.WAV;
-                if (Path.GetExtension(path).ToLower() == ".mp3")
-                {
-                    myAudioType = AudioType.MPEG;
-                }
-                Debug.Log("File format: " + myAudioType);
-                _audioClip = www.GetAudioClip(false, false, myAudioType);
-                
-                _recordStartTime = 0;
-                SetPlayerActive(true);
-                _groupPlayControls.interactable = true;
-                OnClickRecordComplete();
-                _topContainer.SetActive(false);
-                _topContainerPlayAudio.SetActive(true);
-            }
+        var correctedPath = path.StartsWith("file://", StringComparison.OrdinalIgnoreCase) ? path : "file://" + path;
+        using var request = UnityWebRequestMultimedia.GetAudioClip(correctedPath, myAudioType);
+        yield return request.SendWebRequest();
+
+        if (request.result != UnityWebRequest.Result.Success)
+        {
+            Debug.LogError("Failed to load audio: " + request.error);
+            yield break;
         }
+
+        _audioClip = DownloadHandlerAudioClip.GetContent(request);
+        if (_audioClip == null)
+        {
+            Debug.LogError("Failed to decode audio clip from: " + path);
+            yield break;
+        }
+
+        _audioRecordedOrPicked = true;
+        _recordStartTime = 0;
+        SetPlayerActive(true);
+        _groupPlayControls.interactable = true;
+        OnClickRecordComplete();
+        _topContainer.SetActive(false);
+        _topContainerPlayAudio.SetActive(true);
     }
 
     // protected override void OnAccept()
@@ -617,35 +628,80 @@ public class AudioEditorView : PopupEditorBase
 
     private async UniTask OnAcceptAsync()
     {
-        if (!_audioClip)
+        if (_isSaving)
         {
-            //Toast.Instance.Show("The audio has not been recorded");
-            AppLog.LogWarning("The audio has not been recorded");
             return;
         }
 
-        var activityId = RootObject.Instance.LEE.ActivityManager.ActivityId;
-        var fileId = Guid.NewGuid();
+        var existingFileModel = _audioContent?.ContentData?.Audio;
+        var prevLocation = _audioContent?.Location;
+        var hasExistingAudio = IsContentUpdate && existingFileModel != null && existingFileModel.Id != Guid.Empty;
 
-        _audioContent = CreateContent<AudioContentData>(ContentType.Audio);
-        _audioContent.ContentData.Is3dSound = _toggle3D.isOn;
-        _audioContent.ContentData.IsLooped = _toggleLoop.isOn;
-        _audioContent.ContentData.SoundRange = _sliderPlayer.value;
-
-        await SaveAudioAsync(activityId, _audioContent.Id, fileId);
-        _audioContent.ContentData.Audio = await RootObject.Instance.LEE.AssetsManager.CreateFileAsync(activityId, _audioContent.Id, fileId);
-
-        if (IsContentUpdate)
+        if (!_audioClip && !hasExistingAudio)
         {
-            RootObject.Instance.LEE.ContentManager.UpdateContent(_audioContent);
+            AppLog.LogWarning("The audio has not been recorded");
+            Toast.Instance?.Show("The audio has not been recorded.");
+            return;
         }
-        else
-        {
-            RootObject.Instance.LEE.ContentManager.AddContent(_audioContent);
-        }
-        RootObject.Instance.LEE.AssetsManager.UploadFileAsync(activityId, _audioContent.Id, fileId).Forget();
 
-        Close();
+        _isSaving = true;
+        if (_btnAccept != null) _btnAccept.interactable = false;
+
+        try
+        {
+            var activityId = RootObject.Instance.LEE.ActivityManager.ActivityId;
+            var shouldUploadNewFile = _audioRecordedOrPicked || !hasExistingAudio;
+            var fileId = Guid.NewGuid();
+
+            _audioContent = CreateContent<AudioContentData>(ContentType.Audio);
+            _audioContent.ContentData.Is3dSound = _toggle3D.isOn;
+            _audioContent.ContentData.IsLooped = _toggleLoop.isOn;
+            _audioContent.ContentData.SoundRange = Mathf.Clamp(_currentRangeValue, MIN_RANGE, MAX_RANGE);
+
+            if (IsContentUpdate && prevLocation != null)
+            {
+                _audioContent.Location = prevLocation;
+            }
+
+            if (shouldUploadNewFile)
+            {
+                await SaveAudioAsync(activityId, _audioContent.Id, fileId);
+                _audioContent.ContentData.Audio = await RootObject.Instance.LEE.AssetsManager.CreateFileAsync(activityId, _audioContent.Id, fileId);
+            }
+            else
+            {
+                _audioContent.ContentData.Audio = existingFileModel;
+            }
+
+            if (IsContentUpdate)
+            {
+                RootObject.Instance.LEE.ContentManager.UpdateContent(_audioContent);
+            }
+            else
+            {
+                RootObject.Instance.LEE.ContentManager.AddContent(_audioContent);
+            }
+
+            if (shouldUploadNewFile)
+            {
+                try
+                {
+                    await RootObject.Instance.LEE.AssetsManager.UploadFileAsync(activityId, _audioContent.Id, fileId);
+                }
+                catch (Exception ex)
+                {
+                    AppLog.LogError($"[AudioEditorView] Failed to upload audio file: {ex.Message}");
+                    Toast.Instance?.Show("Audio saved locally, but upload failed.");
+                }
+            }
+
+            Close();
+        }
+        finally
+        {
+            _isSaving = false;
+            if (_btnAccept != null) _btnAccept.interactable = true;
+        }
     }
 
     private async UniTask SaveAudioAsync(Guid activityId, Guid contentId, Guid fileId)

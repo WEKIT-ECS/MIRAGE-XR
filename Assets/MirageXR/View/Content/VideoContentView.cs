@@ -1,0 +1,718 @@
+using System;
+using System.IO;
+using Cysharp.Threading.Tasks;
+using i5.Toolkit.Core.VerboseLogging;
+using LearningExperienceEngine.DataModel;
+using TMPro;
+using UnityEngine;
+using UnityEngine.UI;
+using UnityEngine.Video;
+
+namespace MirageXR.View
+{
+    /// <summary>
+    /// v2 runtime view for Video augmentations across Mobile and Spatial (visionOS).
+    /// Supports dynamic natural aspect ratio with horizontal controls always docked below the frame (#2308),
+    /// autoplay toggle (#1505), mute control (#403), billboarding toggle (#2245), perspective lock (#849),
+    /// plain-text caption replay via CaptionManager (#1388), and Mobile fullscreen overlay (#1698).
+    /// </summary>
+    public class VideoContentView : ContentView
+    {
+        private const string VideoFileName = "video.mp4";
+        private const int MaxRenderTextureDimension = 1920;
+        private const int MinRenderTextureDimension = 64;
+        private const float DefaultDisplayHeight = 0.5f;
+        private const float ControlsVerticalMargin = 0.06f;
+
+        [SerializeField] private VideoPlayer videoPlayer;
+        [SerializeField] private AudioSource audioSource;
+        [SerializeField] private Transform videoDisplayTransform;
+        [SerializeField] private MeshRenderer videoMeshRenderer;
+        [SerializeField] private RectTransform controlsCanvas;
+        [SerializeField] private Button buttonPlayPause;
+        [SerializeField] private TMP_Text labelPlayPause;
+        [SerializeField] private Button buttonMute;
+        [SerializeField] private TMP_Text labelMute;
+        [SerializeField] private Button buttonFullscreen;
+        [SerializeField] private Slider progressSlider;
+
+        private Camera _camera;
+        private RenderTexture _renderTexture;
+        private Material _runtimeMaterial;
+        private bool _isBillboarded = true;
+        private bool _isPerspectivePlaced;
+        private bool _autoPlay = true;
+        private bool _isMuted;
+        private bool _isFullscreenDefault;
+        private bool _isPrepared;
+        private bool _hasPlayedOnce;
+        private float _naturalAspect = 16f / 9f;
+        private string _captionText = string.Empty;
+        private VideoCaptionScheduler _captionScheduler;
+        private int _lastCueIndex = -1;
+        private bool _ownsActiveCaption;
+
+        // Runtime Mobile fullscreen overlay
+        private GameObject _fullscreenOverlay;
+        private RawImage _fullscreenRawImage;
+        private AspectRatioFitter _fullscreenAspectFitter;
+        private Slider _fullscreenSlider;
+        private TMP_Text _fullscreenPlayPauseLabel;
+        private TMP_Text _fullscreenMuteLabel;
+
+        protected override async UniTask InitializeContentAsync(Content content)
+        {
+            await base.InitializeContentAsync(content);
+
+            _camera = RootObject.Instance?.BaseCamera ?? Camera.main;
+            EnsureComponents();
+            WireControls();
+
+            if (content is Content<VideoContentData> videoContent)
+            {
+                Initialized = await InitializeVideoContentAsync(videoContent);
+            }
+            else
+            {
+                AppLog.LogError("[VideoContentView] content is not a Content<VideoContentData>");
+            }
+        }
+
+        private void EnsureComponents()
+        {
+            if (videoPlayer == null)
+            {
+                videoPlayer = GetComponent<VideoPlayer>() ?? gameObject.AddComponent<VideoPlayer>();
+            }
+
+            if (audioSource == null)
+            {
+                audioSource = GetComponent<AudioSource>() ?? gameObject.AddComponent<AudioSource>();
+            }
+
+            videoPlayer.playOnAwake = false;
+            videoPlayer.source = VideoSource.Url;
+            videoPlayer.renderMode = VideoRenderMode.RenderTexture;
+            videoPlayer.audioOutputMode = VideoAudioOutputMode.AudioSource;
+            videoPlayer.EnableAudioTrack(0, true);
+            videoPlayer.SetTargetAudioSource(0, audioSource);
+
+            videoPlayer.prepareCompleted -= OnVideoPrepared;
+            videoPlayer.prepareCompleted += OnVideoPrepared;
+            videoPlayer.loopPointReached -= OnLoopPointReached;
+            videoPlayer.loopPointReached += OnLoopPointReached;
+            videoPlayer.errorReceived -= OnVideoError;
+            videoPlayer.errorReceived += OnVideoError;
+
+            if (buttonFullscreen != null)
+            {
+                buttonFullscreen.gameObject.SetActive(IsMobileUi());
+            }
+        }
+
+        private void WireControls()
+        {
+            if (buttonPlayPause != null)
+            {
+                buttonPlayPause.onClick.RemoveListener(TogglePlayPause);
+                buttonPlayPause.onClick.AddListener(TogglePlayPause);
+            }
+
+            if (buttonMute != null)
+            {
+                buttonMute.onClick.RemoveListener(ToggleMute);
+                buttonMute.onClick.AddListener(ToggleMute);
+            }
+
+            if (buttonFullscreen != null)
+            {
+                buttonFullscreen.onClick.RemoveListener(OpenFullscreen);
+                buttonFullscreen.onClick.AddListener(OpenFullscreen);
+            }
+
+            if (progressSlider != null)
+            {
+                progressSlider.onValueChanged.RemoveListener(OnSliderChanged);
+                progressSlider.onValueChanged.AddListener(OnSliderChanged);
+            }
+        }
+
+        protected override void InitializeBoxCollider()
+        {
+            base.InitializeBoxCollider();
+            UpdateColliderAndControlsLayout();
+        }
+
+        protected override async UniTask OnContentUpdatedAsync(Content content)
+        {
+            if (content is not Content<VideoContentData> newContent || Content is not Content<VideoContentData> oldContent)
+            {
+                return;
+            }
+
+            var newVideoId = newContent.ContentData?.Video?.Id ?? Guid.Empty;
+            var oldVideoId = oldContent.ContentData?.Video?.Id ?? Guid.Empty;
+
+            if (newVideoId != oldVideoId)
+            {
+                Initialized = false;
+                _isPrepared = false;
+                _hasPlayedOnce = false;
+                Initialized = await InitializeVideoContentAsync(newContent);
+            }
+            else
+            {
+                ApplySettings(newContent.ContentData);
+                UpdateColliderAndControlsLayout();
+            }
+
+            await base.OnContentUpdatedAsync(content);
+        }
+
+        private async UniTask<bool> InitializeVideoContentAsync(Content<VideoContentData> content)
+        {
+            ApplySettings(content.ContentData);
+
+            var fileId = content.ContentData?.Video?.Id ?? Guid.Empty;
+            if (fileId == Guid.Empty)
+            {
+                AppLog.LogError($"[VideoContentView] Missing video file ID for content {content.Id}");
+                return false;
+            }
+
+            var activityId = RootObject.Instance?.ViewManager?.ActivityView?.ActivityId
+                             ?? RootObject.Instance.LEE.ActivityManager.ActivityId;
+            var folderPath = RootObject.Instance.LEE.AssetsManager.GetContentFileFolderPath(activityId, content.Id, fileId);
+            var filePath = Path.Combine(folderPath, VideoFileName);
+
+            if (!File.Exists(filePath))
+            {
+                var token = gameObject.GetCancellationTokenOnDestroy();
+                var ok = await RootObject.Instance.LEE.AssetsManager.TryDownloadAssetUntilSuccessAsync(activityId, content.Id, fileId, token);
+                if (!ok || !File.Exists(filePath))
+                {
+                    AppLog.LogError($"[VideoContentView] Video file does not exist: {filePath}");
+                    return false;
+                }
+            }
+
+            _isPrepared = false;
+            videoPlayer.Stop();
+            videoPlayer.url = filePath;
+            videoPlayer.Prepare();
+
+            var tokenOnDestroy = gameObject.GetCancellationTokenOnDestroy();
+            var timeoutSeconds = 10f;
+            var elapsed = 0f;
+            while (!_isPrepared && elapsed < timeoutSeconds)
+            {
+                await UniTask.Yield(tokenOnDestroy);
+                elapsed += Time.unscaledDeltaTime;
+            }
+
+            return _isPrepared;
+        }
+
+        private void ApplySettings(VideoContentData data)
+        {
+            if (data == null)
+            {
+                return;
+            }
+
+            _isBillboarded = data.IsBillboarded;
+            _isPerspectivePlaced = data.IsPerspectivePlaced;
+            _autoPlay = data.AutoPlay;
+            _isMuted = data.IsMuted;
+            _isFullscreenDefault = data.IsFullscreen;
+            _captionText = data.Caption ?? string.Empty;
+
+            if (videoPlayer != null)
+            {
+                videoPlayer.isLooping = data.IsLooped;
+            }
+
+            if (audioSource != null)
+            {
+                audioSource.mute = _isMuted;
+                audioSource.spatialBlend = data.Is3dSound ? 1f : 0f;
+                audioSource.maxDistance = Mathf.Max(0.5f, data.SoundRange);
+            }
+
+            RebuildCaptionScheduler();
+            UpdateControlLabels();
+        }
+
+        private void OnVideoPrepared(VideoPlayer vp)
+        {
+            var rawWidth = vp.width > 0 ? (float)vp.width : (vp.texture != null ? vp.texture.width : 1280f);
+            var rawHeight = vp.height > 0 ? (float)vp.height : (vp.texture != null ? vp.texture.height : 720f);
+            var par = vp.pixelAspectRatioDenominator > 0
+                ? vp.pixelAspectRatioNumerator / (float)vp.pixelAspectRatioDenominator
+                : 1f;
+            if (par <= 0.01f) par = 1f;
+
+            var effectiveWidth = rawWidth * par;
+            _naturalAspect = Mathf.Clamp(effectiveWidth / Mathf.Max(1f, rawHeight), 0.2f, 5f);
+
+            var rtWidth = Mathf.RoundToInt(effectiveWidth);
+            var rtHeight = Mathf.RoundToInt(rawHeight);
+            var longest = Mathf.Max(rtWidth, rtHeight);
+            if (longest > MaxRenderTextureDimension)
+            {
+                var scale = MaxRenderTextureDimension / (float)longest;
+                rtWidth = Mathf.Max(MinRenderTextureDimension, Mathf.RoundToInt(rtWidth * scale));
+                rtHeight = Mathf.Max(MinRenderTextureDimension, Mathf.RoundToInt(rtHeight * scale));
+            }
+            else
+            {
+                rtWidth = Mathf.Max(MinRenderTextureDimension, rtWidth);
+                rtHeight = Mathf.Max(MinRenderTextureDimension, rtHeight);
+            }
+
+            AllocateRenderTexture(rtWidth, rtHeight);
+            vp.targetTexture = _renderTexture;
+            ApplyTextureToDisplay();
+
+            if (_fullscreenRawImage != null)
+            {
+                _fullscreenRawImage.texture = _renderTexture;
+            }
+            if (_fullscreenAspectFitter != null)
+            {
+                _fullscreenAspectFitter.aspectRatio = _naturalAspect;
+            }
+
+            UpdateColliderAndControlsLayout();
+            RebuildCaptionScheduler();
+
+            // Display frame 0 thumbnail even when AutoPlay is disabled (#1505)
+            vp.frame = 0;
+            vp.StepForward();
+            _isPrepared = true;
+            UpdateControlLabels();
+        }
+
+        private void AllocateRenderTexture(int width, int height)
+        {
+            if (_renderTexture != null && _renderTexture.width == width && _renderTexture.height == height)
+            {
+                return;
+            }
+
+            ReleaseRenderTexture();
+            _renderTexture = new RenderTexture(width, height, 0, RenderTextureFormat.ARGB32)
+            {
+                name = $"VideoRT_{width}x{height}"
+            };
+            _renderTexture.Create();
+        }
+
+        private void ApplyTextureToDisplay()
+        {
+            if (videoMeshRenderer == null)
+            {
+                return;
+            }
+
+            if (_runtimeMaterial == null)
+            {
+                var shader = Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Unlit/Texture") ?? Shader.Find("Standard");
+                _runtimeMaterial = shader != null ? new Material(shader) : new Material(videoMeshRenderer.sharedMaterial);
+                videoMeshRenderer.material = _runtimeMaterial;
+            }
+
+            _runtimeMaterial.mainTexture = _renderTexture;
+            if (_runtimeMaterial.HasProperty("_BaseMap"))
+            {
+                _runtimeMaterial.SetTexture("_BaseMap", _renderTexture);
+            }
+        }
+
+        private void UpdateColliderAndControlsLayout()
+        {
+            var surfaceWidth = 1f;
+            var surfaceHeight = 1f;
+
+            if (!_isPerspectivePlaced)
+            {
+                if (_naturalAspect >= 1f)
+                {
+                    surfaceWidth = DefaultDisplayHeight * _naturalAspect;
+                    surfaceHeight = DefaultDisplayHeight;
+                }
+                else
+                {
+                    surfaceWidth = DefaultDisplayHeight;
+                    surfaceHeight = DefaultDisplayHeight / Mathf.Max(0.2f, _naturalAspect);
+                }
+            }
+
+            if (videoDisplayTransform != null)
+            {
+                videoDisplayTransform.localScale = new Vector3(surfaceWidth, surfaceHeight, 1f);
+            }
+
+            if (BoxCollider != null)
+            {
+                BoxCollider.center = Vector3.zero;
+                BoxCollider.size = new Vector3(surfaceWidth, surfaceHeight, 0.05f);
+            }
+
+            // Always dock horizontal controls upright BELOW the video frame (#2308)
+            if (controlsCanvas != null)
+            {
+                controlsCanvas.localRotation = Quaternion.identity;
+                controlsCanvas.localPosition = new Vector3(0f, -surfaceHeight * 0.5f - ControlsVerticalMargin, -0.01f);
+            }
+        }
+
+        public override async UniTask PlayAsync()
+        {
+            await base.PlayAsync();
+
+            if (!_isPrepared || videoPlayer == null)
+            {
+                return;
+            }
+
+            if (_autoPlay && !_hasPlayedOnce)
+            {
+                _hasPlayedOnce = true;
+                videoPlayer.Play();
+                if (_isFullscreenDefault && IsMobileUi())
+                {
+                    OpenFullscreen();
+                }
+            }
+
+            UpdateControlLabels();
+        }
+
+        public void TogglePlayPause()
+        {
+            if (videoPlayer == null || !_isPrepared)
+            {
+                return;
+            }
+
+            if (videoPlayer.isPlaying)
+            {
+                videoPlayer.Pause();
+                HideOwnedCaption();
+            }
+            else
+            {
+                _hasPlayedOnce = true;
+                videoPlayer.Play();
+            }
+
+            UpdateControlLabels();
+        }
+
+        public void ToggleMute()
+        {
+            _isMuted = !_isMuted;
+            if (audioSource != null)
+            {
+                audioSource.mute = _isMuted;
+            }
+            UpdateControlLabels();
+        }
+
+        private void OnSliderChanged(float normalizedValue)
+        {
+            if (videoPlayer == null || !_isPrepared || videoPlayer.length <= 0.01)
+            {
+                return;
+            }
+
+            videoPlayer.time = Mathf.Clamp01(normalizedValue) * videoPlayer.length;
+            _lastCueIndex = -1;
+        }
+
+        private void OnLoopPointReached(VideoPlayer vp)
+        {
+            if (!vp.isLooping)
+            {
+                HideOwnedCaption();
+            }
+            _lastCueIndex = -1;
+            UpdateControlLabels();
+        }
+
+        private void OnVideoError(VideoPlayer vp, string message)
+        {
+            AppLog.LogError($"[VideoContentView] VideoPlayer error: {message}");
+        }
+
+        private void RebuildCaptionScheduler()
+        {
+            _lastCueIndex = -1;
+            var duration = videoPlayer != null ? videoPlayer.length : 0.0;
+            _captionScheduler = string.IsNullOrWhiteSpace(_captionText)
+                ? null
+                : new VideoCaptionScheduler(_captionText, duration);
+        }
+
+        private void LateUpdate()
+        {
+            if (_camera == null)
+            {
+                _camera = RootObject.Instance?.BaseCamera ?? Camera.main;
+            }
+
+            if (_isBillboarded && !_isPerspectivePlaced && _camera != null)
+            {
+                var newRotation = _camera.transform.eulerAngles;
+                newRotation.x = 0f;
+                newRotation.z = 0f;
+                transform.eulerAngles = newRotation;
+            }
+
+            UpdatePlaybackProgressAndCaptions();
+        }
+
+        private void UpdatePlaybackProgressAndCaptions()
+        {
+            if (videoPlayer == null || !_isPrepared)
+            {
+                return;
+            }
+
+            if (videoPlayer.length > 0.01)
+            {
+                var progress = Mathf.Clamp01((float)(videoPlayer.time / videoPlayer.length));
+                if (progressSlider != null)
+                {
+                    progressSlider.SetValueWithoutNotify(progress);
+                }
+                if (_fullscreenSlider != null)
+                {
+                    _fullscreenSlider.SetValueWithoutNotify(progress);
+                }
+            }
+
+            if (videoPlayer.isPlaying && _captionScheduler != null && _captionScheduler.Cues.Count > 0)
+            {
+                var cueIdx = _captionScheduler.GetCueIndexAtTime(videoPlayer.time);
+                if (cueIdx >= 0 && cueIdx != _lastCueIndex)
+                {
+                    _lastCueIndex = cueIdx;
+                    var cue = _captionScheduler.Cues[cueIdx];
+                    if (CaptionManager.Instance == null)
+                    {
+                        CaptionManager.Initialize();
+                    }
+                    CaptionManager.Instance?.ShowCaption(cue.Text, cue.DurationSeconds);
+                    _ownsActiveCaption = true;
+                }
+            }
+        }
+
+        private void HideOwnedCaption()
+        {
+            if (_ownsActiveCaption)
+            {
+                _ownsActiveCaption = false;
+                CaptionManager.Instance?.HideCaption();
+            }
+        }
+
+        private void UpdateControlLabels()
+        {
+            var isPlaying = videoPlayer != null && videoPlayer.isPlaying;
+            var playText = isPlaying ? "Pause" : "Play";
+            var muteText = _isMuted ? "Unmute" : "Mute";
+
+            if (labelPlayPause != null) labelPlayPause.text = playText;
+            if (labelMute != null) labelMute.text = muteText;
+            if (_fullscreenPlayPauseLabel != null) _fullscreenPlayPauseLabel.text = playText;
+            if (_fullscreenMuteLabel != null) _fullscreenMuteLabel.text = muteText;
+        }
+
+        public void OpenFullscreen()
+        {
+            if (!IsMobileUi() || _renderTexture == null)
+            {
+                return;
+            }
+
+            if (_fullscreenOverlay == null)
+            {
+                CreateFullscreenOverlay();
+            }
+
+            _fullscreenRawImage.texture = _renderTexture;
+            _fullscreenAspectFitter.aspectRatio = _naturalAspect;
+            _fullscreenOverlay.SetActive(true);
+            UpdateControlLabels();
+        }
+
+        public void CloseFullscreen()
+        {
+            if (_fullscreenOverlay != null)
+            {
+                _fullscreenOverlay.SetActive(false);
+            }
+        }
+
+        private void CreateFullscreenOverlay()
+        {
+            _fullscreenOverlay = new GameObject("VideoFullscreenOverlay", typeof(RectTransform), typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
+            var canvas = _fullscreenOverlay.GetComponent<Canvas>();
+            canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+            canvas.sortingOrder = 100;
+
+            var scaler = _fullscreenOverlay.GetComponent<CanvasScaler>();
+            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+            scaler.referenceResolution = new Vector2(1080, 1920);
+            scaler.matchWidthOrHeight = 0.5f;
+
+            // Dark letterbox background
+            var bgGo = new GameObject("Background", typeof(RectTransform), typeof(Image));
+            bgGo.transform.SetParent(_fullscreenOverlay.transform, false);
+            var bgRect = bgGo.GetComponent<RectTransform>();
+            bgRect.anchorMin = Vector2.zero;
+            bgRect.anchorMax = Vector2.one;
+            bgRect.offsetMin = Vector2.zero;
+            bgRect.offsetMax = Vector2.zero;
+            bgGo.GetComponent<Image>().color = new Color(0f, 0f, 0f, 0.96f);
+
+            // Aspect-fitted video RawImage
+            var videoGo = new GameObject("VideoImage", typeof(RectTransform), typeof(RawImage), typeof(AspectRatioFitter));
+            videoGo.transform.SetParent(bgGo.transform, false);
+            var videoRect = videoGo.GetComponent<RectTransform>();
+            videoRect.anchorMin = Vector2.zero;
+            videoRect.anchorMax = Vector2.one;
+            videoRect.offsetMin = new Vector2(0f, 160f);
+            videoRect.offsetMax = new Vector2(0f, -120f);
+            _fullscreenRawImage = videoGo.GetComponent<RawImage>();
+            _fullscreenAspectFitter = videoGo.GetComponent<AspectRatioFitter>();
+            _fullscreenAspectFitter.aspectMode = AspectRatioFitter.AspectMode.FitInParent;
+            _fullscreenAspectFitter.aspectRatio = _naturalAspect;
+
+            // Horizontal bottom control bar
+            var barGo = new GameObject("ControlsBar", typeof(RectTransform), typeof(Image), typeof(HorizontalLayoutGroup));
+            barGo.transform.SetParent(bgGo.transform, false);
+            var barRect = barGo.GetComponent<RectTransform>();
+            barRect.anchorMin = new Vector2(0f, 0f);
+            barRect.anchorMax = new Vector2(1f, 0f);
+            barRect.pivot = new Vector2(0.5f, 0f);
+            barRect.sizeDelta = new Vector2(0f, 130f);
+            barGo.GetComponent<Image>().color = new Color(0.1f, 0.1f, 0.1f, 0.85f);
+
+            var layout = barGo.GetComponent<HorizontalLayoutGroup>();
+            layout.padding = new RectOffset(24, 24, 16, 16);
+            layout.spacing = 16f;
+            layout.childAlignment = TextAnchor.MiddleCenter;
+            layout.childControlWidth = true;
+            layout.childControlHeight = true;
+            layout.childForceExpandWidth = false;
+
+            var playBtn = CreateOverlayButton(barGo.transform, "PlayPauseBtn", "Pause", out _fullscreenPlayPauseLabel, TogglePlayPause, 160f);
+            var muteBtn = CreateOverlayButton(barGo.transform, "MuteBtn", "Mute", out _fullscreenMuteLabel, ToggleMute, 160f);
+            _ = playBtn;
+            _ = muteBtn;
+
+            var sliderGo = new GameObject("Scrubber", typeof(RectTransform), typeof(Slider), typeof(LayoutElement));
+            sliderGo.transform.SetParent(barGo.transform, false);
+            var sliderLe = sliderGo.GetComponent<LayoutElement>();
+            sliderLe.flexibleWidth = 1f;
+            sliderLe.minHeight = 40f;
+            _fullscreenSlider = sliderGo.GetComponent<Slider>();
+            _fullscreenSlider.minValue = 0f;
+            _fullscreenSlider.maxValue = 1f;
+            _fullscreenSlider.onValueChanged.AddListener(v =>
+            {
+                if (videoPlayer != null && videoPlayer.length > 0.01)
+                {
+                    videoPlayer.time = Mathf.Clamp01(v) * videoPlayer.length;
+                    _lastCueIndex = -1;
+                }
+            });
+
+            CreateOverlayButton(barGo.transform, "CloseBtn", "Close", out _, CloseFullscreen, 150f);
+        }
+
+        private static Button CreateOverlayButton(Transform parent, string name, string text, out TMP_Text labelOut, UnityEngine.Events.UnityAction onClick, float preferredWidth)
+        {
+            var go = new GameObject(name, typeof(RectTransform), typeof(Image), typeof(Button), typeof(LayoutElement));
+            go.transform.SetParent(parent, false);
+            go.GetComponent<Image>().color = new Color(0.24f, 0.24f, 0.26f, 1f);
+            var le = go.GetComponent<LayoutElement>();
+            le.preferredWidth = preferredWidth;
+            le.minHeight = 76f;
+
+            var btn = go.GetComponent<Button>();
+            btn.onClick.AddListener(onClick);
+
+            var textGo = new GameObject("Text", typeof(RectTransform), typeof(TextMeshProUGUI));
+            textGo.transform.SetParent(go.transform, false);
+            var textRect = textGo.GetComponent<RectTransform>();
+            textRect.anchorMin = Vector2.zero;
+            textRect.anchorMax = Vector2.one;
+            textRect.offsetMin = Vector2.zero;
+            textRect.offsetMax = Vector2.zero;
+
+            var tmp = textGo.GetComponent<TextMeshProUGUI>();
+            tmp.text = text;
+            tmp.fontSize = 30;
+            tmp.alignment = TextAlignmentOptions.Center;
+            tmp.color = Color.white;
+            labelOut = tmp;
+            return btn;
+        }
+
+        private static bool IsMobileUi()
+        {
+            return RootObject.Instance?.PlatformManager?.GetUiType() == UiType.Mobile;
+        }
+
+        private void ReleaseRenderTexture()
+        {
+            if (_renderTexture != null)
+            {
+                if (videoPlayer != null && videoPlayer.targetTexture == _renderTexture)
+                {
+                    videoPlayer.targetTexture = null;
+                }
+                _renderTexture.Release();
+                Destroy(_renderTexture);
+                _renderTexture = null;
+            }
+        }
+
+        private void OnDisable()
+        {
+            HideOwnedCaption();
+            CloseFullscreen();
+        }
+
+        private void OnDestroy()
+        {
+            if (videoPlayer != null)
+            {
+                videoPlayer.prepareCompleted -= OnVideoPrepared;
+                videoPlayer.loopPointReached -= OnLoopPointReached;
+                videoPlayer.errorReceived -= OnVideoError;
+                videoPlayer.Stop();
+            }
+
+            HideOwnedCaption();
+            ReleaseRenderTexture();
+
+            if (_runtimeMaterial != null)
+            {
+                Destroy(_runtimeMaterial);
+                _runtimeMaterial = null;
+            }
+
+            if (_fullscreenOverlay != null)
+            {
+                Destroy(_fullscreenOverlay);
+                _fullscreenOverlay = null;
+            }
+        }
+    }
+}

@@ -12,7 +12,7 @@ namespace MirageXR
         private const bool DefaultBillboardedValue = true;
         private static readonly Color DefaultPostItColor = new Color(1f, 0.96f, 0.62f, 1f); // Classic sticky yellow
 
-        public override ContentType editorForType => ContentType.Label;
+        public override ContentType editorForType => ContentType.PostIt;
 
         [SerializeField] private TMP_InputField _inputField;
         [SerializeField] private Toggle _toggleBillboard;
@@ -42,21 +42,21 @@ namespace MirageXR
         private Color _colorFont = Color.black;
         private int _fontSize = DefaultFontSize;
         private bool _isBillboarded = DefaultBillboardedValue;
-        private Content<LabelContentData> _contentLabel;
+        private Content<PostItContentData> _contentPostIt;
 
         public override void Initialization(Action<PopupBase> onClose, params object[] args)
         {
             _showBackground = false;
             base.Initialization(onClose, args);
 
-            _contentLabel = Content as Content<LabelContentData>;
-            if (_contentLabel != null)
+            _contentPostIt = Content as Content<PostItContentData>;
+            if (_contentPostIt?.ContentData != null)
             {
-                _text = _contentLabel.ContentData.Text ?? string.Empty;
-                _colorBackground = _contentLabel.ContentData.BackgroundColor;
-                _colorFont = _contentLabel.ContentData.FontColor;
-                _fontSize = _contentLabel.ContentData.FontSize > 0 ? _contentLabel.ContentData.FontSize : DefaultFontSize;
-                _isBillboarded = _contentLabel.ContentData.IsBillboarded;
+                _text = _contentPostIt.ContentData.Text ?? string.Empty;
+                _colorBackground = _contentPostIt.ContentData.BackgroundColor;
+                _colorFont = _contentPostIt.ContentData.FontColor;
+                _fontSize = _contentPostIt.ContentData.FontSize > 0 ? _contentPostIt.ContentData.FontSize : DefaultFontSize;
+                _isBillboarded = _contentPostIt.ContentData.IsBillboarded;
             }
             else
             {
@@ -98,24 +98,48 @@ namespace MirageXR
             }
 
             UpdatePreview();
+            RootView_v2.Instance?.HideBaseView();
+        }
+
+        private void OnDestroy()
+        {
+            RootView_v2.Instance?.ShowBaseView();
         }
 
         private void OnTextChanged(string newText)
         {
             _text = newText;
             UpdatePreview();
+            RootView_v2.Instance?.HideBaseView();
+        }
+
+        private void OnDestroy()
+        {
+            RootView_v2.Instance?.ShowBaseView();
         }
 
         private void ChangeFontSize(int delta)
         {
             _fontSize = Mathf.Clamp(_fontSize + delta, 8, 48);
             UpdatePreview();
+            RootView_v2.Instance?.HideBaseView();
+        }
+
+        private void OnDestroy()
+        {
+            RootView_v2.Instance?.ShowBaseView();
         }
 
         private void SetBackgroundColor(Color color)
         {
             _colorBackground = color;
             UpdatePreview();
+            RootView_v2.Instance?.HideBaseView();
+        }
+
+        private void OnDestroy()
+        {
+            RootView_v2.Instance?.ShowBaseView();
         }
 
         private void UpdatePreview()
@@ -160,15 +184,47 @@ namespace MirageXR
 
         protected override void OnAccept()
         {
-            if (_contentLabel != null)
+            if (string.IsNullOrWhiteSpace(_text))
             {
-                _contentLabel.ContentData.Text = _text;
-                _contentLabel.ContentData.BackgroundColor = _colorBackground;
-                _contentLabel.ContentData.FontColor = _colorFont;
-                _contentLabel.ContentData.FontSize = _fontSize;
-                _contentLabel.ContentData.IsBillboarded = _isBillboarded;
+                Toast.Instance?.Show("Please enter text for the note.");
+                return;
             }
-            base.OnAccept();
+
+            var prevLabelPosition = _contentPostIt?.ContentData?.LabelPosition ?? Vector3.zero;
+            var prevLocation = _contentPostIt?.Location;
+
+            _contentPostIt = CreateContent<PostItContentData>(ContentType.PostIt);
+            if (_contentPostIt == null)
+            {
+                return;
+            }
+
+            _contentPostIt.ContentData.Text = _text;
+            _contentPostIt.ContentData.BackgroundColor = _colorBackground;
+            _contentPostIt.ContentData.FontColor = _colorFont;
+            _contentPostIt.ContentData.FontSize = _fontSize;
+            _contentPostIt.ContentData.IsBillboarded = _isBillboarded;
+            _contentPostIt.ContentData.LabelPosition = prevLabelPosition;
+
+            if (IsContentUpdate && prevLocation != null)
+            {
+                _contentPostIt.Location = prevLocation;
+            }
+            else
+            {
+                _contentPostIt.Location = Location.GetDefaultStartLocation();
+            }
+
+            if (IsContentUpdate)
+            {
+                RootObject.Instance.LEE.ContentManager.UpdateContent(_contentPostIt);
+            }
+            else
+            {
+                RootObject.Instance.LEE.ContentManager.AddContent(_contentPostIt);
+            }
+
+            Close();
         }
     }
 }

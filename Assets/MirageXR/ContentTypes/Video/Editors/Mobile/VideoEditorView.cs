@@ -1,29 +1,39 @@
-using LearningExperienceEngine;
 using System;
 using System.IO;
+using System.Linq;
+using Cysharp.Threading.Tasks;
 using DG.Tweening;
+using i5.Toolkit.Core.VerboseLogging;
+using LearningExperienceEngine.DataModel;
 using MirageXR;
+using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
+using ContentType = LearningExperienceEngine.DataModel.ContentType;
 using Image = UnityEngine.UI.Image;
 
 public class VideoEditorView : PopupEditorBase
 {
-    private const string HTTP_PREFIX = "http://";
-    private const string LANDSCAPE = "L";
-    private const string PORTRAIT = "P";
-    private const float HIDED_SIZE = 100f;
-    private const float HIDE_ANIMATION_TIME = 0.5f;
-    private const float IMAGE_HEIGHT = 630f;
+    private const float HidedSize = 100f;
+    private const float HideAnimationTime = 0.5f;
+    private const float ImageHeight = 630f;
+    private const float DefaultDisplayHeight = 0.5f;
+    private const string VideoFileName = "video.mp4";
 
-    public override LearningExperienceEngine.DataModel.ContentType editorForType => LearningExperienceEngine.DataModel.ContentType.Video;
+    public override ContentType editorForType => ContentType.Video;
 
     [SerializeField] private Transform _imageHolder;
-    [SerializeField] private Image _image;      // TODO: replace image preview with a video
+    [SerializeField] private Image _image;
     [SerializeField] private Button _btnCaptureVideo;
     [SerializeField] private Button _btnOpenGallery;
-    [SerializeField] private Toggle _toggleTrigger;
-    [SerializeField] private Toggle _toggleOrientation;
+    [SerializeField] private Button _btnGenerateCaption;
+    [SerializeField] private TMP_InputField _captionInputField;
+    [Header("Video Settings Toggles")]
+    [SerializeField] private Toggle _toggleAutoPlay;
+    [SerializeField] private Toggle _toggleMute;
+    [SerializeField] private Toggle _toggleFullscreen;
+    [SerializeField] private Toggle _toggleBillboard;
+    [SerializeField] private Toggle _togglePerspectivePlacement;
     [Space]
     [SerializeField] private Button _btnArrow;
     [SerializeField] private RectTransform _panel;
@@ -32,229 +42,411 @@ public class VideoEditorView : PopupEditorBase
     [Space]
     [SerializeField] private HintViewWithButtonAndToggle _hintPrefab;
 
-    private string _newFileName;
+    private Content<VideoContentData> _videoContent;
+    private string _videoFilePath;
+    private string _tempRecordedPath;
     private bool _videoWasRecorded;
-    private bool _orientation;
+    private bool _isSaving;
+    private bool _isGeneratingCaption;
+    private float _videoAspect = 16f / 9f;
+    private PerspectivePlacementUtility.CapturePose _capturePose;
+
+    private bool _autoPlay = true;
+    private bool _isMuted;
+    private bool _isFullscreen;
+    private bool _isBillboarded = true;
+    private bool _isPerspectivePlaced;
+    private string _caption = string.Empty;
 
     public override void Initialization(Action<PopupBase> onClose, params object[] args)
     {
         _showBackground = false;
         base.Initialization(onClose, args);
-        _btnCaptureVideo.onClick.AddListener(OnStartRecordingVideo);
-        _btnOpenGallery.onClick.AddListener(OpenGallery);
-        _toggleOrientation.onValueChanged.AddListener(OnToggleOrientationValueChanged);
-        _toggleTrigger.onValueChanged.AddListener(OnToggleTriggerValueChanged);
-        _orientation = true;
-        _toggleOrientation.isOn = _orientation;
 
-        _btnArrow.onClick.AddListener(OnArrowButtonPressed);
-        _arrowDown.SetActive(true);
-        _arrowUp.SetActive(false);
+        _videoContent = Content as Content<VideoContentData>;
 
-        _toggleTrigger.interactable = !activityManager.IsLastAction(_step);
-        
-        RootView_v2.Instance.HideBaseView();
+        if (_videoContent?.ContentData != null)
+        {
+            _autoPlay = _videoContent.ContentData.AutoPlay;
+            _isMuted = _videoContent.ContentData.IsMuted;
+            _isFullscreen = _videoContent.ContentData.IsFullscreen;
+            _isBillboarded = _videoContent.ContentData.IsBillboarded;
+            _isPerspectivePlaced = _videoContent.ContentData.IsPerspectivePlaced;
+            _caption = _videoContent.ContentData.Caption ?? string.Empty;
+        }
+
+        if (_btnCaptureVideo != null) _btnCaptureVideo.onClick.AddListener(OnStartRecordingVideo);
+        if (_btnOpenGallery != null) _btnOpenGallery.onClick.AddListener(OpenGallery);
+        if (_btnGenerateCaption != null) _btnGenerateCaption.onClick.AddListener(() => GenerateCaptionAsync().Forget());
+        if (_btnArrow != null) _btnArrow.onClick.AddListener(OnArrowButtonPressed);
+
+        if (_captionInputField != null)
+        {
+            _captionInputField.SetTextWithoutNotify(_caption);
+            _captionInputField.onValueChanged.AddListener(val => _caption = val);
+        }
+
+        WireToggle(_toggleAutoPlay, _autoPlay, val => _autoPlay = val);
+        WireToggle(_toggleMute, _isMuted, val => _isMuted = val);
+        WireToggle(_toggleFullscreen, _isFullscreen, val => _isFullscreen = val);
+        WireToggle(_toggleBillboard, _isBillboarded, OnBillboardToggleChanged);
+        WireToggle(_togglePerspectivePlacement, _isPerspectivePlaced, OnPerspectiveToggleChanged);
+
+        if (_arrowDown != null) _arrowDown.SetActive(true);
+        if (_arrowUp != null) _arrowUp.SetActive(false);
+
+        RootView_v2.Instance?.HideBaseView();
         UpdateView();
     }
 
-    private void OnDestroy()
+    private static void WireToggle(Toggle toggle, bool initialValue, UnityEngine.Events.UnityAction<bool> handler)
     {
-        RootView_v2.Instance.ShowBaseView();
-    }
-
-    private void UpdateView()
-    {
-        if (_content != null && !string.IsNullOrEmpty(_content.url))
-        {
-            var originalFileName = Path.GetFileName(_content.url.Remove(0, HTTP_PREFIX.Length));
-            var originalFilePath = Path.Combine(activityManager.ActivityPath, originalFileName);
-
-            Debug.Log("OriginalFilePath = " + originalFilePath);
-            if (!File.Exists(originalFilePath)) return;
-
-            var trigger = _step.triggers.Find(tr => tr.id == _content.poi);
-            if (trigger != null)
-            {
-                _toggleTrigger.isOn = true;
-            }
-            _orientation = _content.key == LANDSCAPE;
-            _toggleOrientation.isOn = _orientation;
-            SetPreview(NativeCameraController.GetVideoThumbnail(originalFilePath));
-        }
-    }
-
-    private void OnStartRecordingVideo()
-    {
-        StartRecordingVideo();
-    }
-
-    private void StartRecordingVideo()
-    {
-        RootObject.Instance.ImageTargetManager.enabled = false;
-
-        _newFileName = $"MirageXR_Video_{DateTime.Now.ToFileTimeUtc()}.mp4";
-        var filepath = Path.Combine(activityManager.ActivityPath, _newFileName);
-
-        NativeCameraController.StartRecordingVideo(filepath, StopRecordingVideo);
-    }
-
-    private void StopRecordingVideo(bool result, string filePath)
-    {
-        _videoWasRecorded = result;
-        RootObject.Instance.ImageTargetManager.enabled = true;
-
-        if (result)
-        {
-            SetPreview(NativeCameraController.GetVideoThumbnail(filePath));
-        }
-    }
-
-    private void OnToggleOrientationValueChanged(bool value)
-    {
-        _orientation = value;
-    }
-
-    private void OnToggleTriggerValueChanged(bool value)
-    {
-        if (!value || !activityManager.IsLastAction(_step))
+        if (toggle == null)
         {
             return;
         }
 
-        Toast.Instance.Show("This is the last step. The trigger is disabled!\n Add a new step and try again.");
-        _toggleTrigger.onValueChanged.RemoveListener(OnToggleTriggerValueChanged);
-        _toggleTrigger.isOn = false;
-        _toggleTrigger.onValueChanged.AddListener(OnToggleTriggerValueChanged);
+        toggle.SetIsOnWithoutNotify(initialValue);
+        toggle.onValueChanged.AddListener(handler);
     }
 
-    protected override void OnAccept()
+    private void OnBillboardToggleChanged(bool value)
     {
-        if (!_videoWasRecorded)
+        _isBillboarded = value;
+        if (value && _isPerspectivePlaced)
         {
-            Toast.Instance.Show("No video recorded.");
-            if (_content == null || string.IsNullOrEmpty(_content.url))
+            _isPerspectivePlaced = false;
+            _togglePerspectivePlacement?.SetIsOnWithoutNotify(false);
+        }
+    }
+
+    private void OnPerspectiveToggleChanged(bool value)
+    {
+        _isPerspectivePlaced = value;
+        if (value && _isBillboarded)
+        {
+            _isBillboarded = false;
+            _toggleBillboard?.SetIsOnWithoutNotify(false);
+        }
+    }
+
+    private void OnDestroy()
+    {
+        if (_image != null && _image.sprite != null && _image.sprite.texture != null)
+        {
+            Destroy(_image.sprite.texture);
+        }
+        TryDeleteTempRecording();
+        RootView_v2.Instance?.ShowBaseView();
+    }
+
+    private void UpdateView()
+    {
+        if (_videoContent?.ContentData?.Video == null || _videoContent.ContentData.Video.Id == Guid.Empty)
+        {
+            return;
+        }
+
+        var activityId = RootObject.Instance.LEE.ActivityManager.ActivityId;
+        var folder = RootObject.Instance.LEE.AssetsManager.GetContentFileFolderPath(activityId, _videoContent.Id, _videoContent.ContentData.Video.Id);
+        var path = Path.Combine(folder, VideoFileName);
+        if (!File.Exists(path))
+        {
+            return;
+        }
+
+        _videoFilePath = path;
+        SetPreview(NativeCameraController.GetVideoThumbnail(path));
+    }
+
+    private void OnStartRecordingVideo()
+    {
+        RootObject.Instance.ImageTargetManager.enabled = false;
+        _capturePose = PerspectivePlacementUtility.CapturePose.FromCamera(RootObject.Instance?.BaseCamera ?? Camera.main);
+
+        var fileName = $"MirageXR_Video_{DateTime.UtcNow.Ticks}.mp4";
+        _tempRecordedPath = Path.Combine(Application.temporaryCachePath, fileName);
+        NativeCameraController.StartRecordingVideo(_tempRecordedPath, OnRecordingFinished);
+    }
+
+    private void OnRecordingFinished(bool result, string filePath)
+    {
+        RootObject.Instance.ImageTargetManager.enabled = true;
+        if (!result || string.IsNullOrEmpty(filePath) || !File.Exists(filePath))
+        {
+            return;
+        }
+
+        _videoWasRecorded = true;
+        _videoFilePath = filePath;
+        SetPreview(NativeCameraController.GetVideoThumbnail(filePath));
+    }
+
+    private void OpenGallery()
+    {
+        NativeGallery.GetVideoFromGallery(path =>
+        {
+            if (string.IsNullOrEmpty(path) || !File.Exists(path))
             {
                 return;
             }
+
+            _videoWasRecorded = true;
+            _videoFilePath = path;
+            _capturePose = default;
+            SetPreview(NativeGallery.GetVideoThumbnail(path));
+        });
+    }
+
+    private async UniTaskVoid GenerateCaptionAsync()
+    {
+        if (_isGeneratingCaption)
+        {
+            return;
         }
 
-        if (_content != null)
+        if (string.IsNullOrEmpty(_videoFilePath) || !File.Exists(_videoFilePath))
         {
-            LearningExperienceEngine.EventManager.DeactivateObject(_content);
+            Toast.Instance?.Show("Record or pick a video first.");
+            return;
+        }
 
-            var originalFileName = Path.GetFileName(_content.url.Remove(0, HTTP_PREFIX.Length));
-            var originalFilePath = Path.Combine(activityManager.ActivityPath, originalFileName);
-            Debug.Log("Will now delete file at originalFilePath = " + originalFilePath);
-            Debug.Log("New file = " + _newFileName);
-            if (File.Exists(originalFilePath) && !string.IsNullOrEmpty(_newFileName) && _videoWasRecorded)
+        _isGeneratingCaption = true;
+        if (_btnGenerateCaption != null) _btnGenerateCaption.interactable = false;
+
+        try
+        {
+            var aiManager = RootObject.Instance?.LEE?.ArtificialIntelligenceManager;
+            if (aiManager == null)
             {
-                Debug.Log("Deleting old video recording file, as replacing with new one.");
-                if (Path.Combine(activityManager.ActivityPath, _newFileName) != originalFilePath)
+                Toast.Instance?.Show("AI service is not available.");
+                return;
+            }
+
+            var sttModel = aiManager.GetSttModels()?.FirstOrDefault()?.ApiName ?? "openai";
+            var bytes = await File.ReadAllBytesAsync(_videoFilePath);
+            // Send as audio/mp4 for compatibility with current LXR /stt/ content-type validation (WEKIT-ECS/lxr#353)
+            var transcript = await aiManager.ConvertSpeechToTextAsync(bytes, VideoFileName, "audio/mp4", sttModel);
+
+            if (!string.IsNullOrWhiteSpace(transcript))
+            {
+                _caption = transcript.Trim();
+                if (_captionInputField != null)
                 {
-                    File.Delete(originalFilePath);
-                    Debug.Log("deleted");
+                    _captionInputField.text = _caption;
                 }
             }
             else
             {
-                Debug.Log("Old video recording file did not exist or was the same as the new one.");
+                Toast.Instance?.Show("Could not generate captions for this video.");
             }
-            if (string.IsNullOrEmpty(_newFileName) || !_videoWasRecorded)
+        }
+        catch (Exception ex)
+        {
+            AppLog.LogError($"[VideoEditorView] Failed generating video caption: {ex.Message}");
+            Toast.Instance?.Show("Failed generating video captions.");
+        }
+        finally
+        {
+            _isGeneratingCaption = false;
+            if (_btnGenerateCaption != null) _btnGenerateCaption.interactable = true;
+        }
+    }
+
+    protected override void OnAccept()
+    {
+        OnAcceptAsync().Forget();
+    }
+
+    private async UniTask OnAcceptAsync()
+    {
+        if (_isSaving)
+        {
+            return;
+        }
+
+        var existingFileModel = _videoContent?.ContentData?.Video;
+        var prevLocation = _videoContent?.Location;
+        var hasExistingVideo = IsContentUpdate && existingFileModel != null && existingFileModel.Id != Guid.Empty;
+
+        if (!_videoWasRecorded && !hasExistingVideo)
+        {
+            Toast.Instance?.Show("No video recorded.");
+            return;
+        }
+
+        _isSaving = true;
+        if (_btnAccept != null) _btnAccept.interactable = false;
+
+        try
+        {
+            var activityId = RootObject.Instance.LEE.ActivityManager.ActivityId;
+            var shouldUploadNewFile = _videoWasRecorded || !hasExistingVideo;
+            var fileId = Guid.NewGuid();
+
+            _videoContent = CreateContent<VideoContentData>(ContentType.Video);
+            _videoContent.ContentData.IsLooped = true;
+            _videoContent.ContentData.Is3dSound = false;
+            _videoContent.ContentData.SoundRange = 1f;
+            _videoContent.ContentData.AutoPlay = _autoPlay;
+            _videoContent.ContentData.IsMuted = _isMuted;
+            _videoContent.ContentData.IsFullscreen = _isFullscreen;
+            _videoContent.ContentData.IsBillboarded = _isBillboarded && !_isPerspectivePlaced;
+            _videoContent.ContentData.IsPerspectivePlaced = _isPerspectivePlaced;
+            _videoContent.ContentData.Caption = _captionInputField != null ? _captionInputField.text : _caption;
+
+            if (shouldUploadNewFile)
             {
-                _newFileName = originalFileName;
+                await SaveVideoToAssetsFolderAsync(activityId, _videoContent.Id, fileId);
+                _videoContent.ContentData.Video = await RootObject.Instance.LEE.AssetsManager.CreateFileAsync(activityId, _videoContent.Id, fileId);
+                TryDeleteTempRecording();
+            }
+            else
+            {
+                _videoContent.ContentData.Video = existingFileModel;
+            }
+
+            if (_isPerspectivePlaced)
+            {
+                var pose = _capturePose.IsValid
+                    ? _capturePose
+                    : PerspectivePlacementUtility.CapturePose.FromCamera(RootObject.Instance?.BaseCamera ?? Camera.main);
+                _videoContent.Location = PerspectivePlacementUtility.ComputeLocalLocation(
+                    pose,
+                    _videoAspect,
+                    PerspectivePlacementUtility.GetActiveStepTransform());
+            }
+            else if (IsContentUpdate && prevLocation != null)
+            {
+                _videoContent.Location = prevLocation;
+            }
+            else
+            {
+                var location = Location.GetDefaultStartLocation();
+                location.Scale = _videoAspect >= 1f
+                    ? new Vector3(DefaultDisplayHeight * _videoAspect, DefaultDisplayHeight, PerspectivePlacementUtility.ContentDepthScale)
+                    : new Vector3(DefaultDisplayHeight, DefaultDisplayHeight / Mathf.Max(0.2f, _videoAspect), PerspectivePlacementUtility.ContentDepthScale);
+                _videoContent.Location = location;
+            }
+
+            if (IsContentUpdate)
+            {
+                RootObject.Instance.LEE.ContentManager.UpdateContent(_videoContent);
+            }
+            else
+            {
+                RootObject.Instance.LEE.ContentManager.AddContent(_videoContent);
+            }
+
+            if (shouldUploadNewFile)
+            {
+                try
+                {
+                    await RootObject.Instance.LEE.AssetsManager.UploadFileAsync(activityId, _videoContent.Id, fileId);
+                }
+                catch (Exception ex)
+                {
+                    AppLog.LogError($"[VideoEditorView] Failed uploading video to LXR: {ex.Message}");
+                    Toast.Instance?.Show("Video saved locally, but upload failed.");
+                }
+            }
+
+            if (!IsContentUpdate && _hintPrefab != null && !LearningExperienceEngine.UserSettings.dontShowNewAugmentationHint)
+            {
+                PopupsViewer.Instance.Show(_hintPrefab);
+            }
+
+            Close();
+        }
+        finally
+        {
+            _isSaving = false;
+            if (_btnAccept != null) _btnAccept.interactable = true;
+        }
+    }
+
+    private async UniTask SaveVideoToAssetsFolderAsync(Guid activityId, Guid contentId, Guid fileId)
+    {
+        if (string.IsNullOrEmpty(_videoFilePath) || !File.Exists(_videoFilePath))
+        {
+            throw new FileNotFoundException("Recorded or selected video file not found.", _videoFilePath);
+        }
+
+        var folder = RootObject.Instance.LEE.AssetsManager.GetContentFileFolderPath(activityId, contentId, fileId);
+        Directory.CreateDirectory(folder);
+        var destPath = Path.Combine(folder, VideoFileName);
+
+        var videoBytes = await File.ReadAllBytesAsync(_videoFilePath);
+        await File.WriteAllBytesAsync(destPath, videoBytes);
+    }
+
+    private void TryDeleteTempRecording()
+    {
+        if (string.IsNullOrEmpty(_tempRecordedPath))
+        {
+            return;
+        }
+
+        try
+        {
+            if (File.Exists(_tempRecordedPath))
+            {
+                File.Delete(_tempRecordedPath);
             }
         }
-        else
+        catch (Exception ex)
         {
-            _content = augmentationManager.AddAugmentation(_step, GetOffset());
-            //_content.predicate = editorForType.GetName().ToLower();//TODO obsolete
+            AppLog.LogWarning($"[VideoEditorView] Could not delete temp recording: {ex.Message}");
         }
-
-        if (!LearningExperienceEngine.UserSettings.dontShowNewAugmentationHint)
+        finally
         {
-            PopupsViewer.Instance.Show(_hintPrefab);
+            _tempRecordedPath = null;
         }
-
-        // saving of the movie file has already happened since it has been written to file while recording
-        _content.url = HTTP_PREFIX + _newFileName;
-        _content.key = _orientation ? LANDSCAPE : PORTRAIT;
-
-        if (_toggleTrigger.isOn)
-        {
-            _step.AddOrReplaceArlemTrigger(LearningExperienceEngine.TriggerMode.Video, LearningExperienceEngine.ActionType.Video, _content.poi, 0, string.Empty);
-        }
-        else
-        {
-            _step.RemoveArlemTrigger(_content);
-        }
-
-        LearningExperienceEngine.EventManager.ActivateObject(_content);
-
-        base.OnAccept();
-
-        Close();
     }
 
     private void SetPreview(Texture2D texture2D)
     {
-        if (!texture2D) return;
+        if (!texture2D || _image == null)
+        {
+            return;
+        }
 
         if (_image.sprite && _image.sprite.texture)
         {
             Destroy(_image.sprite.texture);
         }
 
-        var sprite = MirageXR.Utilities.TextureToSprite(texture2D);
-        _image.sprite = sprite;
+        _videoAspect = Mathf.Clamp(texture2D.width / (float)Mathf.Max(1, texture2D.height), 0.2f, 5f);
+        _image.sprite = MirageXR.Utilities.TextureToSprite(texture2D);
 
-        var rtImageHolder = (RectTransform)_imageHolder.transform;
-        var rtImage = (RectTransform)_image.transform;
-        var width = (float)texture2D.width / texture2D.height * IMAGE_HEIGHT;
-        rtImageHolder.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, IMAGE_HEIGHT);
-        rtImage.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, width);
+        if (_imageHolder != null)
+        {
+            var rtImageHolder = (RectTransform)_imageHolder;
+            var rtImage = (RectTransform)_image.transform;
+            var width = _videoAspect * ImageHeight;
+            rtImageHolder.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, ImageHeight);
+            rtImage.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, width);
+        }
 
         LayoutRebuilder.ForceRebuildLayoutImmediate((RectTransform)transform);
     }
 
-    private void OpenGallery()
-    {
-        PickVideo();
-    }
-
-    private void PickVideo()
-    {
-        NativeGallery.GetVideoFromGallery((path) =>
-        {
-            Debug.Log("Video path: " + path);
-            if (path != null)
-            {
-                _videoWasRecorded = true;
-                SetPreview(NativeGallery.GetVideoThumbnail(path));
-
-                _newFileName = $"MirageXR_Video_{DateTime.Now.ToFileTimeUtc()}.mp4";
-                var newFilePath = Path.Combine(activityManager.ActivityPath, _newFileName);
-
-                var sourcePath = Path.Combine(Application.persistentDataPath, path);
-                var destPath = Path.Combine(Application.persistentDataPath, newFilePath);
-                File.Move(sourcePath, destPath);
-
-                // TutorialManager.Instance.InvokeEvent(TutorialManager.TutorialEvent.VIDEO_SELECTED_FROM_GALLERY); seemingly unnecessary as it is covered by FINISHED_QUEUE
-            }
-        });
-    }
-
     private void OnArrowButtonPressed()
     {
+        if (_panel == null || _arrowDown == null || _arrowUp == null)
+        {
+            return;
+        }
+
         if (_arrowDown.activeSelf)
         {
-            var hidedSize = HIDED_SIZE;
-            _panel.DOAnchorPosY(-_panel.rect.height + hidedSize, HIDE_ANIMATION_TIME);
+            _panel.DOAnchorPosY(-_panel.rect.height + HidedSize, HideAnimationTime);
             _arrowDown.SetActive(false);
             _arrowUp.SetActive(true);
         }
         else
         {
-            _panel.DOAnchorPosY(0.0f, HIDE_ANIMATION_TIME);
+            _panel.DOAnchorPosY(0.0f, HideAnimationTime);
             _arrowDown.SetActive(true);
             _arrowUp.SetActive(false);
         }
