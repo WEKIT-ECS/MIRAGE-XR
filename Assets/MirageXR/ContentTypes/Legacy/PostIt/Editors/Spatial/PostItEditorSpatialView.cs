@@ -3,6 +3,7 @@ using LearningExperienceEngine.DataModel;
 using TMPro;
 using UnityEngine;
 using UnityEngine.Events;
+using UnityEngine.Serialization;
 using UnityEngine.UI;
 
 namespace MirageXR
@@ -19,11 +20,12 @@ namespace MirageXR
 
         [SerializeField] private TMP_InputField _inputField;
         [SerializeField] private Toggle _toggleBillboard;
+        [FormerlySerializedAs("_exampleLabel")]
         [SerializeField] private TMP_Text _previewText;
+        [FormerlySerializedAs("_examplePlaceholderLabel")]
+        [SerializeField] private TMP_Text _previewPlaceholder;
+        [FormerlySerializedAs("_exampleLabelBackground")]
         [SerializeField] private Image _previewBackground;
-        [SerializeField] private TMP_Text _exampleLabel;
-        [SerializeField] private TMP_Text _examplePlaceholderLabel;
-        [SerializeField] private Image _exampleLabelBackground;
         [SerializeField] private Button _btnIncreaseFontSize;
         [SerializeField] private Button _btnDecreaseFontSize;
         [SerializeField] private Button _fontSizeButton;
@@ -362,32 +364,22 @@ namespace MirageXR
             var displayText = string.IsNullOrEmpty(_text) ? "Write a note..." : _text;
             if (_previewText != null)
             {
-                _previewText.text = displayText;
+                if (_inputField == null || _previewText != _inputField.textComponent)
+                {
+                    _previewText.text = displayText;
+                }
                 _previewText.fontSize = _fontSize;
                 _previewText.color = _colorFont;
             }
-            if (_exampleLabel != null)
+            if (_previewPlaceholder != null)
             {
-                if (_inputField == null || _exampleLabel != _inputField.textComponent)
-                {
-                    _exampleLabel.text = displayText;
-                }
-                _exampleLabel.fontSize = _fontSize;
-                _exampleLabel.color = _colorFont;
-            }
-            if (_examplePlaceholderLabel != null)
-            {
-                _examplePlaceholderLabel.color = _colorFont;
-                _examplePlaceholderLabel.fontSize = _fontSize;
+                _previewPlaceholder.color = _colorFont;
+                _previewPlaceholder.fontSize = _fontSize;
             }
 
             if (_previewBackground != null)
             {
                 _previewBackground.color = _colorBackground;
-            }
-            if (_exampleLabelBackground != null)
-            {
-                _exampleLabelBackground.color = _colorBackground;
             }
             if (_fontColourButtonImage != null)
             {

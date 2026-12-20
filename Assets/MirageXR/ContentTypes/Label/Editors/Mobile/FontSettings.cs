@@ -3,17 +3,20 @@ using System.Collections;
 using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
+using UnityEngine.Serialization;
 using UnityEngine.UI;
 
-public interface ILabelSettingsHost
+public enum FontSettingsPanel { Size, Font, Background }
+
+public interface IFontSettingsHost
 {
-    TMP_Text ExampleLabel { get; }
-    Image ExampleLabelBackground { get; }
-    LabelEditorView.SettingsPanel SettingsPanelStart { get; }
-    void LabelSettingsChanged(Color font, Color background, float size);
+    TMP_Text PreviewText { get; }
+    Image PreviewBackground { get; }
+    FontSettingsPanel SettingsPanelStart { get; }
+    void OnFontSettingsChanged(Color font, Color background, float size);
 }
 
-public class LabelSettings : PopupBase
+public class FontSettings : PopupBase
 {
     public class IntHolder : ObjectHolder<int> { }
 
@@ -28,11 +31,14 @@ public class LabelSettings : PopupBase
     [SerializeField] private Toggle _backgroundToggle;
     [SerializeField] private Button _closeButton;
     [Space]
-    [SerializeField] private TMP_InputField _labelPreviewInputField;
-    [SerializeField] private TMP_Text _labelPreviewText;
-    [SerializeField] private Image _labelPreviewImage;
+    [FormerlySerializedAs("_labelPreviewInputField")]
+    [SerializeField] private TMP_InputField _previewInputField;
+    [FormerlySerializedAs("_labelPreviewText")]
+    [SerializeField] private TMP_Text _previewText;
+    [FormerlySerializedAs("_labelPreviewImage")]
+    [SerializeField] private Image _previewBackground;
 
-    private ILabelSettingsHost _labelSettingsHost;
+    private IFontSettingsHost _host;
     private Color _fontColor;
     private Color _backgroundColor;
     private float _fontSize;
@@ -43,9 +49,9 @@ public class LabelSettings : PopupBase
 
     protected override bool TryToGetArguments(params object[] args)
     {
-        if (args is { Length: 1 } && args[0] is ILabelSettingsHost obj)
+        if (args is { Length: 1 } && args[0] is IFontSettingsHost obj)
         {
-            _labelSettingsHost = obj;
+            _host = obj;
             return true;
         }
 
@@ -63,30 +69,30 @@ public class LabelSettings : PopupBase
         _closeButton.onClick.AddListener(Close);
         _clampedScrollRect.onItemChanged.AddListener(OnFontSizeChanged);
 
-        if (_labelSettingsHost?.ExampleLabel != null)
+        if (_host?.PreviewText != null)
         {
-            _fontSize = _labelSettingsHost.ExampleLabel.fontSize;
-            _fontColor = _labelSettingsHost.ExampleLabel.color;
-            _text = _labelSettingsHost.ExampleLabel.text;
+            _fontSize = _host.PreviewText.fontSize;
+            _fontColor = _host.PreviewText.color;
+            _text = _host.PreviewText.text;
         }
 
-        if (_labelSettingsHost?.ExampleLabelBackground != null)
+        if (_host?.PreviewBackground != null)
         {
-            _backgroundColor = _labelSettingsHost.ExampleLabelBackground.color;
+            _backgroundColor = _host.PreviewBackground.color;
         }
 
-        UpdateLabelPreview();
+        UpdatePreview();
         InitClampedScrollRect(_clampedScrollRect, _templatePrefab, 100);
 
-        switch (_labelSettingsHost?.SettingsPanelStart)
+        switch (_host?.SettingsPanelStart)
         {
-            case LabelEditorView.SettingsPanel.Size:
+            case FontSettingsPanel.Size:
                 _fontSizeToggle.isOn = true;
                 break;
-            case LabelEditorView.SettingsPanel.Font:
+            case FontSettingsPanel.Font:
                 _textColorToggle.isOn = true;
                 break;
-            case LabelEditorView.SettingsPanel.Background:
+            case FontSettingsPanel.Background:
                 _backgroundToggle.isOn = true;
                 break;
             default:
@@ -96,7 +102,7 @@ public class LabelSettings : PopupBase
 
     public override void Close()
     {
-        _labelSettingsHost?.LabelSettingsChanged(_fontColor, _backgroundColor, _fontSize);
+        _host?.OnFontSettingsChanged(_fontColor, _backgroundColor, _fontSize);
         base.Close();
     }
 
@@ -146,13 +152,13 @@ public class LabelSettings : PopupBase
             default:
                 break;
         }
-        UpdateLabelPreview();
+        UpdatePreview();
     }
 
     private void OnFontSizeChanged(Component item)
     {
         _fontSize = item.GetComponent<ObjectHolder<int>>().item;
-        UpdateLabelPreview();
+        UpdatePreview();
     }
 
     private void InitClampedScrollRect(ClampedScrollRect clampedScrollRect, GameObject templatePrefab, int maxCount)
@@ -172,11 +178,14 @@ public class LabelSettings : PopupBase
         }
     }
 
-    private void UpdateLabelPreview()
+    private void UpdatePreview()
     {
-        _labelPreviewInputField.text = _text;
-        _labelPreviewText.color = _fontColor;
-        _labelPreviewText.fontSize = _fontSize;
-        _labelPreviewImage.color = _backgroundColor;
+        if (_previewInputField != null) _previewInputField.text = _text;
+        if (_previewText != null)
+        {
+            _previewText.color = _fontColor;
+            _previewText.fontSize = _fontSize;
+        }
+        if (_previewBackground != null) _previewBackground.color = _backgroundColor;
     }
 }

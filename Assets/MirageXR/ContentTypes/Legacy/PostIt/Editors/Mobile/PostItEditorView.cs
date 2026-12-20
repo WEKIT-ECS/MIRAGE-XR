@@ -2,11 +2,12 @@ using System;
 using LearningExperienceEngine.DataModel;
 using TMPro;
 using UnityEngine;
+using UnityEngine.Serialization;
 using UnityEngine.UI;
 
 namespace MirageXR
 {
-    public class PostItEditorView : PopupEditorBase, ILabelSettingsHost
+    public class PostItEditorView : PopupEditorBase, IFontSettingsHost
     {
         private const int DefaultFontSize = 18;
         private const int MinFontSize = 5;
@@ -18,11 +19,12 @@ namespace MirageXR
 
         [SerializeField] private TMP_InputField _inputField;
         [SerializeField] private Toggle _toggleBillboard;
+        [FormerlySerializedAs("_exampleLabel")]
         [SerializeField] private TMP_Text _previewText;
+        [FormerlySerializedAs("_examplePlaceholderLabel")]
+        [SerializeField] private TMP_Text _previewPlaceholder;
+        [FormerlySerializedAs("_exampleLabelBackground")]
         [SerializeField] private Image _previewBackground;
-        [SerializeField] private TMP_Text _exampleLabel;
-        [SerializeField] private TMP_Text _examplePlaceholderLabel;
-        [SerializeField] private Image _exampleLabelBackground;
         [SerializeField] private Button _btnIncreaseFontSize;
         [SerializeField] private Button _btnDecreaseFontSize;
         [SerializeField] private Button _fontSizeButton;
@@ -32,8 +34,9 @@ namespace MirageXR
         [SerializeField] private Image _backgroundColourButtonImage;
         [SerializeField] private TMP_Text _txtFontSize;
         [SerializeField] private TMP_Text _fontSizeText;
-        [SerializeField] private LabelSettings _labelSettings;
-        [SerializeField] private LabelEditorView.SettingsPanel _settingsPanelStart = LabelEditorView.SettingsPanel.Background;
+        [FormerlySerializedAs("_labelSettings")]
+        [SerializeField] private FontSettings _fontSettings;
+        [SerializeField] private FontSettingsPanel _settingsPanelStart = FontSettingsPanel.Background;
         [SerializeField] private Button[] _colorButtons;
         [SerializeField] private Color[] _presetColors = new Color[]
         {
@@ -44,9 +47,9 @@ namespace MirageXR
             new Color(1.0f, 0.88f, 0.70f)  // Orange
         };
 
-        public TMP_Text ExampleLabel => _exampleLabel;
-        public Image ExampleLabelBackground => _exampleLabelBackground;
-        public LabelEditorView.SettingsPanel SettingsPanelStart => _settingsPanelStart;
+        public TMP_Text PreviewText => _previewText;
+        public Image PreviewBackground => _previewBackground;
+        public FontSettingsPanel SettingsPanelStart => _settingsPanelStart;
 
         private string _text = string.Empty;
         private Color _colorBackground = DefaultPostItColor;
@@ -102,17 +105,17 @@ namespace MirageXR
 
             if (_fontSizeButton != null)
             {
-                _fontSizeButton.onClick.AddListener(() => ShowSettingsPanel(LabelEditorView.SettingsPanel.Size));
+                _fontSizeButton.onClick.AddListener(() => ShowSettingsPanel(FontSettingsPanel.Size));
             }
 
             if (_fontColorButton != null)
             {
-                _fontColorButton.onClick.AddListener(() => ShowSettingsPanel(LabelEditorView.SettingsPanel.Font));
+                _fontColorButton.onClick.AddListener(() => ShowSettingsPanel(FontSettingsPanel.Font));
             }
 
             if (_backgroundColorButton != null)
             {
-                _backgroundColorButton.onClick.AddListener(() => ShowSettingsPanel(LabelEditorView.SettingsPanel.Background));
+                _backgroundColorButton.onClick.AddListener(() => ShowSettingsPanel(FontSettingsPanel.Background));
             }
 
             if (_colorButtons != null && _presetColors != null)
@@ -128,18 +131,18 @@ namespace MirageXR
             RootView_v2.Instance?.HideBaseView();
         }
 
-        private void ShowSettingsPanel(LabelEditorView.SettingsPanel startPanel)
+        private void ShowSettingsPanel(FontSettingsPanel startPanel)
         {
-            if (_labelSettings == null)
+            if (_fontSettings == null)
             {
                 return;
             }
 
             _settingsPanelStart = startPanel;
-            PopupsViewer.Instance?.Show(_labelSettings, this);
+            PopupsViewer.Instance?.Show(_fontSettings, this);
         }
 
-        public void LabelSettingsChanged(Color font, Color background, float size)
+        public void OnFontSettingsChanged(Color font, Color background, float size)
         {
             _colorFont = font;
             _colorBackground = background;
@@ -175,32 +178,22 @@ namespace MirageXR
             var displayText = string.IsNullOrEmpty(_text) ? "Write a note..." : _text;
             if (_previewText != null)
             {
-                _previewText.text = displayText;
+                if (_inputField == null || _previewText != _inputField.textComponent)
+                {
+                    _previewText.text = displayText;
+                }
                 _previewText.fontSize = _fontSize;
                 _previewText.color = _colorFont;
             }
-            if (_exampleLabel != null)
+            if (_previewPlaceholder != null)
             {
-                if (_inputField == null || _exampleLabel != _inputField.textComponent)
-                {
-                    _exampleLabel.text = displayText;
-                }
-                _exampleLabel.fontSize = _fontSize;
-                _exampleLabel.color = _colorFont;
-            }
-            if (_examplePlaceholderLabel != null)
-            {
-                _examplePlaceholderLabel.color = _colorFont;
-                _examplePlaceholderLabel.fontSize = _fontSize;
+                _previewPlaceholder.color = _colorFont;
+                _previewPlaceholder.fontSize = _fontSize;
             }
 
             if (_previewBackground != null)
             {
                 _previewBackground.color = _colorBackground;
-            }
-            if (_exampleLabelBackground != null)
-            {
-                _exampleLabelBackground.color = _colorBackground;
             }
             if (_fontColourButtonImage != null)
             {

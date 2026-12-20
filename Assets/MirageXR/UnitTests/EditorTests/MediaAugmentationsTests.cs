@@ -555,14 +555,18 @@ namespace MirageXR.UnitTests
         [Test]
         public void PostItEditors_FontAndColorWired_AndTriggersSubsectionDisabled()
         {
-            Assert.IsTrue(typeof(ILabelSettingsHost).IsAssignableFrom(typeof(PostItEditorView)), "PostItEditorView must implement ILabelSettingsHost");
-            Assert.IsTrue(typeof(ILabelSettingsHost).IsAssignableFrom(typeof(LabelEditorView)), "LabelEditorView must implement ILabelSettingsHost");
+            Assert.IsTrue(typeof(IFontSettingsHost).IsAssignableFrom(typeof(PostItEditorView)), "PostItEditorView must implement IFontSettingsHost");
+            Assert.IsTrue(typeof(IFontSettingsHost).IsAssignableFrom(typeof(LabelEditorView)), "LabelEditorView must implement IFontSettingsHost");
+            Assert.IsTrue(File.Exists("Assets/MirageXR/ContentTypes/Label/Editors/Mobile/FontSettings.cs"));
+            Assert.IsTrue(File.Exists("Assets/MirageXR/ContentTypes/Label/Editors/Mobile/FontSettings.prefab"));
+            Assert.IsFalse(File.Exists("Assets/MirageXR/ContentTypes/Label/Editors/Mobile/LabelSettings.cs"));
+            Assert.IsFalse(File.Exists("Assets/MirageXR/ContentTypes/Label/Editors/Mobile/LabelSettings.prefab"));
 
             var go = new GameObject("PostItEditorSettingsTest");
             try
             {
                 var view = go.AddComponent<PostItEditorView>();
-                view.LabelSettingsChanged(Color.blue, Color.green, 28f);
+                view.OnFontSettingsChanged(Color.blue, Color.green, 28f);
 
                 const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
                 Assert.AreEqual(Color.blue, (Color)typeof(PostItEditorView).GetField("_colorFont", flags).GetValue(view));
@@ -581,7 +585,7 @@ namespace MirageXR.UnitTests
             Assert.IsTrue(
                 System.Text.RegularExpressions.Regex.IsMatch(mobilePrefab, @"--- !u!1 &6285220687139025686\b[\s\S]*?m_Name: Underline[\s\S]*?m_IsActive: 0"),
                 "Mobile PostItEditor divider Underline above GazeSettings must be deactivated");
-            foreach (var field in new[] { "_fontSizeButton", "_fontColorButton", "_backgroundColorButton", "_labelSettings" })
+            foreach (var field in new[] { "_fontSizeButton", "_fontColorButton", "_backgroundColorButton", "_fontSettings" })
             {
                 Assert.IsTrue(mobilePrefab.Contains($"{field}: {{fileID: "), $"Mobile PostItEditor missing {field}");
             }
