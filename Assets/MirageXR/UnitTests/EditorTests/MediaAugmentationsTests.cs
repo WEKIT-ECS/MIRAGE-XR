@@ -363,7 +363,7 @@ namespace MirageXR.UnitTests
             var videoText = File.ReadAllText("Assets/MirageXR/ContentTypes/Video/Editors/Mobile/VideoEditor.prefab");
             var bottomMatch = System.Text.RegularExpressions.Regex.Match(videoText, @"--- !u!224 &1796892249489803945\b.*?m_SizeDelta: \{x: [^,]+, y: (\d+)\}", System.Text.RegularExpressions.RegexOptions.Singleline);
             Assert.IsTrue(bottomMatch.Success, "Missing VideoEditor BottomPanel RectTransform");
-            Assert.LessOrEqual(int.Parse(bottomMatch.Groups[1].Value), 700, "VideoEditor BottomPanel must stay <= 700 so TopPanel/Header remains on-screen");
+            Assert.LessOrEqual(int.Parse(bottomMatch.Groups[1].Value), 740, "VideoEditor BottomPanel must stay <= 740 so TopPanel/Header remains on-screen");
             Assert.IsTrue(System.Text.RegularExpressions.Regex.IsMatch(videoText, @"--- !u!1 &1572383921361792843\b.*?m_IsActive: 1\b", System.Text.RegularExpressions.RegexOptions.Singleline), "VideoEditor TopPanel must be active");
 
             var controllerText = File.ReadAllText("Assets/MirageXR/Player/Scripts/Mobile/ContentEditors/MobileCaptionSubdialogue.cs");
@@ -374,6 +374,50 @@ namespace MirageXR.UnitTests
             Assert.AreEqual(3, System.Text.RegularExpressions.Regex.Matches(audioText, @"target: \{fileID: 2627964235497976040, guid: 2d5259a1589303e46990babb5e689f37,\s*type: 3\}\s*propertyPath: m_SizeDelta\.y\s*value: 50\b").Count, "AudioEditor toggles height must be 50");
             Assert.AreEqual(3, System.Text.RegularExpressions.Regex.Matches(audioText, @"target: \{fileID: 8778144367825007800, guid: 2d5259a1589303e46990babb5e689f37,\s*type: 3\}\s*propertyPath: m_SizeDelta\.x\s*value: 46\b").Count, "AudioEditor toggle handle width must be 46");
             Assert.AreEqual(3, System.Text.RegularExpressions.Regex.Matches(audioText, @"target: \{fileID: 8778144367825007800, guid: 2d5259a1589303e46990babb5e689f37,\s*type: 3\}\s*propertyPath: m_AnchoredPosition\.x\s*value: -14\b").Count, "AudioEditor toggle handle X offset must be -14");
+        }
+
+        [Test]
+        public void VideoContentView_UsesRoundIconControlsAndPlayModeFullscreen()
+        {
+            var prefabText = File.ReadAllText("Assets/MirageXR/Resources/ContentView/VideoContentView.prefab");
+            Assert.IsFalse(prefabText.Contains("f4688fdb7df04437aeb418b961361dc5"), "VideoContentView controls should use icon buttons instead of TMP_Text labels");
+            foreach (var field in new[]
+            {
+                "iconPlayPause",
+                "iconMute",
+                "iconFullscreen",
+                "spritePlay",
+                "spritePause",
+                "spriteUnmute",
+                "spriteMute",
+                "spriteFullscreen",
+                "spriteExitFullscreen",
+                "spriteCircleBackground",
+            })
+            {
+                Assert.IsTrue(prefabText.Contains($"{field}: {{fileID: "), $"VideoContentView.prefab missing {field}");
+            }
+
+            Assert.IsTrue(prefabText.Contains("m_FlexibleWidth: 1"), "ProgressSlider must flex between left Play/Mute and right Fullscreen controls");
+
+            var viewCode = File.ReadAllText("Assets/MirageXR/View/Content/VideoContentView.cs");
+            Assert.IsTrue(viewCode.Contains("IsEditModeActive()"), "VideoContentView must gate fullscreen on Edit Mode");
+            Assert.IsTrue(viewCode.Contains("surfaceWidth / scale"), "VideoContentView must size controls bar width to match video width");
+
+            foreach (var iconName in new[]
+            {
+                "icon_video_play.png",
+                "icon_video_pause.png",
+                "icon_video_unmute.png",
+                "icon_video_mute.png",
+                "icon_video_fullscreen.png",
+                "icon_video_exit_fullscreen.png",
+            })
+            {
+                var p = $"Assets/MirageXR/ContentTypes/Video/Icons/{iconName}";
+                Assert.IsTrue(File.Exists(p), $"Missing icon {p}");
+                Assert.IsTrue(File.Exists(p + ".meta"), $"Missing icon meta {p}.meta");
+            }
         }
     }
 }

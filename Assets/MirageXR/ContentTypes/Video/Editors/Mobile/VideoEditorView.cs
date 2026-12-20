@@ -16,7 +16,7 @@ public class VideoEditorView : PopupEditorBase
 {
     private const float HidedSize = 100f;
     private const float HideAnimationTime = 0.5f;
-    private const float ImageHeight = 320f;
+    private const float ImageHeight = 300f;
     private const float DefaultDisplayHeight = 0.5f;
     private const string VideoFileName = "video.mp4";
 

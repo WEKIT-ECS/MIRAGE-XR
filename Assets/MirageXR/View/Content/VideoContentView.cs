@@ -30,11 +30,20 @@ namespace MirageXR.View
         [SerializeField] private MeshRenderer videoMeshRenderer;
         [SerializeField] private RectTransform controlsCanvas;
         [SerializeField] private Button buttonPlayPause;
-        [SerializeField] private TMP_Text labelPlayPause;
+        [SerializeField] private Image iconPlayPause;
         [SerializeField] private Button buttonMute;
-        [SerializeField] private TMP_Text labelMute;
+        [SerializeField] private Image iconMute;
         [SerializeField] private Button buttonFullscreen;
+        [SerializeField] private Image iconFullscreen;
         [SerializeField] private Slider progressSlider;
+        [Header("Control Icons")]
+        [SerializeField] private Sprite spritePlay;
+        [SerializeField] private Sprite spritePause;
+        [SerializeField] private Sprite spriteUnmute;
+        [SerializeField] private Sprite spriteMute;
+        [SerializeField] private Sprite spriteFullscreen;
+        [SerializeField] private Sprite spriteExitFullscreen;
+        [SerializeField] private Sprite spriteCircleBackground;
 
         private Camera _camera;
         private RenderTexture _renderTexture;
@@ -51,14 +60,15 @@ namespace MirageXR.View
         private VideoCaptionScheduler _captionScheduler;
         private int _lastCueIndex = -1;
         private bool _ownsActiveCaption;
+        private bool _subscribedEditMode;
 
         // Runtime Mobile fullscreen overlay
         private GameObject _fullscreenOverlay;
         private RawImage _fullscreenRawImage;
         private AspectRatioFitter _fullscreenAspectFitter;
         private Slider _fullscreenSlider;
-        private TMP_Text _fullscreenPlayPauseLabel;
-        private TMP_Text _fullscreenMuteLabel;
+        private Image _fullscreenPlayPauseIcon;
+        private Image _fullscreenMuteIcon;
 
         protected override async UniTask InitializeContentAsync(Content content)
         {
@@ -104,9 +114,19 @@ namespace MirageXR.View
             videoPlayer.errorReceived -= OnVideoError;
             videoPlayer.errorReceived += OnVideoError;
 
+            if (!_subscribedEditMode)
+            {
+                _subscribedEditMode = true;
+                LearningExperienceEngine.EventManager.OnEditModeChanged += OnEditorModeChanged;
+                if (RootObject.Instance?.LEE?.ActivityManager != null)
+                {
+                    RootObject.Instance.LEE.ActivityManager.OnEditorModeChanged += OnEditorModeChanged;
+                }
+            }
+
             if (buttonFullscreen != null)
             {
-                buttonFullscreen.gameObject.SetActive(IsMobileUi());
+                buttonFullscreen.gameObject.SetActive(IsMobileUi() && !IsEditModeActive());
             }
         }
 
@@ -240,7 +260,7 @@ namespace MirageXR.View
             }
 
             RebuildCaptionScheduler();
-            UpdateControlLabels();
+            UpdateControlIcons();
         }
 
         private void OnVideoPrepared(VideoPlayer vp)
@@ -287,10 +307,13 @@ namespace MirageXR.View
             RebuildCaptionScheduler();
 
             // Display frame 0 thumbnail even when AutoPlay is disabled (#1505)
-            vp.frame = 0;
-            vp.StepForward();
+            if (!_autoPlay)
+            {
+                vp.frame = 0;
+                vp.StepForward();
+            }
             _isPrepared = true;
-            UpdateControlLabels();
+            UpdateControlIcons();
         }
 
         private void AllocateRenderTexture(int width, int height)
@@ -359,11 +382,16 @@ namespace MirageXR.View
                 BoxCollider.size = new Vector3(surfaceWidth, surfaceHeight, 0.05f);
             }
 
-            // Always dock horizontal controls upright BELOW the video frame (#2308)
+            // Always dock horizontal controls upright BELOW the video frame at full video width (#2308)
             if (controlsCanvas != null)
             {
+                var scale = controlsCanvas.localScale.x > 0.0001f ? controlsCanvas.localScale.x : 0.001f;
+                var barWidth = Mathf.Max(220f, surfaceWidth / scale);
+                controlsCanvas.sizeDelta = new Vector2(barWidth, controlsCanvas.sizeDelta.y);
+                var barWorldHeight = controlsCanvas.sizeDelta.y * scale;
                 controlsCanvas.localRotation = Quaternion.identity;
-                controlsCanvas.localPosition = new Vector3(0f, -surfaceHeight * 0.5f - ControlsVerticalMargin, -0.01f);
+                controlsCanvas.localPosition = new Vector3(0f, -surfaceHeight * 0.5f - barWorldHeight * 0.5f - 0.01f, -0.01f);
+                LayoutRebuilder.ForceRebuildLayoutImmediate(controlsCanvas);
             }
         }
 
@@ -380,13 +408,13 @@ namespace MirageXR.View
             {
                 _hasPlayedOnce = true;
                 videoPlayer.Play();
-                if (_isFullscreenDefault && IsMobileUi())
+                if (_isFullscreenDefault && IsMobileUi() && !IsEditModeActive())
                 {
                     OpenFullscreen();
                 }
             }
 
-            UpdateControlLabels();
+            UpdateControlIcons();
         }
 
         public void TogglePlayPause()
@@ -407,7 +435,7 @@ namespace MirageXR.View
                 videoPlayer.Play();
             }
 
-            UpdateControlLabels();
+            UpdateControlIcons();
         }
 
         public void ToggleMute()
@@ -417,7 +445,7 @@ namespace MirageXR.View
             {
                 audioSource.mute = _isMuted;
             }
-            UpdateControlLabels();
+            UpdateControlIcons();
         }
 
         private void OnSliderChanged(float normalizedValue)
@@ -438,7 +466,7 @@ namespace MirageXR.View
                 HideOwnedCaption();
             }
             _lastCueIndex = -1;
-            UpdateControlLabels();
+            UpdateControlIcons();
         }
 
         private void OnVideoError(VideoPlayer vp, string message)
@@ -519,21 +547,39 @@ namespace MirageXR.View
             }
         }
 
-        private void UpdateControlLabels()
+        private void UpdateControlIcons()
         {
             var isPlaying = videoPlayer != null && videoPlayer.isPlaying;
-            var playText = isPlaying ? "Pause" : "Play";
-            var muteText = _isMuted ? "Unmute" : "Mute";
+            var playSprite = isPlaying ? spritePause : spritePlay;
+            var muteSprite = _isMuted ? spriteMute : spriteUnmute;
 
-            if (labelPlayPause != null) labelPlayPause.text = playText;
-            if (labelMute != null) labelMute.text = muteText;
-            if (_fullscreenPlayPauseLabel != null) _fullscreenPlayPauseLabel.text = playText;
-            if (_fullscreenMuteLabel != null) _fullscreenMuteLabel.text = muteText;
+            if (iconPlayPause != null && playSprite != null) iconPlayPause.sprite = playSprite;
+            if (iconMute != null && muteSprite != null) iconMute.sprite = muteSprite;
+            if (iconFullscreen != null && spriteFullscreen != null) iconFullscreen.sprite = spriteFullscreen;
+            if (_fullscreenPlayPauseIcon != null && playSprite != null) _fullscreenPlayPauseIcon.sprite = playSprite;
+            if (_fullscreenMuteIcon != null && muteSprite != null) _fullscreenMuteIcon.sprite = muteSprite;
+        }
+
+        private void OnEditorModeChanged(bool isEditMode)
+        {
+            if (buttonFullscreen != null)
+            {
+                buttonFullscreen.gameObject.SetActive(IsMobileUi() && !isEditMode);
+            }
+
+            if (isEditMode)
+            {
+                CloseFullscreen();
+            }
+            else if (isActiveAndEnabled && _isPrepared && _isFullscreenDefault && IsMobileUi())
+            {
+                OpenFullscreen();
+            }
         }
 
         public void OpenFullscreen()
         {
-            if (!IsMobileUi() || _renderTexture == null)
+            if (!IsMobileUi() || IsEditModeActive() || _renderTexture == null)
             {
                 return;
             }
@@ -546,7 +592,7 @@ namespace MirageXR.View
             _fullscreenRawImage.texture = _renderTexture;
             _fullscreenAspectFitter.aspectRatio = _naturalAspect;
             _fullscreenOverlay.SetActive(true);
-            UpdateControlLabels();
+            UpdateControlIcons();
         }
 
         public void CloseFullscreen()
@@ -603,23 +649,23 @@ namespace MirageXR.View
             barGo.GetComponent<Image>().color = new Color(0.1f, 0.1f, 0.1f, 0.85f);
 
             var layout = barGo.GetComponent<HorizontalLayoutGroup>();
-            layout.padding = new RectOffset(24, 24, 16, 16);
-            layout.spacing = 16f;
-            layout.childAlignment = TextAnchor.MiddleCenter;
+            layout.padding = new RectOffset(28, 28, 16, 16);
+            layout.spacing = 18f;
+            layout.childAlignment = TextAnchor.MiddleLeft;
             layout.childControlWidth = true;
-            layout.childControlHeight = true;
+            layout.childControlHeight = false;
             layout.childForceExpandWidth = false;
+            layout.childForceExpandHeight = false;
 
-            var playBtn = CreateOverlayButton(barGo.transform, "PlayPauseBtn", "Pause", out _fullscreenPlayPauseLabel, TogglePlayPause, 160f);
-            var muteBtn = CreateOverlayButton(barGo.transform, "MuteBtn", "Mute", out _fullscreenMuteLabel, ToggleMute, 160f);
-            _ = playBtn;
-            _ = muteBtn;
+            CreateOverlayIconButton(barGo.transform, "PlayPauseBtn", spritePlay, out _fullscreenPlayPauseIcon, TogglePlayPause);
+            CreateOverlayIconButton(barGo.transform, "MuteBtn", spriteUnmute, out _fullscreenMuteIcon, ToggleMute);
 
             var sliderGo = new GameObject("Scrubber", typeof(RectTransform), typeof(Slider), typeof(LayoutElement));
             sliderGo.transform.SetParent(barGo.transform, false);
             var sliderLe = sliderGo.GetComponent<LayoutElement>();
             sliderLe.flexibleWidth = 1f;
             sliderLe.minHeight = 40f;
+            sliderLe.preferredHeight = 40f;
             _fullscreenSlider = sliderGo.GetComponent<Slider>();
             _fullscreenSlider.minValue = 0f;
             _fullscreenSlider.maxValue = 1f;
@@ -632,36 +678,57 @@ namespace MirageXR.View
                 }
             });
 
-            CreateOverlayButton(barGo.transform, "CloseBtn", "Close", out _, CloseFullscreen, 150f);
+            CreateOverlayIconButton(barGo.transform, "ExitFullscreenBtn", spriteExitFullscreen, out _, CloseFullscreen);
         }
 
-        private static Button CreateOverlayButton(Transform parent, string name, string text, out TMP_Text labelOut, UnityEngine.Events.UnityAction onClick, float preferredWidth)
+        private Button CreateOverlayIconButton(Transform parent, string name, Sprite initialIcon, out Image iconImageOut, UnityEngine.Events.UnityAction onClick, float diameter = 84f)
         {
             var go = new GameObject(name, typeof(RectTransform), typeof(Image), typeof(Button), typeof(LayoutElement));
             go.transform.SetParent(parent, false);
-            go.GetComponent<Image>().color = new Color(0.24f, 0.24f, 0.26f, 1f);
+            var bgImg = go.GetComponent<Image>();
+            bgImg.sprite = spriteCircleBackground;
+            bgImg.preserveAspect = true;
+            bgImg.color = new Color(0.34f, 0.34f, 0.38f, 0.95f);
+
             var le = go.GetComponent<LayoutElement>();
-            le.preferredWidth = preferredWidth;
-            le.minHeight = 76f;
+            le.minWidth = diameter;
+            le.preferredWidth = diameter;
+            le.minHeight = diameter;
+            le.preferredHeight = diameter;
 
             var btn = go.GetComponent<Button>();
+            btn.targetGraphic = bgImg;
             btn.onClick.AddListener(onClick);
 
-            var textGo = new GameObject("Text", typeof(RectTransform), typeof(TextMeshProUGUI));
-            textGo.transform.SetParent(go.transform, false);
-            var textRect = textGo.GetComponent<RectTransform>();
-            textRect.anchorMin = Vector2.zero;
-            textRect.anchorMax = Vector2.one;
-            textRect.offsetMin = Vector2.zero;
-            textRect.offsetMax = Vector2.zero;
+            var iconGo = new GameObject("Icon", typeof(RectTransform), typeof(Image));
+            iconGo.transform.SetParent(go.transform, false);
+            var iconRect = iconGo.GetComponent<RectTransform>();
+            iconRect.anchorMin = Vector2.zero;
+            iconRect.anchorMax = Vector2.one;
+            iconRect.offsetMin = new Vector2(18f, 18f);
+            iconRect.offsetMax = new Vector2(-18f, -18f);
 
-            var tmp = textGo.GetComponent<TextMeshProUGUI>();
-            tmp.text = text;
-            tmp.fontSize = 30;
-            tmp.alignment = TextAlignmentOptions.Center;
-            tmp.color = Color.white;
-            labelOut = tmp;
+            var iconImg = iconGo.GetComponent<Image>();
+            iconImg.sprite = initialIcon;
+            iconImg.preserveAspect = true;
+            iconImg.color = Color.white;
+            iconImg.raycastTarget = false;
+            iconImageOut = iconImg;
             return btn;
+        }
+
+        private static bool IsEditModeActive()
+        {
+            var isEditMode = false;
+            if (RootObject.Instance?.LEE?.ActivityManager != null)
+            {
+                isEditMode |= RootObject.Instance.LEE.ActivityManager.IsEditorMode;
+            }
+            if (LearningExperienceEngine.LearningExperienceEngine.Instance?.ActivityManagerOld != null)
+            {
+                isEditMode |= LearningExperienceEngine.LearningExperienceEngine.Instance.ActivityManagerOld.EditModeActive;
+            }
+            return isEditMode;
         }
 
         private static bool IsMobileUi()
@@ -691,6 +758,16 @@ namespace MirageXR.View
 
         private void OnDestroy()
         {
+            if (_subscribedEditMode)
+            {
+                _subscribedEditMode = false;
+                LearningExperienceEngine.EventManager.OnEditModeChanged -= OnEditorModeChanged;
+                if (RootObject.Instance?.LEE?.ActivityManager != null)
+                {
+                    RootObject.Instance.LEE.ActivityManager.OnEditorModeChanged -= OnEditorModeChanged;
+                }
+            }
+
             if (videoPlayer != null)
             {
                 videoPlayer.prepareCompleted -= OnVideoPrepared;
