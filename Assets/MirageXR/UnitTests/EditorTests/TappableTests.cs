@@ -1,49 +1,53 @@
-﻿using NUnit.Framework;
-using UnityEngine.TestTools;
-using MirageXR;
+﻿using System.Collections.Generic;
+using NUnit.Framework;
 using UnityEngine;
-using System.Collections;
-using UnityEngine.UI;
-using UnityEngine.EventSystems;
 
 namespace Tests
 {
     public class TappableTests
     {
-        
-        [UnityTest]
-        public IEnumerator Tap_OnPointerEnter_Test()
+        private readonly List<GameObject> _createdObjects = new List<GameObject>();
+
+        private GameObject CreateObject(string name)
         {
-            GameObject obj = new GameObject();
-            obj.AddComponent<UnitTestManager>();
-            obj.AddComponent<Tappable>();
-
-            obj.GetComponent<Tappable>().OnPointerEnter(null);
-
-            Assert.IsTrue(obj.GetComponent<Tappable>().IsSelected);
-            yield return null;
+            var go = new GameObject(name);
+            _createdObjects.Add(go);
+            return go;
         }
 
-        [UnityTest]
-        public IEnumerator Tap_OnPointerExit_Test()
+        [Test]
+        public void Tap_OnPointerEnter_Test()
         {
-            GameObject obj = new GameObject();
-            obj.AddComponent<UnitTestManager>();
-            obj.AddComponent<Tappable>();
+            var obj = CreateObject("TappableTest_Enter");
+            var tappable = obj.AddComponent<Tappable>();
 
-            obj.GetComponent<Tappable>().OnPointerExit(null);
+            tappable.OnPointerEnter(null);
 
-            Assert.IsTrue(!obj.GetComponent<Tappable>().IsSelected);
-            yield return null;
+            Assert.IsTrue(tappable.IsSelected);
+        }
+
+        [Test]
+        public void Tap_OnPointerExit_Test()
+        {
+            var obj = CreateObject("TappableTest_Exit");
+            var tappable = obj.AddComponent<Tappable>();
+
+            tappable.OnPointerExit(null);
+
+            Assert.IsFalse(tappable.IsSelected);
         }
 
         [TearDown]
         public void AfterTest()
         {
-            foreach (var gameobject in GameObject.FindObjectsOfType<UnitTestManager>())
-                //destroy all file which are created for testing
-                Object.DestroyImmediate(gameobject);
+            foreach (var go in _createdObjects)
+            {
+                if (go != null)
+                {
+                    Object.DestroyImmediate(go);
+                }
+            }
+            _createdObjects.Clear();
         }
-
     }
 }

@@ -15,7 +15,6 @@ public class ImageTargetManagerWrapper : MonoBehaviour
         Default,
         Editor,
         ARFoundation,
-        Vuforia,
     }
 
     [SerializeField] private ForceManagerType _forceManagerType = ForceManagerType.Default;
@@ -210,10 +209,6 @@ public class ImageTargetManagerWrapper : MonoBehaviour
                 return gameObject.AddComponent<ImageTargetManagerEditor>();
             case ForceManagerType.ARFoundation:
                 return gameObject.AddComponent<ImageTargetManagerARFoundation>();
-#if UNITY_WSA
-            case ForceManagerType.Vuforia:
-                return gameObject.AddComponent<ImageTargetManagerVuforia>();
-#endif
             default:
                 throw new ArgumentOutOfRangeException();
         }
@@ -225,8 +220,6 @@ public class ImageTargetManagerWrapper : MonoBehaviour
         var manager = gameObject.AddComponent<ImageTargetManagerEditor>();
 #elif UNITY_IOS || UNITY_ANDROID || UNITY_VISIONOS || VISION_OS
         var manager = gameObject.AddComponent<ImageTargetManagerARFoundation>();
-#elif UNITY_WSA
-        var manager = gameObject.AddComponent<ImageTargetManagerVuforia>();
 #else
         var manager = gameObject.AddComponent<ImageTargetManagerARFoundation>();
 #endif

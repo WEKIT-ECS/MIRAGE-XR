@@ -1,71 +1,57 @@
-using System.Collections;
-using UnityEngine;
-using NUnit.Framework;
-using UnityEngine.TestTools;
+using System.Collections.Generic;
 using MirageXR;
-using System;
+using NUnit.Framework;
+using UnityEngine;
 
 namespace Tests
 {
     public class TagLockTests
     {
-        [UnityTest]
-        public IEnumerator Tag_LockPosition_Test()
+        private readonly List<GameObject> _createdObjects = new List<GameObject>();
+
+        private GameObject CreateObject(string name)
         {
-            GameObject obj = new GameObject();
-            obj.AddComponent<UnitTestManager>();
-            obj.AddComponent<TagLock>();
-            obj.AddComponent<RadialView>();
-            try
-            {
-                obj.GetComponent<TagLock>().LockPosition();
-            }
-            catch (NullReferenceException)
-            {
-            }
-
-            yield return null;
-
-            Assert.IsTrue(!obj.GetComponent<RadialView>().enabled);
-            yield return null;
+            var go = new GameObject(name);
+            _createdObjects.Add(go);
+            return go;
         }
 
-        [UnityTest]
-        public IEnumerator Tag_ReleasePosition_Test()
+        [Test]
+        public void Tag_LockPosition_Test()
         {
-            GameObject obj = new GameObject();
-            obj.AddComponent<UnitTestManager>();
-            obj.AddComponent<TagLock>();
-            obj.AddComponent<RadialView>();
-            try
-            {
-                obj.GetComponent<TagLock>().LockPosition();
-            }
-            catch (NullReferenceException)
-            {
+            var obj = CreateObject("TagLockTest_Lock");
+            var tagLock = obj.AddComponent<TagLock>();
+            var radialView = obj.AddComponent<RadialView>();
 
-            }
-            yield return null;
-            try
-            {
-                obj.GetComponent<TagLock>().ReleasePosition();
-            }
-            catch (NullReferenceException)
-            {}
+            tagLock.LockPosition();
 
-            Assert.IsTrue(obj.GetComponent<RadialView>().enabled);
-            yield return null;
+            Assert.IsFalse(radialView.enabled);
+        }
+
+        [Test]
+        public void Tag_ReleasePosition_Test()
+        {
+            var obj = CreateObject("TagLockTest_Release");
+            var tagLock = obj.AddComponent<TagLock>();
+            var radialView = obj.AddComponent<RadialView>();
+
+            tagLock.LockPosition();
+            tagLock.ReleasePosition();
+
+            Assert.IsTrue(radialView.enabled);
         }
 
         [TearDown]
         public void AfterTest()
         {
-            foreach (var gameobject in GameObject.FindObjectsOfType<UnitTestManager>())
-                //destroy all file which are created for testing
-                UnityEngine.Object.DestroyImmediate(gameobject);
+            foreach (var go in _createdObjects)
+            {
+                if (go != null)
+                {
+                    Object.DestroyImmediate(go);
+                }
+            }
+            _createdObjects.Clear();
         }
-
     }
-
 }
-
