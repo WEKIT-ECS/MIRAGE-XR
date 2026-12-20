@@ -495,7 +495,7 @@ namespace MirageXR.UnitTests
                 var controlsRect = controlsGo.GetComponent<RectTransform>();
                 controlsRect.sizeDelta = new Vector2(889f, 76f);
 
-                var view = rootGo.AddComponent<MirageXR.View.VideoContentView>();
+                var view = rootGo.AddComponent<global::MirageXR.View.VideoContentView>();
                 var viewType = view.GetType();
                 viewType.GetField("videoDisplayTransform", flags)?.SetValue(view, surfaceGo.transform);
                 viewType.GetField("controlsCanvas", flags)?.SetValue(view, controlsRect);
