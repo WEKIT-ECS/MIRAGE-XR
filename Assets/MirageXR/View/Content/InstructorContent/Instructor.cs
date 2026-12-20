@@ -298,13 +298,14 @@ namespace MirageXR.View
                     return;
                 }
 
-                // Auto-enable microphone and connect WebSocket immediately.
-                bool started = await controller.StartAsync(startUnmuted: true, cancellationToken: token);
+                // Connect muted, send "get started" so the silence guard is armed, then unmute immediately.
+                bool started = await controller.StartAsync(startUnmuted: false, cancellationToken: token);
                 if (this == null || token.IsCancellationRequested) return;
 
                 if (started)
                 {
                     controller.SendText("get started");
+                    controller.SetMuted(false);
                 }
                 else
                 {
