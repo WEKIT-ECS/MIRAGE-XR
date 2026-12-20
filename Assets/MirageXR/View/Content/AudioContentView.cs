@@ -1,4 +1,4 @@
-﻿using System.IO;
+using System.IO;
 using Cysharp.Threading.Tasks;
 using i5.Toolkit.Core.VerboseLogging;
 using LearningExperienceEngine;
@@ -14,6 +14,10 @@ namespace MirageXR.View
         [SerializeField] private AudioSource audioSource;
 
         private AudioClip _audioClip;
+        private string _captionText = string.Empty;
+        private VideoCaptionScheduler _captionScheduler;
+        private int _lastCueIndex = -1;
+        private bool _ownsActiveCaption;
 
         protected override async UniTask InitializeContentAsync(Content content)
         {
@@ -45,6 +49,7 @@ namespace MirageXR.View
 
             audioSource.Stop();
             audioSource.clip = _audioClip;
+            RebuildCaptionScheduler();
             audioSource.Play();
         }
 
@@ -58,6 +63,57 @@ namespace MirageXR.View
             audioSource.loop = content.ContentData.IsLooped;
             audioSource.spatialBlend = content.ContentData.Is3dSound ? 1f : 0f;
             audioSource.maxDistance = Mathf.Max(0.5f, content.ContentData.SoundRange);
+            _captionText = content.ContentData.Caption ?? string.Empty;
+            RebuildCaptionScheduler();
+        }
+
+        private void RebuildCaptionScheduler()
+        {
+            _lastCueIndex = -1;
+            var duration = _audioClip != null ? _audioClip.length : 0.0;
+            _captionScheduler = string.IsNullOrWhiteSpace(_captionText)
+                ? null
+                : new VideoCaptionScheduler(_captionText, duration);
+        }
+
+        private void LateUpdate()
+        {
+            if (audioSource == null || !audioSource.isPlaying)
+            {
+                if (_ownsActiveCaption)
+                {
+                    HideOwnedCaption();
+                }
+                return;
+            }
+
+            if (_captionScheduler == null || _captionScheduler.Cues.Count == 0)
+            {
+                return;
+            }
+
+            var cueIdx = _captionScheduler.GetCueIndexAtTime(audioSource.time);
+            if (cueIdx >= 0 && cueIdx != _lastCueIndex)
+            {
+                _lastCueIndex = cueIdx;
+                var cue = _captionScheduler.Cues[cueIdx];
+                if (CaptionManager.Instance == null)
+                {
+                    CaptionManager.Initialize();
+                }
+                CaptionManager.Instance?.ShowCaption(cue.Text, cue.DurationSeconds);
+                _ownsActiveCaption = true;
+            }
+        }
+
+        private void HideOwnedCaption()
+        {
+            if (_ownsActiveCaption)
+            {
+                _ownsActiveCaption = false;
+                _lastCueIndex = -1;
+                CaptionManager.Instance?.HideCaption();
+            }
         }
         
         protected override void InitializeBoxCollider() { }
@@ -118,8 +174,14 @@ namespace MirageXR.View
             return true;
         }
 
+        private void OnDisable()
+        {
+            HideOwnedCaption();
+        }
+
         private void OnDestroy()
         {
+            HideOwnedCaption();
             if (audioSource != null)
             {
                 audioSource.Stop();

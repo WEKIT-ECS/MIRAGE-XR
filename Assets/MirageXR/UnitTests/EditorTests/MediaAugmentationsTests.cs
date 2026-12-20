@@ -237,31 +237,52 @@ namespace MirageXR.UnitTests
         }
 
         [Test]
-        public void ImageEditorMobilePrefab_PlacesTogglesAndGenerateCaptionInExpectedPanels()
+        public void ImageEditorMobilePrefab_PlacesTogglesAndUsesSharedCaptionSubdialogue()
         {
-            var text = File.ReadAllText("Assets/MirageXR/ContentTypes/Image/Editors/Mobile/ImageEditor.prefab");
-
-            // ImageSettingsGroup must be parented under BottomPanel (1796892249489803945)
-            Assert.IsTrue(text.Contains("m_GameObject: {fileID: 2070782128388328226}"), "Missing ImageSettingsGroup");
-            var bottomPanelIdx = text.IndexOf("--- !u!224 &1796892249489803945", StringComparison.Ordinal);
+            var imageText = File.ReadAllText("Assets/MirageXR/ContentTypes/Image/Editors/Mobile/ImageEditor.prefab");
+            var bottomPanelIdx = imageText.IndexOf("--- !u!224 &1796892249489803945", StringComparison.Ordinal);
             Assert.GreaterOrEqual(bottomPanelIdx, 0, "Missing BottomPanel RectTransform");
-            var bottomBlock = text.Substring(bottomPanelIdx, System.Math.Min(600, text.Length - bottomPanelIdx));
+            var bottomBlock = imageText.Substring(bottomPanelIdx, Math.Min(600, imageText.Length - bottomPanelIdx));
             var buttonsPos = bottomBlock.IndexOf("2796484796343167491", StringComparison.Ordinal);
             var settingsPos = bottomBlock.IndexOf("4164359900107568456", StringComparison.Ordinal);
             var applyPos = bottomBlock.IndexOf("8540899456047693324", StringComparison.Ordinal);
             Assert.Greater(settingsPos, buttonsPos, "ImageSettingsGroup must appear after Gallery/Camera Buttons");
             Assert.Less(settingsPos, applyPos, "ImageSettingsGroup must appear before ApplyButton");
 
-            var settingsIdx = text.IndexOf("--- !u!224 &4164359900107568456", StringComparison.Ordinal);
+            var settingsIdx = imageText.IndexOf("--- !u!224 &4164359900107568456", StringComparison.Ordinal);
             Assert.GreaterOrEqual(settingsIdx, 0, "Missing ImageSettingsGroup RectTransform");
-            var settingsBlock = text.Substring(settingsIdx, System.Math.Min(500, text.Length - settingsIdx));
+            var settingsBlock = imageText.Substring(settingsIdx, Math.Min(500, imageText.Length - settingsIdx));
             Assert.IsTrue(settingsBlock.Contains("m_Father: {fileID: 1796892249489803945}"), "ImageSettingsGroup m_Father must be BottomPanel");
             Assert.IsFalse(settingsBlock.Contains("3755888453489142029"), "Btn_GenerateCaption must not remain under ImageSettingsGroup");
+            Assert.IsTrue(imageText.Contains("m_CorrespondingSourceObject: {fileID: 900100005, guid: 020172682f826d24bb56676e30e8ab04,"), "ImageEditor must reference shared Btn_GenerateCaption on ImageCaptionEditor_v2");
 
-            // Btn_GenerateCaption must be added into ImageCaptionEditor_v2/BottomPanel at insertIndex 1 (above Donebtn)
-            Assert.IsTrue(
-                text.Contains("targetCorrespondingSourceObject: {fileID: 1796892249489803945, guid: 020172682f826d24bb56676e30e8ab04,\n        type: 3}\n      insertIndex: 1\n      addedObject: {fileID: 3755888453489142029}"),
-                "Btn_GenerateCaption must be inserted into ImageCaptionEditor_v2/BottomPanel at insertIndex 1");
+            // Shared ImageCaptionEditor_v2.prefab must contain Btn_GenerateCaption between CaptionText and Donebtn
+            var capText = File.ReadAllText("Assets/MirageXR/ContentTypes/Image/Editors/Mobile/NewUI/ImageCaptionEditor_v2.prefab");
+            var capBottomIdx = capText.IndexOf("--- !u!224 &1796892249489803945", StringComparison.Ordinal);
+            Assert.GreaterOrEqual(capBottomIdx, 0, "Missing ImageCaptionEditor_v2 BottomPanel");
+            var capBottomBlock = capText.Substring(capBottomIdx, Math.Min(600, capText.Length - capBottomIdx));
+            var inputPos = capBottomBlock.IndexOf("4165650929622821193", StringComparison.Ordinal);
+            var genPos = capBottomBlock.IndexOf("900100002", StringComparison.Ordinal);
+            var donePos = capBottomBlock.IndexOf("8582555509946800585", StringComparison.Ordinal);
+            Assert.Greater(genPos, inputPos, "Btn_GenerateCaption must appear below CaptionText");
+            Assert.Less(genPos, donePos, "Btn_GenerateCaption must appear above Donebtn");
+        }
+
+        [Test]
+        public void AudioAndVideoMobilePrefabs_UseSharedCaptionSubdialogue()
+        {
+            var audioText = File.ReadAllText("Assets/MirageXR/ContentTypes/Audio/Editors/Mobile/AudioEditor.prefab");
+            Assert.IsTrue(audioText.Contains("m_text: Add captions"), "AudioEditor Captions label should be 'Add captions'");
+            Assert.IsTrue(audioText.Contains("_btnAddCaption: {fileID: 5933973329233031665}"), "AudioEditor missing _btnAddCaption wiring");
+            Assert.IsTrue(audioText.Contains("_captionEditorPrefab: {fileID: 8371701705238998898, guid: 020172682f826d24bb56676e30e8ab04, type: 3}"), "AudioEditor missing _captionEditorPrefab wiring");
+
+            var videoText = File.ReadAllText("Assets/MirageXR/ContentTypes/Video/Editors/Mobile/VideoEditor.prefab");
+            Assert.IsFalse(videoText.Contains("m_Name: CaptionInputField"), "VideoEditor should not keep inline CaptionInputField");
+            Assert.IsFalse(videoText.Contains("m_Name: Btn_GenerateCaption"), "VideoEditor should not keep inline Btn_GenerateCaption");
+            Assert.IsTrue(videoText.Contains("m_Father: {fileID: 1796892249489803945}"), "VideoSettingsGroup must be parented under BottomPanel");
+            Assert.IsTrue(videoText.Contains("m_text: Add captions"), "VideoEditor missing 'Add captions' row");
+            Assert.IsTrue(videoText.Contains("_captionEditorPrefab: {fileID: 8371701705238998898, guid: 020172682f826d24bb56676e30e8ab04, type: 3}"), "VideoEditor missing _captionEditorPrefab wiring");
+            Assert.IsTrue(videoText.Contains("_captionPreviewPrefab: {fileID: 8371701705238998898, guid: 1ee4ff6d62bc0b24c9193c7dca14ab4b, type: 3}"), "VideoEditor missing _captionPreviewPrefab wiring");
         }
     }
 }

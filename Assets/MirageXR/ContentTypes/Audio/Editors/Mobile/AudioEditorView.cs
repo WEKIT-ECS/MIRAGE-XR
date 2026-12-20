@@ -4,6 +4,7 @@ using MirageXR;
 using System;
 using System.Collections;
 using System.IO;
+using System.Linq;
 using Cysharp.Threading.Tasks;
 using i5.Toolkit.Core.VerboseLogging;
 using LearningExperienceEngine.DataModel;
@@ -77,6 +78,12 @@ public class AudioEditorView : PopupEditorBase
     [SerializeField] private GameObject _arrowDown;
     [SerializeField] private GameObject _arrowUp;
     [Space]
+    [Header("Captions:")]
+    [SerializeField] private Button _btnAddCaption;
+    [SerializeField] private GameObject _mainPanel;
+    [SerializeField] private GameObject _captionEditorPrefab;
+    [SerializeField] private GameObject _captionPreviewPrefab;
+    [Space]
     [SerializeField] private AudioSource _audioSource;
 
     private AudioClip _audioClip;
@@ -89,6 +96,9 @@ public class AudioEditorView : PopupEditorBase
     private Content<AudioContentData> _audioContent;
     private bool _audioRecordedOrPicked;
     private bool _isSaving;
+    private bool _isGeneratingCaption;
+    private string _caption = string.Empty;
+    private MobileCaptionSubdialogue _captionSubdialogue;
 
     private string _inputTriggerStepNumber = string.Empty;
 
@@ -127,6 +137,17 @@ public class AudioEditorView : PopupEditorBase
         _btnIncreaseRange.onClick.AddListener(OnIncreaseRange);
         _btnDecreaseRange.onClick.AddListener(OnDecreaseRange);
         _toggleTrigger.onValueChanged.AddListener(OnToggleTriggerValueChanged);
+        if (_btnAddCaption != null) _btnAddCaption.onClick.AddListener(() => _captionSubdialogue?.OpenEditor(_caption));
+
+        _caption = _audioContent?.ContentData?.Caption ?? string.Empty;
+        _captionSubdialogue = new MobileCaptionSubdialogue(
+            transform,
+            _captionEditorPrefab,
+            _captionPreviewPrefab,
+            new[] { _mainPanel },
+            GenerateCaptionTextAsync,
+            updatedCaption => _caption = updatedCaption ?? string.Empty);
+        _captionSubdialogue.SetCaption(_caption);
 
         _sliderPlayer.minValue = 0;
         _sliderPlayer.maxValue = 1f;
@@ -217,6 +238,8 @@ public class AudioEditorView : PopupEditorBase
 
     private void OnDestroy()
     {
+        _captionSubdialogue?.Dispose();
+        _captionSubdialogue = null;
         if (_audioClip)
         {
             Destroy(_audioClip);
@@ -249,6 +272,8 @@ public class AudioEditorView : PopupEditorBase
         _toggleLoop.isOn = _audioContent.ContentData.IsLooped;
         _txtSliderRangeValue.text = _audioContent.ContentData.SoundRange.ToString("00");
         _currentRangeValue = _audioContent.ContentData.SoundRange;
+        _caption = _audioContent.ContentData.Caption ?? string.Empty;
+        _captionSubdialogue?.SetCaption(_caption);
     }
 
     /*private void LoadContent()
@@ -678,6 +703,7 @@ public class AudioEditorView : PopupEditorBase
             _audioContent.ContentData.Is3dSound = _toggle3D.isOn;
             _audioContent.ContentData.IsLooped = _toggleLoop.isOn;
             _audioContent.ContentData.SoundRange = Mathf.Clamp(_currentRangeValue, MIN_RANGE, MAX_RANGE);
+            _audioContent.ContentData.Caption = string.IsNullOrWhiteSpace(_caption) ? null : _caption.Trim();
 
             if (IsContentUpdate && prevLocation != null)
             {
@@ -740,5 +766,71 @@ public class AudioEditorView : PopupEditorBase
             File.Delete(filePath);
         }
         await SaveLoadAudioUtilities.SaveAsync(filePath, _audioClip);
+    }
+
+    private async UniTask<string> GenerateCaptionTextAsync()
+    {
+        if (_isGeneratingCaption)
+        {
+            return null;
+        }
+
+        if (_audioClip == null)
+        {
+            Toast.Instance?.Show("Record or pick audio first.");
+            return null;
+        }
+
+        _isGeneratingCaption = true;
+        var tempWavPath = Path.Combine(Path.GetTempPath(), $"MirageXR_AudioCaption_{Guid.NewGuid():N}.wav");
+        try
+        {
+            var aiManager = RootObject.Instance?.LEE?.ArtificialIntelligenceManager;
+            if (aiManager == null)
+            {
+                Toast.Instance?.Show("AI service is not available.");
+                return null;
+            }
+
+            await SaveLoadAudioUtilities.SaveAsync(tempWavPath, _audioClip);
+            if (!File.Exists(tempWavPath))
+            {
+                Toast.Instance?.Show("Could not export audio for caption generation.");
+                return null;
+            }
+
+            var bytes = await File.ReadAllBytesAsync(tempWavPath);
+            var sttModel = aiManager.GetSttModels()?.FirstOrDefault()?.ApiName ?? "openai";
+            var transcript = await aiManager.ConvertSpeechToTextAsync(bytes, "audio.wav", "audio/wav", sttModel);
+
+            if (!string.IsNullOrWhiteSpace(transcript))
+            {
+                return transcript.Trim();
+            }
+
+            Toast.Instance?.Show("Could not generate captions for this audio.");
+            return null;
+        }
+        catch (Exception ex)
+        {
+            AppLog.LogError($"[AudioEditorView] Failed generating audio caption: {ex.Message}");
+            Toast.Instance?.Show("Failed generating audio captions.");
+            return null;
+        }
+        finally
+        {
+            _isGeneratingCaption = false;
+            try
+            {
+                if (File.Exists(tempWavPath))
+                {
+                    File.Delete(tempWavPath);
+                }
+            }
+            catch
+            {
+                // Ignore cleanup errors
+            }
+        }
     }
 }
