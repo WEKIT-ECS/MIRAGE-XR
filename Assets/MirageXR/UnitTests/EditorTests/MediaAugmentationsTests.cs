@@ -274,15 +274,45 @@ namespace MirageXR.UnitTests
             var audioText = File.ReadAllText("Assets/MirageXR/ContentTypes/Audio/Editors/Mobile/AudioEditor.prefab");
             Assert.IsTrue(audioText.Contains("m_text: Add captions"), "AudioEditor Captions label should be 'Add captions'");
             Assert.IsTrue(audioText.Contains("_btnAddCaption: {fileID: 5933973329233031665}"), "AudioEditor missing _btnAddCaption wiring");
-            Assert.IsTrue(audioText.Contains("_captionEditorPrefab: {fileID: 8371701705238998898, guid: 020172682f826d24bb56676e30e8ab04, type: 3}"), "AudioEditor missing _captionEditorPrefab wiring");
+            AssertNestedCaptionSubdialogues(audioText, "AudioEditor");
 
             var videoText = File.ReadAllText("Assets/MirageXR/ContentTypes/Video/Editors/Mobile/VideoEditor.prefab");
             Assert.IsFalse(videoText.Contains("m_Name: CaptionInputField"), "VideoEditor should not keep inline CaptionInputField");
             Assert.IsFalse(videoText.Contains("m_Name: Btn_GenerateCaption"), "VideoEditor should not keep inline Btn_GenerateCaption");
             Assert.IsTrue(videoText.Contains("m_Father: {fileID: 1796892249489803945}"), "VideoSettingsGroup must be parented under BottomPanel");
             Assert.IsTrue(videoText.Contains("m_text: Add captions"), "VideoEditor missing 'Add captions' row");
-            Assert.IsTrue(videoText.Contains("_captionEditorPrefab: {fileID: 8371701705238998898, guid: 020172682f826d24bb56676e30e8ab04, type: 3}"), "VideoEditor missing _captionEditorPrefab wiring");
-            Assert.IsTrue(videoText.Contains("_captionPreviewPrefab: {fileID: 8371701705238998898, guid: 1ee4ff6d62bc0b24c9193c7dca14ab4b, type: 3}"), "VideoEditor missing _captionPreviewPrefab wiring");
+            Assert.IsTrue(videoText.Contains("_btnAddCaption: {fileID: 900200008}"), "VideoEditor missing _btnAddCaption wiring");
+            AssertNestedCaptionSubdialogues(videoText, "VideoEditor");
+
+            var controllerText = File.ReadAllText("Assets/MirageXR/Player/Scripts/Mobile/ContentEditors/MobileCaptionSubdialogue.cs");
+            Assert.IsFalse(controllerText.Contains("Instantiate("), "MobileCaptionSubdialogue must not instantiate prefabs at runtime");
+        }
+
+        private static void AssertNestedCaptionSubdialogues(string prefabText, string label)
+        {
+            Assert.IsTrue(prefabText.Contains("m_SourcePrefab: {fileID: 100100000, guid: 020172682f826d24bb56676e30e8ab04, type: 3}"), $"{label} must embed ImageCaptionEditor_v2 prefab instance");
+            Assert.IsTrue(prefabText.Contains("m_SourcePrefab: {fileID: 100100000, guid: 1ee4ff6d62bc0b24c9193c7dca14ab4b, type: 3}"), $"{label} must embed ImageCaptionPreview_v2 prefab instance");
+            Assert.IsTrue(System.Text.RegularExpressions.Regex.IsMatch(prefabText, @"target: \{fileID: 8371701705238998898, guid: 020172682f826d24bb56676e30e8ab04,\s*type: 3\}\s*propertyPath: m_IsActive\s*value: 0\b"), $"{label} ImageCaptionEditor_v2 must start inactive");
+            Assert.IsTrue(System.Text.RegularExpressions.Regex.IsMatch(prefabText, @"target: \{fileID: 8371701705238998898, guid: 1ee4ff6d62bc0b24c9193c7dca14ab4b,\s*type: 3\}\s*propertyPath: m_IsActive\s*value: 0\b"), $"{label} ImageCaptionPreview_v2 must start inactive");
+            Assert.IsFalse(prefabText.Contains("_captionEditorPrefab:"), $"{label} must not reference _captionEditorPrefab");
+            Assert.IsFalse(prefabText.Contains("_captionPreviewPrefab:"), $"{label} must not reference _captionPreviewPrefab");
+
+            foreach (var field in new[]
+            {
+                "_captionEditorPanel",
+                "_captionPreviewPanel",
+                "_captionInputField",
+                "_captionPreviewText",
+                "_btnGenerateCaption",
+                "_btnCaptionEditorDone",
+                "_btnCaptionEditorBack",
+                "_btnCaptionPreviewDone",
+                "_btnCaptionPreviewBack",
+            })
+            {
+                Assert.IsTrue(prefabText.Contains($"{field}: {{fileID: "), $"{label} missing {field}");
+                Assert.IsFalse(prefabText.Contains($"{field}: {{fileID: 0}}"), $"{label} {field} must be wired to a non-zero fileID");
+            }
         }
     }
 }

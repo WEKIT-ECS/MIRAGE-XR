@@ -26,13 +26,19 @@ public class VideoEditorView : PopupEditorBase
     [SerializeField] private Image _image;
     [SerializeField] private Button _btnCaptureVideo;
     [SerializeField] private Button _btnOpenGallery;
-    [SerializeField] private Button _btnGenerateCaption;
+    [Header("Captions")]
     [SerializeField] private Button _btnAddCaption;
-    [SerializeField] private TMP_InputField _captionInputField;
     [SerializeField] private GameObject _topPanel;
     [SerializeField] private GameObject _bottomPanel;
-    [SerializeField] private GameObject _captionEditorPrefab;
-    [SerializeField] private GameObject _captionPreviewPrefab;
+    [SerializeField] private GameObject _captionEditorPanel;
+    [SerializeField] private GameObject _captionPreviewPanel;
+    [SerializeField] private TMP_InputField _captionInputField;
+    [SerializeField] private TMP_Text _captionPreviewText;
+    [SerializeField] private Button _btnGenerateCaption;
+    [SerializeField] private Button _btnCaptionEditorDone;
+    [SerializeField] private Button _btnCaptionEditorBack;
+    [SerializeField] private Button _btnCaptionPreviewDone;
+    [SerializeField] private Button _btnCaptionPreviewBack;
     [Header("Video Settings Toggles")]
     [SerializeField] private Toggle _toggleAutoPlay;
     [SerializeField] private Toggle _toggleMute;
@@ -83,31 +89,23 @@ public class VideoEditorView : PopupEditorBase
 
         if (_btnCaptureVideo != null) _btnCaptureVideo.onClick.AddListener(OnStartRecordingVideo);
         if (_btnOpenGallery != null) _btnOpenGallery.onClick.AddListener(OpenGallery);
-        if (_btnGenerateCaption != null) _btnGenerateCaption.onClick.AddListener(() => GenerateCaptionAsync().Forget());
         if (_btnAddCaption != null) _btnAddCaption.onClick.AddListener(() => _captionSubdialogue?.OpenEditor(_caption));
         if (_btnArrow != null) _btnArrow.onClick.AddListener(OnArrowButtonPressed);
 
         _captionSubdialogue = new MobileCaptionSubdialogue(
-            transform,
-            _captionEditorPrefab,
-            _captionPreviewPrefab,
+            _captionEditorPanel,
+            _captionPreviewPanel,
+            _captionInputField,
+            _captionPreviewText,
+            _btnGenerateCaption,
+            _btnCaptionEditorDone,
+            _btnCaptionEditorBack,
+            _btnCaptionPreviewDone,
+            _btnCaptionPreviewBack,
             new[] { _topPanel, _bottomPanel },
             GenerateCaptionTextAsync,
-            updatedCaption =>
-            {
-                _caption = updatedCaption ?? string.Empty;
-                if (_captionInputField != null)
-                {
-                    _captionInputField.SetTextWithoutNotify(_caption);
-                }
-            });
+            updatedCaption => _caption = updatedCaption ?? string.Empty);
         _captionSubdialogue.SetCaption(_caption);
-
-        if (_captionInputField != null)
-        {
-            _captionInputField.SetTextWithoutNotify(_caption);
-            _captionInputField.onValueChanged.AddListener(val => _caption = val);
-        }
 
         WireToggle(_toggleAutoPlay, _autoPlay, val => _autoPlay = val);
         WireToggle(_toggleMute, _isMuted, val => _isMuted = val);
@@ -159,7 +157,6 @@ public class VideoEditorView : PopupEditorBase
         {
             Destroy(_image.sprite.texture);
         }
-        _captionSubdialogue?.Dispose();
         _captionSubdialogue = null;
         TryDeleteTempRecording();
         RootView_v2.Instance?.ShowBaseView();
@@ -221,20 +218,6 @@ public class VideoEditorView : PopupEditorBase
             _capturePose = default;
             SetPreview(NativeCameraController.GetVideoThumbnail(path));
         });
-    }
-
-    private async UniTaskVoid GenerateCaptionAsync()
-    {
-        var transcript = await GenerateCaptionTextAsync();
-        if (!string.IsNullOrWhiteSpace(transcript))
-        {
-            _caption = transcript.Trim();
-            if (_captionInputField != null)
-            {
-                _captionInputField.text = _caption;
-            }
-            _captionSubdialogue?.SetCaption(_caption);
-        }
     }
 
     private async UniTask<string> GenerateCaptionTextAsync()
@@ -328,7 +311,7 @@ public class VideoEditorView : PopupEditorBase
             _videoContent.ContentData.IsFullscreen = _isFullscreen;
             _videoContent.ContentData.IsBillboarded = _isBillboarded && !_isPerspectivePlaced;
             _videoContent.ContentData.IsPerspectivePlaced = _isPerspectivePlaced;
-            var caption = _captionInputField != null ? _captionInputField.text : _caption;
+            var caption = _caption;
             _videoContent.ContentData.Caption = string.IsNullOrWhiteSpace(caption) ? null : caption.Trim();
 
             if (shouldUploadNewFile)
