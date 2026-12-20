@@ -276,11 +276,13 @@ namespace MirageXR.UnitTests
             var imageText = File.ReadAllText("Assets/MirageXR/ContentTypes/Image/Editors/Mobile/ImageEditor.prefab");
             AssertCaptionEditorOnly(imageText, "ImageEditor");
             Assert.IsFalse(imageText.Contains("ImageCaptionPreviewPrefab:"), "ImageEditor must not reference obsolete ImageCaptionPreviewPrefab");
+            AssertCaptionButtonOnFullRow(imageText, "ImageEditor", "5000137840234394487", "2200142305539871707", "9054819547240711604");
 
             var audioText = File.ReadAllText("Assets/MirageXR/ContentTypes/Audio/Editors/Mobile/AudioEditor.prefab");
             Assert.IsTrue(audioText.Contains("m_text: Add captions"), "AudioEditor Captions label should be 'Add captions'");
             Assert.IsTrue(audioText.Contains("_btnAddCaption: {fileID: 5933973329233031665}"), "AudioEditor missing _btnAddCaption wiring");
             AssertNestedCaptionSubdialogues(audioText, "AudioEditor");
+            AssertCaptionButtonOnFullRow(audioText, "AudioEditor", "5933973329233031665", "8468007350703876384", "1542523305443262907");
 
             var videoText = File.ReadAllText("Assets/MirageXR/ContentTypes/Video/Editors/Mobile/VideoEditor.prefab");
             Assert.IsFalse(videoText.Contains("m_Name: CaptionInputField"), "VideoEditor should not keep inline CaptionInputField");
@@ -289,9 +291,19 @@ namespace MirageXR.UnitTests
             Assert.IsTrue(videoText.Contains("m_text: Add captions"), "VideoEditor missing 'Add captions' row");
             Assert.IsTrue(videoText.Contains("_btnAddCaption: {fileID: 900200008}"), "VideoEditor missing _btnAddCaption wiring");
             AssertNestedCaptionSubdialogues(videoText, "VideoEditor");
+            AssertCaptionButtonOnFullRow(videoText, "VideoEditor", "900200008", "900200003", "900200016");
 
             var controllerText = File.ReadAllText("Assets/MirageXR/Player/Scripts/Mobile/ContentEditors/MobileCaptionSubdialogue.cs");
             Assert.IsFalse(controllerText.Contains("Instantiate("), "MobileCaptionSubdialogue must not instantiate prefabs at runtime");
+        }
+
+        private static void AssertCaptionButtonOnFullRow(string prefabText, string label, string buttonId, string labelGoId, string chevronGoId)
+        {
+            var btnIdx = prefabText.IndexOf($"--- !u!114 &{buttonId}\n", StringComparison.Ordinal);
+            Assert.GreaterOrEqual(btnIdx, 0, $"{label} missing caption Button {buttonId}");
+            var btnBlock = prefabText.Substring(btnIdx, Math.Min(600, prefabText.Length - btnIdx));
+            Assert.IsTrue(btnBlock.Contains($"m_GameObject: {{fileID: {labelGoId}}}"), $"{label} caption Button must live on full-width label row {labelGoId}");
+            Assert.IsFalse(btnBlock.Contains($"m_GameObject: {{fileID: {chevronGoId}}}"), $"{label} caption Button must not remain only on chevron child {chevronGoId}");
         }
 
         private static void AssertCaptionEditorOnly(string prefabText, string label)
