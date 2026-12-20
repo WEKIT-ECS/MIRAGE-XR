@@ -60,6 +60,7 @@ namespace MirageXR
             }
             else
             {
+                _text = string.Empty;
                 _colorBackground = DefaultPostItColor;
                 _colorFont = Color.black;
                 _fontSize = DefaultFontSize;
@@ -68,13 +69,13 @@ namespace MirageXR
 
             if (_inputField != null)
             {
-                _inputField.text = _text;
+                _inputField.SetTextWithoutNotify(_text);
                 _inputField.onValueChanged.AddListener(OnTextChanged);
             }
 
             if (_toggleBillboard != null)
             {
-                _toggleBillboard.isOn = _isBillboarded;
+                _toggleBillboard.SetIsOnWithoutNotify(_isBillboarded);
                 _toggleBillboard.onValueChanged.AddListener(val => _isBillboarded = val);
             }
 
@@ -157,11 +158,6 @@ namespace MirageXR
             {
                 _fontSizeText.text = _fontSize.ToString();
             }
-        }
-
-        protected override bool TryToGetArguments(params object[] args)
-        {
-            return true;
         }
 
         protected override void OnAccept()

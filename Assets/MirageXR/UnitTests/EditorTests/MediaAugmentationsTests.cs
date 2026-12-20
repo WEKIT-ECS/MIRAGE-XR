@@ -1,6 +1,10 @@
+using System;
 using System.IO;
+using System.Reflection;
+using LearningExperienceEngine.DataModel;
 using NUnit.Framework;
 using UnityEngine;
+using Object = UnityEngine.Object;
 
 namespace MirageXR.UnitTests
 {
@@ -124,6 +128,58 @@ namespace MirageXR.UnitTests
         {
             var text = File.ReadAllText("Assets/MirageXR/ContentTypes/Video/Editors/Spatial/VideoEditorSpatial.prefab");
             Assert.IsFalse(text.Contains("bc49b07160881264a89ead13174eace6"), "VideoEditorSpatial.prefab still references FloatingVideoViewer");
+        }
+
+        [Test]
+        public void PostItEditorView_TryToGetArguments_SetsContentAndUpdateFlag()
+        {
+            const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+            var contentField = typeof(PopupEditorBase).GetField("Content", flags);
+            var isUpdateField = typeof(PopupEditorBase).GetField("IsContentUpdate", flags);
+            Assert.NotNull(contentField);
+            Assert.NotNull(isUpdateField);
+
+            var postIt = new Content<PostItContentData>
+            {
+                Id = Guid.NewGuid(),
+                Type = ContentType.PostIt,
+                ContentData = new PostItContentData { Text = "Existing note" }
+            };
+
+            (Content content, bool isUpdate) InvokeTryToGetArguments(params object[] args)
+            {
+                var go = new GameObject("PostItEditorTest");
+                try
+                {
+                    var editor = go.AddComponent<PostItEditorView>();
+                    var method = editor.GetType().GetMethod("TryToGetArguments", flags);
+                    Assert.NotNull(method);
+                    var result = (bool)method.Invoke(editor, new object[] { args });
+                    Assert.IsTrue(result);
+                    return ((Content)contentField.GetValue(editor), (bool)isUpdateField.GetValue(editor));
+                }
+                finally
+                {
+                    Object.DestroyImmediate(go);
+                }
+            }
+
+            var oneArg = InvokeTryToGetArguments(postIt);
+            Assert.AreSame(postIt, oneArg.content);
+            Assert.IsTrue(oneArg.isUpdate);
+
+            // Matches ContentListItem_v2.EditContent(): PopupsViewer.Instance.Show(editor, _parentView.currentStep, _content)
+            var twoArgs = InvokeTryToGetArguments(null, postIt);
+            Assert.AreSame(postIt, twoArgs.content);
+            Assert.IsTrue(twoArgs.isUpdate);
+
+            var noArgs = InvokeTryToGetArguments();
+            Assert.IsNull(noArgs.content);
+            Assert.IsFalse(noArgs.isUpdate);
+
+            var noContentArg = InvokeTryToGetArguments((object)null);
+            Assert.IsNull(noContentArg.content);
+            Assert.IsFalse(noContentArg.isUpdate);
         }
     }
 }
