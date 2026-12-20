@@ -235,5 +235,33 @@ namespace MirageXR.UnitTests
                 Object.DestroyImmediate(viewerGo);
             }
         }
+
+        [Test]
+        public void ImageEditorMobilePrefab_PlacesTogglesAndGenerateCaptionInExpectedPanels()
+        {
+            var text = File.ReadAllText("Assets/MirageXR/ContentTypes/Image/Editors/Mobile/ImageEditor.prefab");
+
+            // ImageSettingsGroup must be parented under BottomPanel (1796892249489803945)
+            Assert.IsTrue(text.Contains("m_GameObject: {fileID: 2070782128388328226}"), "Missing ImageSettingsGroup");
+            var bottomPanelIdx = text.IndexOf("--- !u!224 &1796892249489803945", StringComparison.Ordinal);
+            Assert.GreaterOrEqual(bottomPanelIdx, 0, "Missing BottomPanel RectTransform");
+            var bottomBlock = text.Substring(bottomPanelIdx, System.Math.Min(600, text.Length - bottomPanelIdx));
+            var buttonsPos = bottomBlock.IndexOf("2796484796343167491", StringComparison.Ordinal);
+            var settingsPos = bottomBlock.IndexOf("4164359900107568456", StringComparison.Ordinal);
+            var applyPos = bottomBlock.IndexOf("8540899456047693324", StringComparison.Ordinal);
+            Assert.Greater(settingsPos, buttonsPos, "ImageSettingsGroup must appear after Gallery/Camera Buttons");
+            Assert.Less(settingsPos, applyPos, "ImageSettingsGroup must appear before ApplyButton");
+
+            var settingsIdx = text.IndexOf("--- !u!224 &4164359900107568456", StringComparison.Ordinal);
+            Assert.GreaterOrEqual(settingsIdx, 0, "Missing ImageSettingsGroup RectTransform");
+            var settingsBlock = text.Substring(settingsIdx, System.Math.Min(500, text.Length - settingsIdx));
+            Assert.IsTrue(settingsBlock.Contains("m_Father: {fileID: 1796892249489803945}"), "ImageSettingsGroup m_Father must be BottomPanel");
+            Assert.IsFalse(settingsBlock.Contains("3755888453489142029"), "Btn_GenerateCaption must not remain under ImageSettingsGroup");
+
+            // Btn_GenerateCaption must be added into ImageCaptionEditor_v2/BottomPanel at insertIndex 1 (above Donebtn)
+            Assert.IsTrue(
+                text.Contains("targetCorrespondingSourceObject: {fileID: 1796892249489803945, guid: 020172682f826d24bb56676e30e8ab04,\n        type: 3}\n      insertIndex: 1\n      addedObject: {fileID: 3755888453489142029}"),
+                "Btn_GenerateCaption must be inserted into ImageCaptionEditor_v2/BottomPanel at insertIndex 1");
+        }
     }
 }

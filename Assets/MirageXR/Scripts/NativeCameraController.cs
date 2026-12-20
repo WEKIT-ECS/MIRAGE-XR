@@ -113,7 +113,9 @@ public class NativeCameraController
 
     public static void StartRecordingVideo(string filePath, Action<bool, string> callback, bool showHolograms = false)
     {
-#if UNITY_WSA
+#if UNITY_EDITOR
+        EditorWebcamVideoRecorder.StartRecording(filePath, callback);
+#elif UNITY_WSA
         StartVideoRecordingUWPAsync(filePath, callback, showHolograms: showHolograms);
 #else
         StartVideoRecordingMobileAsync(filePath, callback);
@@ -122,7 +124,14 @@ public class NativeCameraController
 
     public static Texture2D GetVideoThumbnail(string filePath)
     {
-        return NativeCamera.GetVideoThumbnail(filePath, markTextureNonReadable: false);
+        var tex = NativeCamera.GetVideoThumbnail(filePath, markTextureNonReadable: false);
+#if UNITY_EDITOR
+        if (tex == null)
+        {
+            tex = EditorWebcamVideoRecorder.GetVideoThumbnail(filePath);
+        }
+#endif
+        return tex;
     }
 
     public static void StopRecordVideo()

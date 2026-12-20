@@ -116,7 +116,6 @@ RectTransform:
   - {fileID: 1099596480401865170}
   - {fileID: 1040319307361285255}
   - {fileID: 1870868012471772264}
-  - {fileID: 4164359900107568456}
   m_Father: {fileID: 8371701705238998909}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0, y: 0}
@@ -299,13 +298,12 @@ RectTransform:
   m_Children:
   - {fileID: 2067988850573115071}
   - {fileID: 4808284295874743102}
-  - {fileID: 3755888453489142029}
-  m_Father: {fileID: 664765014074207512}
+  m_Father: {fileID: 1796892249489803945}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0.5, y: 0.5}
   m_AnchorMax: {x: 0.5, y: 0.5}
   m_AnchoredPosition: {x: 0, y: 0}
-  m_SizeDelta: {x: 100, y: 100}
+  m_SizeDelta: {x: 0, y: 280}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!114 &695630578568770334
 MonoBehaviour:
@@ -518,12 +516,12 @@ RectTransform:
   m_ConstrainProportionsScale: 0
   m_Children:
   - {fileID: 122221674891321570}
-  m_Father: {fileID: 4164359900107568456}
+  m_Father: {fileID: 4014791530731467670}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0.5, y: 0.5}
   m_AnchorMax: {x: 0.5, y: 0.5}
   m_AnchoredPosition: {x: 0, y: 0}
-  m_SizeDelta: {x: 100, y: 100}
+  m_SizeDelta: {x: 0, y: 90}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!222 &4394757851362755893
 CanvasRenderer:
@@ -553,8 +551,8 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_Sprite: {fileID: 0}
-  m_Type: 0
+  m_Sprite: {fileID: 21300000, guid: 3d6b5ef1de3a9d8448e0381e09f617a8, type: 3}
+  m_Type: 1
   m_PreserveAspect: 0
   m_FillCenter: 1
   m_FillMethod: 4
@@ -1051,6 +1049,7 @@ RectTransform:
   m_ConstrainProportionsScale: 0
   m_Children:
   - {fileID: 2796484796343167491}
+  - {fileID: 4164359900107568456}
   - {fileID: 4097183237851979202}
   - {fileID: 9089876672665692893}
   - {fileID: 8540899456047693324}
@@ -1060,7 +1059,7 @@ RectTransform:
   m_AnchorMin: {x: 0, y: 0}
   m_AnchorMax: {x: 0, y: 0}
   m_AnchoredPosition: {x: 0, y: 0}
-  m_SizeDelta: {x: 0, y: 630}
+  m_SizeDelta: {x: 0, y: 920}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!222 &8826817274330079424
 CanvasRenderer:
@@ -1891,8 +1890,8 @@ MonoBehaviour:
   m_faceColor:
     serializedVersion: 2
     rgba: 4294967295
-  m_fontSize: 28
-  m_fontSizeBase: 28
+  m_fontSize: 36
+  m_fontSizeBase: 36
   m_fontWeight: 400
   m_enableAutoSizing: 0
   m_fontSizeMin: 18
@@ -3101,6 +3100,11 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 1796892249489803945, guid: 020172682f826d24bb56676e30e8ab04,
         type: 3}
+      propertyPath: m_SizeDelta.y
+      value: 720
+      objectReference: {fileID: 0}
+    - target: {fileID: 1796892249489803945, guid: 020172682f826d24bb56676e30e8ab04,
+        type: 3}
       propertyPath: m_AnchoredPosition.x
       value: 540
       objectReference: {fileID: 0}
@@ -3227,7 +3231,7 @@ PrefabInstance:
     - target: {fileID: 8371701705238998909, guid: 020172682f826d24bb56676e30e8ab04,
         type: 3}
       propertyPath: m_SizeDelta.y
-      value: 869.44
+      value: 969.44
       objectReference: {fileID: 0}
     - target: {fileID: 8371701705238998909, guid: 020172682f826d24bb56676e30e8ab04,
         type: 3}
@@ -3317,9 +3321,19 @@ PrefabInstance:
     m_RemovedComponents:
     - {fileID: 3551769904606558729, guid: 020172682f826d24bb56676e30e8ab04, type: 3}
     m_RemovedGameObjects: []
-    m_AddedGameObjects: []
+    m_AddedGameObjects:
+    - targetCorrespondingSourceObject: {fileID: 1796892249489803945, guid: 020172682f826d24bb56676e30e8ab04,
+        type: 3}
+      insertIndex: 1
+      addedObject: {fileID: 3755888453489142029}
     m_AddedComponents: []
   m_SourcePrefab: {fileID: 100100000, guid: 020172682f826d24bb56676e30e8ab04, type: 3}
+--- !u!224 &4014791530731467670 stripped
+RectTransform:
+  m_CorrespondingSourceObject: {fileID: 1796892249489803945, guid: 020172682f826d24bb56676e30e8ab04,
+    type: 3}
+  m_PrefabInstance: {fileID: 4014791530731467669}
+  m_PrefabAsset: {fileID: 0}
 --- !u!114 &2532502860617229611 stripped
 MonoBehaviour:
   m_CorrespondingSourceObject: {fileID: 1482289348836513470, guid: 020172682f826d24bb56676e30e8ab04,

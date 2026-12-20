@@ -194,7 +194,7 @@ public class VideoEditorView : PopupEditorBase
             _videoWasRecorded = true;
             _videoFilePath = path;
             _capturePose = default;
-            SetPreview(NativeGallery.GetVideoThumbnail(path));
+            SetPreview(NativeCameraController.GetVideoThumbnail(path));
         });
     }
 
