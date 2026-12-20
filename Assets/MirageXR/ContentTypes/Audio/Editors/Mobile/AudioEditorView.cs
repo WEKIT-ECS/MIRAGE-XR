@@ -145,14 +145,24 @@ public class AudioEditorView : PopupEditorBase
 
         if (_audioContent != null)
         {
+            _topContainer.SetActive(false);
             _topContainerPlayAudio.SetActive(true);
             LoadContent();
+            if (_groupPlayControls != null)
+            {
+                _groupPlayControls.interactable = _audioClip != null;
+            }
 
             OnClickRecordComplete();
         }
         else
         {
+            _topContainer.SetActive(true);
             _topContainerPlayAudio.SetActive(false);
+            if (_groupPlayControls != null)
+            {
+                _groupPlayControls.interactable = false;
+            }
         }
         
         /*if (_content != null && !string.IsNullOrEmpty(_content.url))
@@ -218,10 +228,21 @@ public class AudioEditorView : PopupEditorBase
 
     private void LoadContent()
     {
-        var activityId = RootObject.Instance.LEE.ActivityManager.ActivityId;
-        var folderPath = RootObject.Instance.LEE.AssetsManager.GetContentFileFolderPath(activityId, Content.Id, _audioContent.ContentData.Audio.Id);
-        var filePath = Path.Combine(folderPath, "audio.wav");
-        _audioClip = SaveLoadAudioUtilities.LoadAudioFile(filePath);
+        if (_audioContent?.ContentData == null)
+        {
+            return;
+        }
+
+        if (_audioContent.ContentData.Audio != null && _audioContent.ContentData.Audio.Id != Guid.Empty)
+        {
+            var activityId = RootObject.Instance.LEE.ActivityManager.ActivityId;
+            var folderPath = RootObject.Instance.LEE.AssetsManager.GetContentFileFolderPath(activityId, Content.Id, _audioContent.ContentData.Audio.Id);
+            var filePath = Path.Combine(folderPath, "audio.wav");
+            if (File.Exists(filePath))
+            {
+                _audioClip = SaveLoadAudioUtilities.LoadAudioFile(filePath);
+            }
+        }
 
         _toggle3D.isOn = _audioContent.ContentData.Is3dSound;
         _panelRange.SetActive(_toggle3D.isOn);
@@ -326,7 +347,7 @@ public class AudioEditorView : PopupEditorBase
     {
         _panelRecordControls.SetActive(false);
         _panelAudioSettings.SetActive(false);
-        _txtTimerTo.text = ToTimeFormatMinutes(_audioClip.length);
+        _txtTimerTo.text = ToTimeFormatMinutes(_audioClip != null ? _audioClip.length : 0f);
         OnOpenAudioSettings();
     }
 
