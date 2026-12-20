@@ -9,7 +9,6 @@ using TMPro;
 using UnityEditor;
 using UnityEngine;
 using UnityEngine.UI;
-using Debug = UnityEngine.Debug;
 
 namespace MirageXR
 {
@@ -66,7 +65,7 @@ namespace MirageXR
             if (WebCamTexture.devices == null || WebCamTexture.devices.Length == 0 || string.IsNullOrEmpty(ffmpegPath))
             {
                 var reason = string.IsNullOrEmpty(ffmpegPath) ? "ffmpeg not found" : "no webcam device found";
-                Debug.LogWarning($"[EditorWebcamVideoRecorder] {reason}; falling back to file picker.");
+                UnityEngine.Debug.LogWarning($"[EditorWebcamVideoRecorder] {reason}; falling back to file picker.");
                 FallbackToFilePicker(outputFilePath, callback);
                 return;
             }
@@ -74,7 +73,7 @@ namespace MirageXR
             var existing = FindAnyObjectByType<EditorWebcamVideoRecorder>();
             if (existing != null)
             {
-                Debug.LogWarning("[EditorWebcamVideoRecorder] A recording session is already active.");
+                UnityEngine.Debug.LogWarning("[EditorWebcamVideoRecorder] A recording session is already active.");
                 callback?.Invoke(false, null);
                 return;
             }
@@ -141,7 +140,7 @@ namespace MirageXR
             }
             catch (Exception ex)
             {
-                Debug.LogWarning($"[EditorWebcamVideoRecorder] Thumbnail extraction failed: {ex.Message}");
+                UnityEngine.Debug.LogWarning($"[EditorWebcamVideoRecorder] Thumbnail extraction failed: {ex.Message}");
                 return null;
             }
             finally
@@ -217,7 +216,7 @@ namespace MirageXR
             }
             catch (Exception ex)
             {
-                Debug.LogError($"[EditorWebcamVideoRecorder] Failed copying picked video: {ex.Message}");
+                UnityEngine.Debug.LogError($"[EditorWebcamVideoRecorder] Failed copying picked video: {ex.Message}");
                 callback?.Invoke(false, null);
             }
         }
@@ -245,7 +244,7 @@ namespace MirageXR
             }
             catch (Exception ex)
             {
-                Debug.LogError($"[EditorWebcamVideoRecorder] Failed starting webcam/mic: {ex.Message}");
+                UnityEngine.Debug.LogError($"[EditorWebcamVideoRecorder] Failed starting webcam/mic: {ex.Message}");
                 CancelRecording();
             }
         }
@@ -325,7 +324,7 @@ namespace MirageXR
             var ffmpegPath = FindFfmpegPath();
             if (string.IsNullOrEmpty(ffmpegPath))
             {
-                Debug.LogError("[EditorWebcamVideoRecorder] ffmpeg not found.");
+                UnityEngine.Debug.LogError("[EditorWebcamVideoRecorder] ffmpeg not found.");
                 return false;
             }
 
@@ -353,7 +352,7 @@ namespace MirageXR
                 _ffmpegProcess = Process.Start(psi);
                 if (_ffmpegProcess == null)
                 {
-                    Debug.LogError("[EditorWebcamVideoRecorder] Failed to launch ffmpeg.");
+                    UnityEngine.Debug.LogError("[EditorWebcamVideoRecorder] Failed to launch ffmpeg.");
                     return false;
                 }
 
@@ -400,7 +399,7 @@ namespace MirageXR
             }
             catch (Exception ex)
             {
-                Debug.LogError($"[EditorWebcamVideoRecorder] Failed starting ffmpeg pipeline: {ex.Message}");
+                UnityEngine.Debug.LogError($"[EditorWebcamVideoRecorder] Failed starting ffmpeg pipeline: {ex.Message}");
                 return false;
             }
         }
@@ -488,7 +487,7 @@ namespace MirageXR
                 }
                 catch (Exception ex)
                 {
-                    Debug.LogWarning($"[EditorWebcamVideoRecorder] Mic capture skipped: {ex.Message}");
+                    UnityEngine.Debug.LogWarning($"[EditorWebcamVideoRecorder] Mic capture skipped: {ex.Message}");
                     audioSamples = null;
                 }
             }
@@ -557,7 +556,7 @@ namespace MirageXR
                     }
                     catch (Exception ex)
                     {
-                        Debug.LogError($"[EditorWebcamVideoRecorder] Failed saving recording: {ex.Message}");
+                        UnityEngine.Debug.LogError($"[EditorWebcamVideoRecorder] Failed saving recording: {ex.Message}");
                         return false;
                     }
                     finally
@@ -717,7 +716,7 @@ namespace MirageXR
             }
             catch (Exception ex)
             {
-                Debug.LogWarning($"[EditorWebcamVideoRecorder] Failed writing WAV audio: {ex.Message}");
+                UnityEngine.Debug.LogWarning($"[EditorWebcamVideoRecorder] Failed writing WAV audio: {ex.Message}");
                 return false;
             }
         }

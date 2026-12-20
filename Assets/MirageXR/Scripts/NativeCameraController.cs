@@ -114,7 +114,7 @@ public class NativeCameraController
     public static void StartRecordingVideo(string filePath, Action<bool, string> callback, bool showHolograms = false)
     {
 #if UNITY_EDITOR
-        EditorWebcamVideoRecorder.StartRecording(filePath, callback);
+        MirageXR.EditorWebcamVideoRecorder.StartRecording(filePath, callback);
 #elif UNITY_WSA
         StartVideoRecordingUWPAsync(filePath, callback, showHolograms: showHolograms);
 #else
@@ -128,7 +128,7 @@ public class NativeCameraController
 #if UNITY_EDITOR
         if (tex == null)
         {
-            tex = EditorWebcamVideoRecorder.GetVideoThumbnail(filePath);
+            tex = MirageXR.EditorWebcamVideoRecorder.GetVideoThumbnail(filePath);
         }
 #endif
         return tex;
