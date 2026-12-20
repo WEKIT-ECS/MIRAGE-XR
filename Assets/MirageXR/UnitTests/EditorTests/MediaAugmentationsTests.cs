@@ -347,18 +347,27 @@ namespace MirageXR.UnitTests
         [Test]
         public void MobileMediaEditorPrefabs_UseCompactToggleSizes()
         {
-            foreach (var (label, path, expectedCount) in new[]
+            foreach (var (label, path, expectedCount, expectedHeight) in new[]
             {
-                ("VideoEditor", "Assets/MirageXR/ContentTypes/Video/Editors/Mobile/VideoEditor.prefab", 5),
-                ("ImageEditor", "Assets/MirageXR/ContentTypes/Image/Editors/Mobile/ImageEditor.prefab", 2),
+                ("VideoEditor", "Assets/MirageXR/ContentTypes/Video/Editors/Mobile/VideoEditor.prefab", 5, 60),
+                ("ImageEditor", "Assets/MirageXR/ContentTypes/Image/Editors/Mobile/ImageEditor.prefab", 2, 75),
             })
             {
                 var text = File.ReadAllText(path);
                 Assert.IsFalse(text.Contains("133.37"), $"{label} must not keep oversized 133.37 Toggle Item height");
-                Assert.AreEqual(expectedCount, System.Text.RegularExpressions.Regex.Matches(text, @"target: \{fileID: 541465792810129621, guid: 7cb11a5296227c243a8b34c4c8f0763a,\s*type: 3\}\s*propertyPath: m_SizeDelta\.y\s*value: 75\b").Count, $"{label} Toggle Item height must be 75");
+                Assert.AreEqual(expectedCount, System.Text.RegularExpressions.Regex.Matches(text, $@"target: \{{fileID: 541465792810129621, guid: 7cb11a5296227c243a8b34c4c8f0763a,\s*type: 3\}}\s*propertyPath: m_SizeDelta\.y\s*value: {expectedHeight}\b").Count, $"{label} Toggle Item height must be {expectedHeight}");
                 Assert.AreEqual(expectedCount, System.Text.RegularExpressions.Regex.Matches(text, @"target: \{fileID: 8137587164883784159, guid: 7cb11a5296227c243a8b34c4c8f0763a,\s*type: 3\}\s*propertyPath: m_LocalScale\.x\s*value: 0\.7\b").Count, $"{label} Toggle switch scale X must be 0.7");
                 Assert.AreEqual(expectedCount, System.Text.RegularExpressions.Regex.Matches(text, @"target: \{fileID: 8393846244850560768, guid: 7cb11a5296227c243a8b34c4c8f0763a,\s*type: 3\}\s*propertyPath: m_fontSize\s*value: 32\b").Count, $"{label} Toggle label fontSize must be 32");
             }
+
+            var videoText = File.ReadAllText("Assets/MirageXR/ContentTypes/Video/Editors/Mobile/VideoEditor.prefab");
+            var bottomMatch = System.Text.RegularExpressions.Regex.Match(videoText, @"--- !u!224 &1796892249489803945\b.*?m_SizeDelta: \{x: [^,]+, y: (\d+)\}", System.Text.RegularExpressions.RegexOptions.Singleline);
+            Assert.IsTrue(bottomMatch.Success, "Missing VideoEditor BottomPanel RectTransform");
+            Assert.LessOrEqual(int.Parse(bottomMatch.Groups[1].Value), 700, "VideoEditor BottomPanel must stay <= 700 so TopPanel/Header remains on-screen");
+            Assert.IsTrue(System.Text.RegularExpressions.Regex.IsMatch(videoText, @"--- !u!1 &1572383921361792843\b.*?m_IsActive: 1\b", System.Text.RegularExpressions.RegexOptions.Singleline), "VideoEditor TopPanel must be active");
+
+            var controllerText = File.ReadAllText("Assets/MirageXR/Player/Scripts/Mobile/ContentEditors/MobileCaptionSubdialogue.cs");
+            Assert.IsTrue(controllerText.Contains("LayoutRebuilder.ForceRebuildLayoutImmediate"), "MobileCaptionSubdialogue must force bottom-up layout rebuild on panel transitions");
 
             var audioText = File.ReadAllText("Assets/MirageXR/ContentTypes/Audio/Editors/Mobile/AudioEditor.prefab");
             Assert.AreEqual(3, System.Text.RegularExpressions.Regex.Matches(audioText, @"target: \{fileID: 2627964235497976040, guid: 2d5259a1589303e46990babb5e689f37,\s*type: 3\}\s*propertyPath: m_SizeDelta\.x\s*value: 80\b").Count, "AudioEditor toggles width must be 80");

@@ -83,12 +83,43 @@ namespace MirageXR
             SetCaption(initialCaption);
             SetMainPanelsVisible(false);
             _editorPanel.SetActive(true);
+            RebuildLayout(_editorPanel);
         }
 
         public void RestoreMainPanels()
         {
             if (_editorPanel != null) _editorPanel.SetActive(false);
             SetMainPanelsVisible(true);
+            RebuildLayout(_mainPanelsToHide);
+        }
+
+        private void RebuildLayout(params GameObject[] activePanels)
+        {
+            RectTransform rootRt = _editorPanel != null ? _editorPanel.transform.parent as RectTransform : null;
+
+            foreach (var panel in activePanels)
+            {
+                if (panel == null)
+                {
+                    continue;
+                }
+
+                if (rootRt == null)
+                {
+                    rootRt = panel.transform.parent as RectTransform;
+                }
+
+                if (panel.activeInHierarchy && panel.transform is RectTransform rt)
+                {
+                    LayoutRebuilder.ForceRebuildLayoutImmediate(rt);
+                }
+            }
+
+            if (rootRt != null)
+            {
+                LayoutRebuilder.ForceRebuildLayoutImmediate(rootRt);
+                rootRt.anchoredPosition = new Vector2(rootRt.anchoredPosition.x, 0f);
+            }
         }
 
         private void OnEditorDone()

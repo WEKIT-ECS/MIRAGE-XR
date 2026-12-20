@@ -16,7 +16,7 @@ public class VideoEditorView : PopupEditorBase
 {
     private const float HidedSize = 100f;
     private const float HideAnimationTime = 0.5f;
-    private const float ImageHeight = 630f;
+    private const float ImageHeight = 320f;
     private const float DefaultDisplayHeight = 0.5f;
     private const string VideoFileName = "video.mp4";
 
@@ -98,6 +98,7 @@ public class VideoEditorView : PopupEditorBase
             GenerateCaptionTextAsync,
             updatedCaption => _caption = updatedCaption ?? string.Empty);
         _captionSubdialogue.SetCaption(_caption);
+        _captionSubdialogue.RestoreMainPanels();
 
         WireToggle(_toggleAutoPlay, _autoPlay, val => _autoPlay = val);
         WireToggle(_toggleMute, _isMuted, val => _isMuted = val);

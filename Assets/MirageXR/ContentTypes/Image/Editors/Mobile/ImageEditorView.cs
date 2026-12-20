@@ -15,7 +15,7 @@ public class ImageEditorView : PopupEditorBase
     private const float HidedSize = 100f;
     private const float HideAnimationTime = 0.5f;
     private const int MaxPictureSize = 1024;
-    private const float ImageHeight = 630f;
+    private const float ImageHeight = 360f;
     private const float DefaultSize = 0.5f;
     private const string ImageFileName = "image.jpg";
 
@@ -418,6 +418,7 @@ public class ImageEditorView : PopupEditorBase
         if (TopPanel != null) TopPanel.SetActive(true);
         if (BottomPanel != null) BottomPanel.SetActive(true);
         if (ImageCaptionEditorPrefab != null) ImageCaptionEditorPrefab.SetActive(false);
+        RebuildLayout(TopPanel, BottomPanel);
     }
 
     public void OnCaptionAddClicked()
@@ -426,6 +427,24 @@ public class ImageEditorView : PopupEditorBase
         if (TopPanel != null) TopPanel.SetActive(false);
         if (BottomPanel != null) BottomPanel.SetActive(false);
         if (ImageCaptionEditorPrefab != null) ImageCaptionEditorPrefab.SetActive(true);
+        RebuildLayout(ImageCaptionEditorPrefab);
+    }
+
+    private void RebuildLayout(params GameObject[] activePanels)
+    {
+        foreach (var panel in activePanels)
+        {
+            if (panel != null && panel.activeInHierarchy && panel.transform is RectTransform rt)
+            {
+                LayoutRebuilder.ForceRebuildLayoutImmediate(rt);
+            }
+        }
+
+        if (transform is RectTransform rootRt)
+        {
+            LayoutRebuilder.ForceRebuildLayoutImmediate(rootRt);
+            rootRt.anchoredPosition = new Vector2(rootRt.anchoredPosition.x, 0f);
+        }
     }
 
     public void OnDoneAddingCaption()
