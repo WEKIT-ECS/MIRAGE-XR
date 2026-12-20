@@ -34,16 +34,12 @@ public class ImageEditorView : PopupEditorBase
     // Caption handling variables
     [Space]
     [SerializeField] private TMP_InputField _captionText;
-    [SerializeField] private TMP_Text _captionPreview;
     [SerializeField] private Button _captionAdd;
     [SerializeField] private Button _captionDone;
-    [SerializeField] private Button _captionEditBtn;
-    [SerializeField] private Button _captionSaveBtn;
     [SerializeField] private Button _captionSaveBackBtn;
     [SerializeField] private GameObject TopPanel;
     [SerializeField] private GameObject BottomPanel;
     [SerializeField] private GameObject ImageCaptionEditorPrefab;
-    [SerializeField] private GameObject ImageCaptionPreviewPrefab;
 
     [Space]
     [SerializeField] private Button _btnArrow;
@@ -86,18 +82,12 @@ public class ImageEditorView : PopupEditorBase
 
         if (_captionAdd != null) _captionAdd.onClick.AddListener(OnCaptionAddClicked);
         if (_captionDone != null) _captionDone.onClick.AddListener(OnDoneAddingCaption);
-        if (_captionEditBtn != null) _captionEditBtn.onClick.AddListener(OnEditButtonClicked);
-        if (_captionSaveBtn != null) _captionSaveBtn.onClick.AddListener(OnDoneButtonSaveCaption);
         if (_captionSaveBackBtn != null) _captionSaveBackBtn.onClick.AddListener(OnDoneButtonClick);
 
         if (_captionText != null)
         {
             _captionText.SetTextWithoutNotify(_imageCaption);
             _captionText.onValueChanged.AddListener(val => _imageCaption = val);
-        }
-        if (_captionPreview != null)
-        {
-            _captionPreview.text = _imageCaption;
         }
 
         WireToggle(_toggleBillboard, _isBillboarded, OnBillboardToggleChanged);
@@ -421,12 +411,6 @@ public class ImageEditorView : PopupEditorBase
             rtImage.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, width);
         }
 
-        // Preserve any caption already entered before an image was assigned (#1859)
-        if (_captionPreview != null)
-        {
-            _captionPreview.text = _imageCaption;
-        }
-
         LayoutRebuilder.ForceRebuildLayoutImmediate((RectTransform)transform);
     }
 
@@ -435,7 +419,6 @@ public class ImageEditorView : PopupEditorBase
         if (TopPanel != null) TopPanel.SetActive(true);
         if (BottomPanel != null) BottomPanel.SetActive(true);
         if (ImageCaptionEditorPrefab != null) ImageCaptionEditorPrefab.SetActive(false);
-        if (ImageCaptionPreviewPrefab != null) ImageCaptionPreviewPrefab.SetActive(false);
     }
 
     public void OnCaptionAddClicked()
@@ -443,42 +426,18 @@ public class ImageEditorView : PopupEditorBase
         if (_captionText != null) _captionText.SetTextWithoutNotify(_imageCaption);
         if (TopPanel != null) TopPanel.SetActive(false);
         if (BottomPanel != null) BottomPanel.SetActive(false);
-        if (ImageCaptionPreviewPrefab != null) ImageCaptionPreviewPrefab.SetActive(false);
         if (ImageCaptionEditorPrefab != null) ImageCaptionEditorPrefab.SetActive(true);
     }
 
     public void OnDoneAddingCaption()
     {
         _imageCaption = _captionText != null ? _captionText.text : _imageCaption;
-        if (_captionPreview != null) _captionPreview.text = _imageCaption;
-        if (ImageCaptionEditorPrefab != null) ImageCaptionEditorPrefab.SetActive(false);
-        if (ImageCaptionPreviewPrefab != null) ImageCaptionPreviewPrefab.SetActive(true);
-        // Keep top/bottom panels available if preview panel is absent so UI is never stranded (#1859)
-        if (ImageCaptionPreviewPrefab == null)
-        {
-            ShowMainPanels();
-        }
-    }
-
-    public void OnEditButtonClicked()
-    {
-        if (_captionText != null) _captionText.SetTextWithoutNotify(_imageCaption);
-        if (TopPanel != null) TopPanel.SetActive(false);
-        if (BottomPanel != null) BottomPanel.SetActive(false);
-        if (ImageCaptionPreviewPrefab != null) ImageCaptionPreviewPrefab.SetActive(false);
-        if (ImageCaptionEditorPrefab != null) ImageCaptionEditorPrefab.SetActive(true);
+        ShowMainPanels();
     }
 
     private void OnDoneButtonClick()
     {
         // Cancel / back from caption editor: always restore main panels (#1859)
-        ShowMainPanels();
-    }
-
-    private void OnDoneButtonSaveCaption()
-    {
-        _imageCaption = _captionText != null ? _captionText.text : _imageCaption;
-        if (_captionPreview != null) _captionPreview.text = _imageCaption;
         ShowMainPanels();
     }
 

@@ -273,6 +273,10 @@ namespace MirageXR.UnitTests
         [Test]
         public void AudioAndVideoMobilePrefabs_UseSharedCaptionSubdialogue()
         {
+            var imageText = File.ReadAllText("Assets/MirageXR/ContentTypes/Image/Editors/Mobile/ImageEditor.prefab");
+            AssertCaptionEditorOnly(imageText, "ImageEditor");
+            Assert.IsFalse(imageText.Contains("ImageCaptionPreviewPrefab:"), "ImageEditor must not reference obsolete ImageCaptionPreviewPrefab");
+
             var audioText = File.ReadAllText("Assets/MirageXR/ContentTypes/Audio/Editors/Mobile/AudioEditor.prefab");
             Assert.IsTrue(audioText.Contains("m_text: Add captions"), "AudioEditor Captions label should be 'Add captions'");
             Assert.IsTrue(audioText.Contains("_btnAddCaption: {fileID: 5933973329233031665}"), "AudioEditor missing _btnAddCaption wiring");
@@ -290,26 +294,37 @@ namespace MirageXR.UnitTests
             Assert.IsFalse(controllerText.Contains("Instantiate("), "MobileCaptionSubdialogue must not instantiate prefabs at runtime");
         }
 
-        private static void AssertNestedCaptionSubdialogues(string prefabText, string label)
+        private static void AssertCaptionEditorOnly(string prefabText, string label)
         {
             Assert.IsTrue(prefabText.Contains("m_SourcePrefab: {fileID: 100100000, guid: 020172682f826d24bb56676e30e8ab04, type: 3}"), $"{label} must embed CaptionEditor_v2 prefab instance");
-            Assert.IsTrue(prefabText.Contains("m_SourcePrefab: {fileID: 100100000, guid: 1ee4ff6d62bc0b24c9193c7dca14ab4b, type: 3}"), $"{label} must embed ImageCaptionPreview_v2 prefab instance");
             Assert.IsTrue(System.Text.RegularExpressions.Regex.IsMatch(prefabText, @"target: \{fileID: 8371701705238998898, guid: 020172682f826d24bb56676e30e8ab04,\s*type: 3\}\s*propertyPath: m_IsActive\s*value: 0\b"), $"{label} CaptionEditor_v2 must start inactive");
-            Assert.IsTrue(System.Text.RegularExpressions.Regex.IsMatch(prefabText, @"target: \{fileID: 8371701705238998898, guid: 1ee4ff6d62bc0b24c9193c7dca14ab4b,\s*type: 3\}\s*propertyPath: m_IsActive\s*value: 0\b"), $"{label} ImageCaptionPreview_v2 must start inactive");
+            Assert.IsFalse(prefabText.Contains("1ee4ff6d62bc0b24c9193c7dca14ab4b"), $"{label} must not embed obsolete caption preview prefab");
+        }
+
+        private static void AssertNestedCaptionSubdialogues(string prefabText, string label)
+        {
+            AssertCaptionEditorOnly(prefabText, label);
             Assert.IsFalse(prefabText.Contains("_captionEditorPrefab:"), $"{label} must not reference _captionEditorPrefab");
             Assert.IsFalse(prefabText.Contains("_captionPreviewPrefab:"), $"{label} must not reference _captionPreviewPrefab");
+
+            foreach (var removed in new[]
+            {
+                "_captionPreviewPanel",
+                "_captionPreviewText",
+                "_btnCaptionPreviewDone",
+                "_btnCaptionPreviewBack",
+            })
+            {
+                Assert.IsFalse(prefabText.Contains($"{removed}:"), $"{label} must not reference obsolete {removed}");
+            }
 
             foreach (var field in new[]
             {
                 "_captionEditorPanel",
-                "_captionPreviewPanel",
                 "_captionInputField",
-                "_captionPreviewText",
                 "_btnGenerateCaption",
                 "_btnCaptionEditorDone",
                 "_btnCaptionEditorBack",
-                "_btnCaptionPreviewDone",
-                "_btnCaptionPreviewBack",
             })
             {
                 Assert.IsTrue(prefabText.Contains($"{field}: {{fileID: "), $"{label} missing {field}");

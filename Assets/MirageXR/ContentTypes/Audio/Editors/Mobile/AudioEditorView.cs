@@ -82,14 +82,10 @@ public class AudioEditorView : PopupEditorBase
     [SerializeField] private Button _btnAddCaption;
     [SerializeField] private GameObject _mainPanel;
     [SerializeField] private GameObject _captionEditorPanel;
-    [SerializeField] private GameObject _captionPreviewPanel;
     [SerializeField] private TMP_InputField _captionInputField;
-    [SerializeField] private TMP_Text _captionPreviewText;
     [SerializeField] private Button _btnGenerateCaption;
     [SerializeField] private Button _btnCaptionEditorDone;
     [SerializeField] private Button _btnCaptionEditorBack;
-    [SerializeField] private Button _btnCaptionPreviewDone;
-    [SerializeField] private Button _btnCaptionPreviewBack;
     [Space]
     [SerializeField] private AudioSource _audioSource;
 
@@ -149,14 +145,10 @@ public class AudioEditorView : PopupEditorBase
         _caption = _audioContent?.ContentData?.Caption ?? string.Empty;
         _captionSubdialogue = new MobileCaptionSubdialogue(
             _captionEditorPanel,
-            _captionPreviewPanel,
             _captionInputField,
-            _captionPreviewText,
             _btnGenerateCaption,
             _btnCaptionEditorDone,
             _btnCaptionEditorBack,
-            _btnCaptionPreviewDone,
-            _btnCaptionPreviewBack,
             new[] { _mainPanel },
             GenerateCaptionTextAsync,
             updatedCaption => _caption = updatedCaption ?? string.Empty);

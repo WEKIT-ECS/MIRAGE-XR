@@ -8,15 +8,13 @@ namespace MirageXR
 {
     /// <summary>
     /// Reusable controller for the mobile "Add captions &gt;" subdialogue shared by Audio and Video editors.
-    /// Drives pre-nested instances of <c>CaptionEditor_v2.prefab</c> (with <c>Btn_GenerateCaption</c> above <c>Donebtn</c>)
-    /// and <c>ImageCaptionPreview_v2.prefab</c> wired directly in each editor prefab.
+    /// Drives a pre-nested instance of <c>CaptionEditor_v2.prefab</c> (with <c>Btn_GenerateCaption</c> above <c>Donebtn</c>)
+    /// wired directly in each editor prefab.
     /// </summary>
     public sealed class MobileCaptionSubdialogue
     {
         private readonly GameObject _editorPanel;
-        private readonly GameObject _previewPanel;
         private readonly TMP_InputField _editorInputField;
-        private readonly TMP_Text _previewText;
         private readonly Button _generateButton;
         private readonly GameObject[] _mainPanelsToHide;
         private readonly Func<UniTask<string>> _onGenerateCaptionAsync;
@@ -27,22 +25,16 @@ namespace MirageXR
 
         public MobileCaptionSubdialogue(
             GameObject editorPanel,
-            GameObject previewPanel,
             TMP_InputField editorInputField,
-            TMP_Text previewText,
             Button generateButton,
             Button editorDoneButton,
             Button editorBackButton,
-            Button previewDoneButton,
-            Button previewBackButton,
             GameObject[] mainPanelsToHide,
             Func<UniTask<string>> onGenerateCaptionAsync,
             Action<string> onCaptionChanged)
         {
             _editorPanel = editorPanel;
-            _previewPanel = previewPanel;
             _editorInputField = editorInputField;
-            _previewText = previewText;
             _generateButton = generateButton;
             _mainPanelsToHide = mainPanelsToHide ?? Array.Empty<GameObject>();
             _onGenerateCaptionAsync = onGenerateCaptionAsync;
@@ -68,18 +60,7 @@ namespace MirageXR
                 editorBackButton.onClick.AddListener(RestoreMainPanels);
             }
 
-            if (previewDoneButton != null)
-            {
-                previewDoneButton.onClick.AddListener(OnPreviewDone);
-            }
-
-            if (previewBackButton != null)
-            {
-                previewBackButton.onClick.AddListener(() => OpenEditor(_caption));
-            }
-
             if (_editorPanel != null) _editorPanel.SetActive(false);
-            if (_previewPanel != null) _previewPanel.SetActive(false);
         }
 
         public void SetCaption(string caption)
@@ -88,10 +69,6 @@ namespace MirageXR
             if (_editorInputField != null)
             {
                 _editorInputField.SetTextWithoutNotify(_caption);
-            }
-            if (_previewText != null)
-            {
-                _previewText.text = _caption;
             }
         }
 
@@ -105,39 +82,18 @@ namespace MirageXR
 
             SetCaption(initialCaption);
             SetMainPanelsVisible(false);
-            if (_previewPanel != null) _previewPanel.SetActive(false);
             _editorPanel.SetActive(true);
         }
 
         public void RestoreMainPanels()
         {
             if (_editorPanel != null) _editorPanel.SetActive(false);
-            if (_previewPanel != null) _previewPanel.SetActive(false);
             SetMainPanelsVisible(true);
         }
 
         private void OnEditorDone()
         {
             _caption = _editorInputField != null ? _editorInputField.text : _caption;
-            _onCaptionChanged?.Invoke(_caption);
-
-            if (_previewPanel != null)
-            {
-                if (_previewText != null)
-                {
-                    _previewText.text = _caption;
-                }
-                if (_editorPanel != null) _editorPanel.SetActive(false);
-                _previewPanel.SetActive(true);
-            }
-            else
-            {
-                RestoreMainPanels();
-            }
-        }
-
-        private void OnPreviewDone()
-        {
             _onCaptionChanged?.Invoke(_caption);
             RestoreMainPanels();
         }

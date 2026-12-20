@@ -31,14 +31,10 @@ public class VideoEditorView : PopupEditorBase
     [SerializeField] private GameObject _topPanel;
     [SerializeField] private GameObject _bottomPanel;
     [SerializeField] private GameObject _captionEditorPanel;
-    [SerializeField] private GameObject _captionPreviewPanel;
     [SerializeField] private TMP_InputField _captionInputField;
-    [SerializeField] private TMP_Text _captionPreviewText;
     [SerializeField] private Button _btnGenerateCaption;
     [SerializeField] private Button _btnCaptionEditorDone;
     [SerializeField] private Button _btnCaptionEditorBack;
-    [SerializeField] private Button _btnCaptionPreviewDone;
-    [SerializeField] private Button _btnCaptionPreviewBack;
     [Header("Video Settings Toggles")]
     [SerializeField] private Toggle _toggleAutoPlay;
     [SerializeField] private Toggle _toggleMute;
@@ -94,14 +90,10 @@ public class VideoEditorView : PopupEditorBase
 
         _captionSubdialogue = new MobileCaptionSubdialogue(
             _captionEditorPanel,
-            _captionPreviewPanel,
             _captionInputField,
-            _captionPreviewText,
             _btnGenerateCaption,
             _btnCaptionEditorDone,
             _btnCaptionEditorBack,
-            _btnCaptionPreviewDone,
-            _btnCaptionPreviewBack,
             new[] { _topPanel, _bottomPanel },
             GenerateCaptionTextAsync,
             updatedCaption => _caption = updatedCaption ?? string.Empty);
