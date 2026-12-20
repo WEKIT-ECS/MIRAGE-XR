@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using Cysharp.Threading.Tasks;
 using i5.Toolkit.Core.VerboseLogging;
