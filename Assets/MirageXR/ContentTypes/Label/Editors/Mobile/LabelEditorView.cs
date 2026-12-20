@@ -10,7 +10,7 @@ using UnityEngine;
 using UnityEngine.UI;
 using ContentType = LearningExperienceEngine.DataModel.ContentType;
 
-public class LabelEditorView : PopupEditorBase
+public class LabelEditorView : PopupEditorBase, ILabelSettingsHost
 {
     public class IntHolder : ObjectHolder<int> { }
 
@@ -69,6 +69,10 @@ public class LabelEditorView : PopupEditorBase
 
     public enum SettingsPanel { Size, Font, Background };
     public SettingsPanel _settingsPanelStart = SettingsPanel.Background;
+
+    public TMP_Text ExampleLabel => _exampleLabel;
+    public Image ExampleLabelBackground => _exampleLabelBackground;
+    public SettingsPanel SettingsPanelStart => _settingsPanelStart;
 
     public override void Initialization(Action<PopupBase> onClose, params object[] args)
     {

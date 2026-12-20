@@ -5,6 +5,14 @@ using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 
+public interface ILabelSettingsHost
+{
+    TMP_Text ExampleLabel { get; }
+    Image ExampleLabelBackground { get; }
+    LabelEditorView.SettingsPanel SettingsPanelStart { get; }
+    void LabelSettingsChanged(Color font, Color background, float size);
+}
+
 public class LabelSettings : PopupBase
 {
     public class IntHolder : ObjectHolder<int> { }
@@ -24,7 +32,7 @@ public class LabelSettings : PopupBase
     [SerializeField] private TMP_Text _labelPreviewText;
     [SerializeField] private Image _labelPreviewImage;
 
-    private LabelEditorView _labelEditorView;
+    private ILabelSettingsHost _labelSettingsHost;
     private Color _fontColor;
     private Color _backgroundColor;
     private float _fontSize;
@@ -35,9 +43,9 @@ public class LabelSettings : PopupBase
 
     protected override bool TryToGetArguments(params object[] args)
     {
-        if (args is { Length: 1 } && args[0] is LabelEditorView obj)
+        if (args is { Length: 1 } && args[0] is ILabelSettingsHost obj)
         {
-            _labelEditorView = obj;
+            _labelSettingsHost = obj;
             return true;
         }
 
@@ -55,15 +63,22 @@ public class LabelSettings : PopupBase
         _closeButton.onClick.AddListener(Close);
         _clampedScrollRect.onItemChanged.AddListener(OnFontSizeChanged);
 
-        _fontSize = _labelEditorView._exampleLabel.fontSize;
-        _fontColor = _labelEditorView._exampleLabel.color;
-        _backgroundColor = _labelEditorView._exampleLabelBackground.color;
-        _text = _labelEditorView._exampleLabel.text;
+        if (_labelSettingsHost?.ExampleLabel != null)
+        {
+            _fontSize = _labelSettingsHost.ExampleLabel.fontSize;
+            _fontColor = _labelSettingsHost.ExampleLabel.color;
+            _text = _labelSettingsHost.ExampleLabel.text;
+        }
+
+        if (_labelSettingsHost?.ExampleLabelBackground != null)
+        {
+            _backgroundColor = _labelSettingsHost.ExampleLabelBackground.color;
+        }
 
         UpdateLabelPreview();
         InitClampedScrollRect(_clampedScrollRect, _templatePrefab, 100);
 
-        switch (_labelEditorView._settingsPanelStart)
+        switch (_labelSettingsHost?.SettingsPanelStart)
         {
             case LabelEditorView.SettingsPanel.Size:
                 _fontSizeToggle.isOn = true;
@@ -81,7 +96,7 @@ public class LabelSettings : PopupBase
 
     public override void Close()
     {
-        _labelEditorView.LabelSettingsChanged(_fontColor, _backgroundColor, _fontSize);
+        _labelSettingsHost?.LabelSettingsChanged(_fontColor, _backgroundColor, _fontSize);
         base.Close();
     }
 

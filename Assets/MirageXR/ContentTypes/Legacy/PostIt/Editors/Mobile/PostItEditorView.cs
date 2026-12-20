@@ -6,9 +6,11 @@ using UnityEngine.UI;
 
 namespace MirageXR
 {
-    public class PostItEditorView : PopupEditorBase
+    public class PostItEditorView : PopupEditorBase, ILabelSettingsHost
     {
         private const int DefaultFontSize = 18;
+        private const int MinFontSize = 5;
+        private const int MaxFontSize = 100;
         private const bool DefaultBillboardedValue = true;
         private static readonly Color DefaultPostItColor = new Color(1f, 0.96f, 0.62f, 1f); // Classic sticky yellow
 
@@ -19,14 +21,19 @@ namespace MirageXR
         [SerializeField] private TMP_Text _previewText;
         [SerializeField] private Image _previewBackground;
         [SerializeField] private TMP_Text _exampleLabel;
+        [SerializeField] private TMP_Text _examplePlaceholderLabel;
         [SerializeField] private Image _exampleLabelBackground;
         [SerializeField] private Button _btnIncreaseFontSize;
         [SerializeField] private Button _btnDecreaseFontSize;
         [SerializeField] private Button _fontSizeButton;
         [SerializeField] private Button _fontColorButton;
         [SerializeField] private Button _backgroundColorButton;
+        [SerializeField] private Image _fontColourButtonImage;
+        [SerializeField] private Image _backgroundColourButtonImage;
         [SerializeField] private TMP_Text _txtFontSize;
         [SerializeField] private TMP_Text _fontSizeText;
+        [SerializeField] private LabelSettings _labelSettings;
+        [SerializeField] private LabelEditorView.SettingsPanel _settingsPanelStart = LabelEditorView.SettingsPanel.Background;
         [SerializeField] private Button[] _colorButtons;
         [SerializeField] private Color[] _presetColors = new Color[]
         {
@@ -36,6 +43,10 @@ namespace MirageXR
             new Color(0.78f, 0.90f, 0.79f), // Green
             new Color(1.0f, 0.88f, 0.70f)  // Orange
         };
+
+        public TMP_Text ExampleLabel => _exampleLabel;
+        public Image ExampleLabelBackground => _exampleLabelBackground;
+        public LabelEditorView.SettingsPanel SettingsPanelStart => _settingsPanelStart;
 
         private string _text = string.Empty;
         private Color _colorBackground = DefaultPostItColor;
@@ -89,6 +100,21 @@ namespace MirageXR
                 _btnDecreaseFontSize.onClick.AddListener(() => ChangeFontSize(-2));
             }
 
+            if (_fontSizeButton != null)
+            {
+                _fontSizeButton.onClick.AddListener(() => ShowSettingsPanel(LabelEditorView.SettingsPanel.Size));
+            }
+
+            if (_fontColorButton != null)
+            {
+                _fontColorButton.onClick.AddListener(() => ShowSettingsPanel(LabelEditorView.SettingsPanel.Font));
+            }
+
+            if (_backgroundColorButton != null)
+            {
+                _backgroundColorButton.onClick.AddListener(() => ShowSettingsPanel(LabelEditorView.SettingsPanel.Background));
+            }
+
             if (_colorButtons != null && _presetColors != null)
             {
                 for (int i = 0; i < _colorButtons.Length && i < _presetColors.Length; i++)
@@ -100,6 +126,25 @@ namespace MirageXR
 
             UpdatePreview();
             RootView_v2.Instance?.HideBaseView();
+        }
+
+        private void ShowSettingsPanel(LabelEditorView.SettingsPanel startPanel)
+        {
+            if (_labelSettings == null)
+            {
+                return;
+            }
+
+            _settingsPanelStart = startPanel;
+            PopupsViewer.Instance?.Show(_labelSettings, this);
+        }
+
+        public void LabelSettingsChanged(Color font, Color background, float size)
+        {
+            _colorFont = font;
+            _colorBackground = background;
+            _fontSize = Mathf.Clamp(Mathf.RoundToInt(size), MinFontSize, MaxFontSize);
+            UpdatePreview();
         }
 
         private void OnDestroy()
@@ -115,7 +160,7 @@ namespace MirageXR
 
         private void ChangeFontSize(int delta)
         {
-            _fontSize = Mathf.Clamp(_fontSize + delta, 8, 48);
+            _fontSize = Mathf.Clamp(_fontSize + delta, MinFontSize, MaxFontSize);
             UpdatePreview();
         }
 
@@ -136,9 +181,17 @@ namespace MirageXR
             }
             if (_exampleLabel != null)
             {
-                _exampleLabel.text = displayText;
+                if (_inputField == null || _exampleLabel != _inputField.textComponent)
+                {
+                    _exampleLabel.text = displayText;
+                }
                 _exampleLabel.fontSize = _fontSize;
                 _exampleLabel.color = _colorFont;
+            }
+            if (_examplePlaceholderLabel != null)
+            {
+                _examplePlaceholderLabel.color = _colorFont;
+                _examplePlaceholderLabel.fontSize = _fontSize;
             }
 
             if (_previewBackground != null)
@@ -148,6 +201,14 @@ namespace MirageXR
             if (_exampleLabelBackground != null)
             {
                 _exampleLabelBackground.color = _colorBackground;
+            }
+            if (_fontColourButtonImage != null)
+            {
+                _fontColourButtonImage.color = _colorFont;
+            }
+            if (_backgroundColourButtonImage != null)
+            {
+                _backgroundColourButtonImage.color = _colorBackground;
             }
 
             if (_txtFontSize != null)

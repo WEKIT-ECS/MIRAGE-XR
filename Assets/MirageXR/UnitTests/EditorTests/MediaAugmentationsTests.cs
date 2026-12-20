@@ -551,5 +551,51 @@ namespace MirageXR.UnitTests
                 Object.DestroyImmediate(rootGo);
             }
         }
+
+        [Test]
+        public void PostItEditors_FontAndColorWired_AndTriggersSubsectionDisabled()
+        {
+            Assert.IsTrue(typeof(ILabelSettingsHost).IsAssignableFrom(typeof(PostItEditorView)), "PostItEditorView must implement ILabelSettingsHost");
+            Assert.IsTrue(typeof(ILabelSettingsHost).IsAssignableFrom(typeof(LabelEditorView)), "LabelEditorView must implement ILabelSettingsHost");
+
+            var go = new GameObject("PostItEditorSettingsTest");
+            try
+            {
+                var view = go.AddComponent<PostItEditorView>();
+                view.LabelSettingsChanged(Color.blue, Color.green, 28f);
+
+                const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+                Assert.AreEqual(Color.blue, (Color)typeof(PostItEditorView).GetField("_colorFont", flags).GetValue(view));
+                Assert.AreEqual(Color.green, (Color)typeof(PostItEditorView).GetField("_colorBackground", flags).GetValue(view));
+                Assert.AreEqual(28, (int)typeof(PostItEditorView).GetField("_fontSize", flags).GetValue(view));
+            }
+            finally
+            {
+                Object.DestroyImmediate(go);
+            }
+
+            var mobilePrefab = File.ReadAllText("Assets/MirageXR/ContentTypes/Legacy/PostIt/Editors/Mobile/PostItEditor.prefab");
+            Assert.IsTrue(
+                System.Text.RegularExpressions.Regex.IsMatch(mobilePrefab, @"--- !u!1 &4363100580381762010\b[\s\S]*?m_Name: GazeSettings[\s\S]*?m_IsActive: 0"),
+                "Mobile PostItEditor GazeSettings must be deactivated");
+            Assert.IsTrue(
+                System.Text.RegularExpressions.Regex.IsMatch(mobilePrefab, @"--- !u!1 &6285220687139025686\b[\s\S]*?m_Name: Underline[\s\S]*?m_IsActive: 0"),
+                "Mobile PostItEditor divider Underline above GazeSettings must be deactivated");
+            foreach (var field in new[] { "_fontSizeButton", "_fontColorButton", "_backgroundColorButton", "_labelSettings" })
+            {
+                Assert.IsTrue(mobilePrefab.Contains($"{field}: {{fileID: "), $"Mobile PostItEditor missing {field}");
+            }
+
+            var spatialPrefab = File.ReadAllText("Assets/MirageXR/ContentTypes/Legacy/PostIt/Editors/Spatial/PostItEditor.prefab");
+            Assert.IsTrue(
+                System.Text.RegularExpressions.Regex.IsMatch(
+                    spatialPrefab,
+                    @"value: Container_InteractionSettings\s*objectReference: \{fileID: 0\}\s*- target: \{fileID: 285393855623176859, guid: 6c89658018cb6b54cb9c4c9c38d167c2,\s*type: 3\}\s*propertyPath: m_IsActive\s*value: 0"),
+                "Spatial PostItEditor Container_InteractionSettings must be deactivated");
+            foreach (var field in new[] { "_fontSizeButton", "_fontColorButton", "_backgroundColorButton", "settingsPanel" })
+            {
+                Assert.IsTrue(spatialPrefab.Contains($"{field}: {{fileID: "), $"Spatial PostItEditor missing {field}");
+            }
+        }
     }
 }
