@@ -1,0 +1,76 @@
+{
+    "Name": "Video Guide",
+    "IntendedPlatform": "Mobile",
+    "Steps": [
+        {
+            "DelayInMilliseconds": 100.0,
+            "StepType": "UI",
+            "Id": "augmentation_video_camera",
+            "Message": "Video augmentations let you place recorded or existing video clips directly in 3D space. Tap the camera button to record a new video, or press Next to choose one from your device gallery.",
+            "Position": "Top",
+            "BtnText": "Next",
+            "CanGoNext": true
+        },
+        {
+            "StepType": "UI",
+            "Id": "augmentation_video_gallery",
+            "Message": "You can also tap the gallery button to select an existing video from your device. If you already recorded a video, press Next to continue.",
+            "Position": "Top",
+            "BtnText": "Next",
+            "CanGoNext": true
+        },
+        {
+            "StepType": "UI",
+            "Id": "augmentation_video_settings",
+            "Message": "Use these toggles to configure playback and placement options: Play immediately, Mute by default, Fullscreen in Play Mode, Always turn to user, and Place in capture perspective. Press Next when ready.",
+            "Position": "Top",
+            "BtnText": "Next",
+            "CanGoNext": true
+        },
+        {
+            "StepType": "UI",
+            "Id": "augmentation_video_caption",
+            "Message": "Now let's add captions to your video. Tap Add captions below.",
+            "Position": "Top"
+        },
+        {
+            "StepType": "UI",
+            "Id": "augmentation_image_caption_text",
+            "Message": "Write captions for your video here, or tap Generate Caption below to transcribe it automatically. Press Next when you're ready.",
+            "Position": "Top",
+            "BtnText": "Next",
+            "CanGoNext": true
+        },
+        {
+            "StepType": "UI",
+            "Id": "augmentaion_image_caption_done",
+            "Message": "Tap Done to save your captions and return to the video editor.",
+            "Position": "Top"
+        },
+        {
+            "StepType": "UI",
+            "Id": "augmentation_video_apply",
+            "Message": "Now let's load the video into the scene. Tap the Apply button below.",
+            "Position": "Top"
+        },
+        {
+            "StepType": "UI",
+            "Id": "ui_toggle",
+            "Message": "Let's lower the UI so we can take a look at the video augmentation we just created.",
+            "Position": "Bottom"
+        },
+        {
+            "DelayInMilliseconds": 500.0,
+            "StepType": "World",
+            "FocusObject": "<<LAST_AUGMENTATION_CREATED>>",
+            "ActualTarget": "",
+            "Message": "This is the video augmentation we just created. While in Edit Mode you can resize and move it in 3D space. In Play Mode you can play, pause, mute, or switch to fullscreen. That's it for the tutorial!",
+            "FinishEvent": "ACTION_STEP_ACTIVATED",
+            "arrowRotationOffset": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+            }
+        }
+    ]
+}

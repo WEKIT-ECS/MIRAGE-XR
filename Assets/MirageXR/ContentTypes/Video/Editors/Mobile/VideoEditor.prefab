@@ -971,6 +971,7 @@ GameObject:
   - component: {fileID: 15973698992345504}
   - component: {fileID: 2817992707195968470}
   - component: {fileID: 1228367682075600758}
+  - component: {fileID: 900400003}
   m_Layer: 0
   m_Name: VideoSettingsGroup
   m_TagString: Untagged
@@ -978,6 +979,23 @@ GameObject:
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
   m_IsActive: 1
+--- !u!114 &900400003
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 5385871518557789238}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: f8c9fc824b4042141a4efb6ec05f2905, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  _getIdFromName: 0
+  _id: augmentation_video_settings
+  _interactableObject: {fileID: 0}
+  _isPartOfScrollView: 0
+  _delay: 0
 --- !u!224 &15973698992345504
 RectTransform:
   m_ObjectHideFlags: 0
@@ -1799,8 +1817,35 @@ PrefabInstance:
     m_RemovedComponents: []
     m_RemovedGameObjects: []
     m_AddedGameObjects: []
-    m_AddedComponents: []
+    m_AddedComponents:
+    - targetCorrespondingSourceObject: {fileID: 7876854054639657983, guid: f2b383d3cdc744098ab2e7e20f4bee17,
+        type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 900400002}
   m_SourcePrefab: {fileID: 100100000, guid: f2b383d3cdc744098ab2e7e20f4bee17, type: 3}
+--- !u!1 &900400001 stripped
+GameObject:
+  m_CorrespondingSourceObject: {fileID: 7876854054639657983, guid: f2b383d3cdc744098ab2e7e20f4bee17,
+    type: 3}
+  m_PrefabInstance: {fileID: 2719064821398182216}
+  m_PrefabAsset: {fileID: 0}
+--- !u!114 &900400002
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 900400001}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: f8c9fc824b4042141a4efb6ec05f2905, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  _getIdFromName: 0
+  _id: augmentation_video_camera
+  _interactableObject: {fileID: 900400001}
+  _isPartOfScrollView: 0
+  _delay: 0
 --- !u!224 &3743851997743557899 stripped
 RectTransform:
   m_CorrespondingSourceObject: {fileID: 1605773522822968387, guid: f2b383d3cdc744098ab2e7e20f4bee17,
@@ -2948,7 +2993,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   _getIdFromName: 0
-  _id: augmenation_video_gallery
+  _id: augmentation_video_gallery
   _interactableObject: {fileID: 1757841803477186512}
   _isPartOfScrollView: 0
   _delay: 0
@@ -3162,6 +3207,7 @@ GameObject:
   m_Component:
   - component: {fileID: 900200007}
   - component: {fileID: 900200014}
+  - component: {fileID: 900400004}
   m_Layer: 5
   m_Name: Captions
   m_TagString: Untagged
@@ -3169,6 +3215,23 @@ GameObject:
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
   m_IsActive: 1
+--- !u!114 &900400004
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 900200002}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: f8c9fc824b4042141a4efb6ec05f2905, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  _getIdFromName: 0
+  _id: augmentation_video_caption
+  _interactableObject: {fileID: 900200003}
+  _isPartOfScrollView: 0
+  _delay: 0
 --- !u!224 &900200007
 RectTransform:
   m_ObjectHideFlags: 0

@@ -419,5 +419,66 @@ namespace MirageXR.UnitTests
                 Assert.IsTrue(File.Exists(p + ".meta"), $"Missing icon meta {p}.meta");
             }
         }
+
+        [Test]
+        public void AugmentationTutorials_VideoAndPostIt_ExistAndMatchPrefabTutorialItems()
+        {
+            Assert.AreEqual("Video", TutorialManager.GetAugmentationTutorialName(ContentType.Video));
+            Assert.AreEqual("PostIt", TutorialManager.GetAugmentationTutorialName(ContentType.PostIt));
+
+            var videoEditorText = File.ReadAllText("Assets/MirageXR/ContentTypes/Video/Editors/Mobile/VideoEditor.prefab");
+            var captionEditorText = File.ReadAllText("Assets/MirageXR/ContentTypes/Image/Editors/Mobile/NewUI/CaptionEditor_v2.prefab");
+            var postItEditorText = File.ReadAllText("Assets/MirageXR/ContentTypes/Legacy/PostIt/Editors/Mobile/PostItEditor.prefab");
+
+            void ValidateTutorialJson(string path, string combinedPrefabText)
+            {
+                Assert.IsTrue(File.Exists(path), $"Missing tutorial JSON: {path}");
+                Assert.IsTrue(File.Exists(path + ".meta"), $"Missing tutorial meta: {path}.meta");
+
+                var json = Newtonsoft.Json.Linq.JObject.Parse(File.ReadAllText(path));
+                Assert.IsFalse(string.IsNullOrWhiteSpace(json["Name"]?.ToString()), $"{path} missing Name");
+                Assert.AreEqual("Mobile", json["IntendedPlatform"]?.ToString(), $"{path} IntendedPlatform must be Mobile");
+
+                var steps = json["Steps"] as Newtonsoft.Json.Linq.JArray;
+                Assert.NotNull(steps, $"{path} missing Steps array");
+                Assert.Greater(steps.Count, 0, $"{path} Steps array is empty");
+
+                foreach (var step in steps)
+                {
+                    if (step["StepType"]?.ToString() == "UI")
+                    {
+                        var id = step["Id"]?.ToString();
+                        Assert.IsFalse(string.IsNullOrWhiteSpace(id), $"{path} UI step missing Id");
+                        if (id == "ui_toggle")
+                        {
+                            continue;
+                        }
+
+                        Assert.IsTrue(
+                            combinedPrefabText.Contains($"_id: {id}"),
+                            $"{path} references TutorialItem id '{id}' not found in corresponding prefab(s)");
+                    }
+                }
+            }
+
+            ValidateTutorialJson(
+                "Assets/MirageXR/Tutorial/Resources/AugmentationTutorials/tutorialAugmentation_Video.json",
+                videoEditorText + "\n" + captionEditorText);
+            ValidateTutorialJson(
+                "Assets/MirageXR/Tutorial/Resources/AugmentationTutorials/tutorialAugmentation_PostIt.json",
+                postItEditorText);
+
+            var imageEditorText = File.ReadAllText("Assets/MirageXR/ContentTypes/Image/Editors/Mobile/ImageEditor.prefab");
+            Assert.IsTrue(
+                System.Text.RegularExpressions.Regex.IsMatch(
+                    imageEditorText,
+                    @"_id:\s*augmentation_image_caption\s*_interactableObject:\s*\{fileID:\s*2200142305539871707\}"),
+                "ImageEditor.prefab augmentation_image_caption _interactableObject must point to Label (2200142305539871707)");
+            Assert.IsFalse(
+                System.Text.RegularExpressions.Regex.IsMatch(
+                    imageEditorText,
+                    @"_id:\s*augmentation_image_caption\s*_interactableObject:\s*\{fileID:\s*9054819547240711604\}"),
+                "ImageEditor.prefab augmentation_image_caption must not point to button-less AddCaptionsBtn (9054819547240711604)");
+        }
     }
 }
