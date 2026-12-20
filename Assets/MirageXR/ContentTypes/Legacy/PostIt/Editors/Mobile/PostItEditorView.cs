@@ -110,36 +110,18 @@ namespace MirageXR
         {
             _text = newText;
             UpdatePreview();
-            RootView_v2.Instance?.HideBaseView();
-        }
-
-        private void OnDestroy()
-        {
-            RootView_v2.Instance?.ShowBaseView();
         }
 
         private void ChangeFontSize(int delta)
         {
             _fontSize = Mathf.Clamp(_fontSize + delta, 8, 48);
             UpdatePreview();
-            RootView_v2.Instance?.HideBaseView();
-        }
-
-        private void OnDestroy()
-        {
-            RootView_v2.Instance?.ShowBaseView();
         }
 
         private void SetBackgroundColor(Color color)
         {
             _colorBackground = color;
             UpdatePreview();
-            RootView_v2.Instance?.HideBaseView();
-        }
-
-        private void OnDestroy()
-        {
-            RootView_v2.Instance?.ShowBaseView();
         }
 
         private void UpdatePreview()
