@@ -480,5 +480,76 @@ namespace MirageXR.UnitTests
                     @"_id:\s*augmentation_image_caption\s*_interactableObject:\s*\{fileID:\s*9054819547240711604\}"),
                 "ImageEditor.prefab augmentation_image_caption must not point to button-less AddCaptionsBtn (9054819547240711604)");
         }
+
+        [Test]
+        public void VideoContentView_ControlsBar_CompensatesNonUniformScaleAndMatchesVideoWidth()
+        {
+            const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+            var rootGo = new GameObject("VideoContentViewTest");
+            var surfaceGo = new GameObject("VideoSurface");
+            var controlsGo = new GameObject("ControlsBar", typeof(RectTransform));
+            try
+            {
+                surfaceGo.transform.SetParent(rootGo.transform, false);
+                controlsGo.transform.SetParent(rootGo.transform, false);
+                var controlsRect = controlsGo.GetComponent<RectTransform>();
+                controlsRect.sizeDelta = new Vector2(889f, 76f);
+
+                var view = rootGo.AddComponent<MirageXR.View.VideoContentView>();
+                var viewType = view.GetType();
+                viewType.GetField("videoDisplayTransform", flags)?.SetValue(view, surfaceGo.transform);
+                viewType.GetField("controlsCanvas", flags)?.SetValue(view, controlsRect);
+                var naturalAspectField = viewType.GetField("_naturalAspect", flags);
+                var updateLayoutMethod = viewType.GetMethod("UpdateColliderAndControlsLayout", flags);
+                Assert.NotNull(naturalAspectField);
+                Assert.NotNull(updateLayoutMethod);
+
+                void AssertLayout(Vector3 rootScale, float naturalAspect, float? expectedWorldHeight = null)
+                {
+                    rootGo.transform.localScale = rootScale;
+                    naturalAspectField.SetValue(view, naturalAspect);
+                    updateLayoutMethod.Invoke(view, null);
+
+                    // ControlsBar lossyScale must remain 1:1 on X/Y so circular buttons/icons are never distorted.
+                    Assert.AreEqual(
+                        controlsRect.lossyScale.x,
+                        controlsRect.lossyScale.y,
+                        1e-4f,
+                        $"ControlsBar scale X/Y mismatch for rootScale={rootScale}, aspect={naturalAspect}");
+
+                    // ControlsBar world width must match video surface world width.
+                    var barWorldWidth = controlsRect.sizeDelta.x * controlsRect.lossyScale.x;
+                    Assert.AreEqual(
+                        surfaceGo.transform.lossyScale.x,
+                        barWorldWidth,
+                        1e-4f,
+                        $"ControlsBar world width mismatch for rootScale={rootScale}, aspect={naturalAspect}");
+
+                    // Video surface world aspect must match natural aspect without double-scaling.
+                    var videoWorldAspect = surfaceGo.transform.lossyScale.x / surfaceGo.transform.lossyScale.y;
+                    Assert.AreEqual(
+                        naturalAspect,
+                        videoWorldAspect,
+                        1e-3f,
+                        $"Video surface world aspect mismatch for rootScale={rootScale}, aspect={naturalAspect}");
+
+                    if (expectedWorldHeight.HasValue)
+                    {
+                        Assert.AreEqual(expectedWorldHeight.Value, surfaceGo.transform.lossyScale.y, 1e-4f);
+                    }
+                }
+
+                // 1. Landscape 16:9
+                AssertLayout(new Vector3(0.8888889f, 0.5f, 1f), 16f / 9f);
+                // 2. Portrait 9:16
+                AssertLayout(new Vector3(0.5f, 0.8888889f, 1f), 9f / 16f);
+                // 3. Legacy identity scale
+                AssertLayout(Vector3.one, 16f / 9f, expectedWorldHeight: 0.5f);
+            }
+            finally
+            {
+                Object.DestroyImmediate(rootGo);
+            }
+        }
     }
 }

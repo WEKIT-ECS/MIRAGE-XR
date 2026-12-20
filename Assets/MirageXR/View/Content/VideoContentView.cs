@@ -354,20 +354,29 @@ namespace MirageXR.View
 
         private void UpdateColliderAndControlsLayout()
         {
+            var sx = Mathf.Max(0.05f, Mathf.Abs(transform.localScale.x));
+            var sy = Mathf.Max(0.05f, Mathf.Abs(transform.localScale.y));
+            var sz = Mathf.Max(0.01f, Mathf.Abs(transform.localScale.z));
+
             var surfaceWidth = 1f;
             var surfaceHeight = 1f;
 
             if (!_isPerspectivePlaced)
             {
-                if (_naturalAspect >= 1f)
+                var currentAspect = sx / sy;
+                if (Mathf.Abs(currentAspect - _naturalAspect) > 0.02f)
                 {
-                    surfaceWidth = DefaultDisplayHeight * _naturalAspect;
-                    surfaceHeight = DefaultDisplayHeight;
-                }
-                else
-                {
-                    surfaceWidth = DefaultDisplayHeight;
-                    surfaceHeight = DefaultDisplayHeight / Mathf.Max(0.2f, _naturalAspect);
+                    var baseShortSide = (Mathf.Approximately(sx, 1f) && Mathf.Approximately(sy, 1f))
+                        ? DefaultDisplayHeight
+                        : Mathf.Min(sx, sy);
+                    var targetWorldWidth = _naturalAspect >= 1f
+                        ? baseShortSide * _naturalAspect
+                        : baseShortSide;
+                    var targetWorldHeight = _naturalAspect >= 1f
+                        ? baseShortSide
+                        : baseShortSide / Mathf.Max(0.2f, _naturalAspect);
+                    surfaceWidth = targetWorldWidth / sx;
+                    surfaceHeight = targetWorldHeight / sy;
                 }
             }
 
@@ -382,17 +391,36 @@ namespace MirageXR.View
                 BoxCollider.size = new Vector3(surfaceWidth, surfaceHeight, 0.05f);
             }
 
-            // Always dock horizontal controls upright BELOW the video frame at full video width (#2308)
+            // Always dock horizontal controls upright BELOW the video frame at full video width (#2308),
+            // compensating for non-uniform parent scale so round buttons/icons stay 1:1.
             if (controlsCanvas != null)
             {
-                var scale = controlsCanvas.localScale.x > 0.0001f ? controlsCanvas.localScale.x : 0.001f;
-                var barWidth = Mathf.Max(220f, surfaceWidth / scale);
+                var videoWorldWidth = surfaceWidth * sx;
+                var videoWorldHeight = surfaceHeight * sy;
+                var pxScale = Mathf.Clamp(Mathf.Min(videoWorldWidth, videoWorldHeight) * 0.002f, 0.0005f, 0.0025f);
+                controlsCanvas.localScale = new Vector3(pxScale / sx, pxScale / sy, pxScale / sz);
+
+                var barWidth = Mathf.Max(220f, videoWorldWidth / pxScale);
                 controlsCanvas.sizeDelta = new Vector2(barWidth, controlsCanvas.sizeDelta.y);
-                var barWorldHeight = controlsCanvas.sizeDelta.y * scale;
+
+                var barLocalHalfHeight = (controlsCanvas.sizeDelta.y * pxScale * 0.5f) / sy;
+                var gapLocal = 0.01f / sy;
                 controlsCanvas.localRotation = Quaternion.identity;
-                controlsCanvas.localPosition = new Vector3(0f, -surfaceHeight * 0.5f - barWorldHeight * 0.5f - 0.01f, -0.01f);
+                controlsCanvas.localPosition = new Vector3(0f, -surfaceHeight * 0.5f - barLocalHalfHeight - gapLocal, -0.01f / sz);
                 LayoutRebuilder.ForceRebuildLayoutImmediate(controlsCanvas);
             }
+        }
+
+        protected override void OnManipulation()
+        {
+            base.OnManipulation();
+            UpdateColliderAndControlsLayout();
+        }
+
+        protected override void OnManipulationEnded()
+        {
+            base.OnManipulationEnded();
+            UpdateColliderAndControlsLayout();
         }
 
         public override async UniTask PlayAsync()
