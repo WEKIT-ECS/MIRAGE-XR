@@ -12,6 +12,5 @@ set -e
         -build Builds/visionos26 \
         -customBuildPath Builds/visionos26 \
         -executeMethod BuildCommand.Build	
-# -executeMethod LocalBuildPipeline.BuildQuest
 
 echo "done."
