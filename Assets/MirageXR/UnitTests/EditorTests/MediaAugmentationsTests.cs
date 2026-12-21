@@ -1168,6 +1168,10 @@ namespace MirageXR.UnitTests
             Assert.IsTrue(pickerCode.Contains("public static Texture2D LoadImageTexture("));
 
             Assert.IsTrue(File.ReadAllText("Assets/MirageXR/ContentTypes/Image/Editors/Spatial/ImageEditorSpatialView.cs").Contains("SpatialMediaPicker.PickImage"));
+            var imageSelectCode = File.ReadAllText("Assets/MirageXR/ContentTypes/ImageMarker/Editors/Spatial/ImageSelectPopupView.cs");
+            Assert.IsTrue(imageSelectCode.Contains("SpatialMediaPicker.PickImage"));
+            Assert.IsTrue(imageSelectCode.Contains("SpatialMediaPicker.LoadImageTexture"));
+            Assert.IsFalse(imageSelectCode.Contains("NativeGallery.GetImageFromGallery"));
             Assert.IsTrue(File.ReadAllText("Assets/MirageXR/ContentTypes/Video/Editors/Spatial/VideoEditorSpatialView.cs").Contains("SpatialMediaPicker.PickVideo"));
             var audioCode = File.ReadAllText("Assets/MirageXR/ContentTypes/Audio/Editors/Spatial/AudioEditorSpatialView.cs");
             Assert.IsTrue(audioCode.Contains("SpatialMediaPicker.PickAudio"));

@@ -89,14 +89,14 @@ namespace MirageXR
 
         private void PickImage(int maxSize)
         {
-            NativeGallery.GetImageFromGallery((path) =>
+            SpatialMediaPicker.PickImage(path =>
             {
-                if (path == null)
+                if (this == null || string.IsNullOrEmpty(path))
                 {
                     return;
                 }
 
-                var texture2D = NativeGallery.LoadImageAtPath(path, maxSize, false);
+                var texture2D = SpatialMediaPicker.LoadImageTexture(path, maxSize);
 
                 if (texture2D == null)
                 {
