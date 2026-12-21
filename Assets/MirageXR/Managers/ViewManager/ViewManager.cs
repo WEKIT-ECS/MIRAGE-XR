@@ -10,6 +10,11 @@ using UnityEngine.Rendering.Universal;
 using UnityEngine.EventSystems;
 using UnityEngine.InputSystem.UI;
 using UnityEngine.XR.Interaction.Toolkit.UI;
+#if UNITY_EDITOR
+using System.Collections.Generic;
+using System.Reflection;
+using UnityEngine.InputSystem;
+#endif
 #endif
 
 namespace MirageXR
@@ -162,9 +167,153 @@ namespace MirageXR
 
             uiInputModule.pointerBehavior = UIPointerBehavior.AllPointersAsIs;
             uiInputModule.enabled = true;
+#if UNITY_EDITOR
+            if (!eventSystem.TryGetComponent<VisionOSEditorInputDeduplicator>(out _))
+            {
+                eventSystem.gameObject.AddComponent<VisionOSEditorInputDeduplicator>();
+            }
+#endif
             eventSystem.UpdateModules();
             UnityEngine.Debug.Log("[ViewManager] Configured InputSystemUIInputModule (AllPointersAsIs) for PolySpatial on visionOS.");
         }
+
+#if UNITY_EDITOR
+        /// <summary>
+        /// In Unity Editor local Game View simulation (!m_IsMetalMode), PolySpatial's UnityPlayModeInput
+        /// synthesizes TouchscreenPolySpatial events from Mouse.current.leftButton while InputSystemUIInputModule
+        /// also binds Mouse/leftButton directly, causing every click to fire twice and immediately flip toggles back.
+        /// Suppresses Touchscreen bindings on UI/Click and UI/Point only while local simulation is active.
+        /// </summary>
+        private sealed class VisionOSEditorInputDeduplicator : MonoBehaviour
+        {
+            private static readonly string[] TargetActions = { "UI/Click", "UI/Point" };
+
+            private InputSystemUIInputModule _uiInputModule;
+            private Component _unityPlayModeInput;
+            private FieldInfo _isMetalModeField;
+            private InputActionAsset _overriddenAsset;
+            private readonly List<(string actionName, int bindingIndex)> _overriddenBindings = new();
+
+            private void OnEnable()
+            {
+                _uiInputModule = GetComponent<InputSystemUIInputModule>();
+                SyncOverrides();
+            }
+
+            private void LateUpdate()
+            {
+                SyncOverrides();
+            }
+
+            private void OnDisable()
+            {
+                ClearOverrides();
+            }
+
+            private void OnDestroy()
+            {
+                ClearOverrides();
+            }
+
+            private bool IsLocalSimulationActive()
+            {
+                if (_unityPlayModeInput == null)
+                {
+                    var playModeInputObj = GameObject.Find("PolySpatialUnityPlayModeInput");
+                    if (playModeInputObj != null)
+                    {
+                        foreach (var component in playModeInputObj.GetComponents<Component>())
+                        {
+                            if (component != null && component.GetType().FullName == "Unity.PolySpatial.InputDevices.UnityPlayModeInput")
+                            {
+                                _unityPlayModeInput = component;
+                                _isMetalModeField = component.GetType().GetField("m_IsMetalMode", BindingFlags.Instance | BindingFlags.NonPublic);
+                                break;
+                            }
+                        }
+                    }
+                }
+
+                if (_unityPlayModeInput is Behaviour behaviour && behaviour.enabled && _isMetalModeField != null)
+                {
+                    return !(bool)_isMetalModeField.GetValue(_unityPlayModeInput);
+                }
+
+                return false;
+            }
+
+            private void SyncOverrides()
+            {
+                if (_uiInputModule == null)
+                {
+                    _uiInputModule = GetComponent<InputSystemUIInputModule>();
+                    if (_uiInputModule == null)
+                    {
+                        return;
+                    }
+                }
+
+                var shouldSuppressTouch = IsLocalSimulationActive();
+                var currentAsset = _uiInputModule.actionsAsset;
+
+                if (!shouldSuppressTouch || currentAsset == null)
+                {
+                    ClearOverrides();
+                    return;
+                }
+
+                if (_overriddenAsset == currentAsset && _overriddenBindings.Count > 0)
+                {
+                    return;
+                }
+
+                ClearOverrides();
+                ApplyOverrides(currentAsset);
+            }
+
+            private void ApplyOverrides(InputActionAsset asset)
+            {
+                _overriddenAsset = asset;
+                foreach (var actionName in TargetActions)
+                {
+                    var action = asset.FindAction(actionName, throwIfNotFound: false);
+                    if (action == null)
+                    {
+                        continue;
+                    }
+
+                    var bindings = action.bindings;
+                    for (var i = 0; i < bindings.Count; i++)
+                    {
+                        var path = bindings[i].path;
+                        if (!string.IsNullOrEmpty(path) && path.IndexOf("<Touchscreen>", System.StringComparison.OrdinalIgnoreCase) >= 0)
+                        {
+                            action.ApplyBindingOverride(i, string.Empty);
+                            _overriddenBindings.Add((actionName, i));
+                        }
+                    }
+                }
+            }
+
+            private void ClearOverrides()
+            {
+                if (_overriddenAsset != null)
+                {
+                    foreach (var (actionName, bindingIndex) in _overriddenBindings)
+                    {
+                        var action = _overriddenAsset.FindAction(actionName, throwIfNotFound: false);
+                        if (action != null && bindingIndex >= 0 && bindingIndex < action.bindings.Count)
+                        {
+                            action.RemoveBindingOverride(bindingIndex);
+                        }
+                    }
+                }
+
+                _overriddenBindings.Clear();
+                _overriddenAsset = null;
+            }
+        }
+#endif
 #endif
 
         private void CreateNetworkActivityView()

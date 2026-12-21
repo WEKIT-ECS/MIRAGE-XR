@@ -987,5 +987,115 @@ namespace MirageXR.UnitTests
             Assert.IsTrue(code.Contains("_readbackTexture.Apply(false)"),
                 "EditorWebcamVideoRecorder must upload readback frames to GPU for preview display");
         }
+
+        [Test]
+        public void VisionOSEditorInputDeduplicator_SuppressesDuplicateTouchBindingsInLocalSim()
+        {
+            var viewManagerCode = File.ReadAllText("Assets/MirageXR/Managers/ViewManager/ViewManager.cs");
+            Assert.IsTrue(viewManagerCode.Contains("class VisionOSEditorInputDeduplicator"),
+                "ViewManager must define VisionOSEditorInputDeduplicator for Editor local simulation");
+            Assert.IsTrue(viewManagerCode.Contains("Unity.PolySpatial.InputDevices.UnityPlayModeInput"),
+                "VisionOSEditorInputDeduplicator must detect PolySpatial UnityPlayModeInput");
+            Assert.IsTrue(viewManagerCode.Contains("m_IsMetalMode"),
+                "VisionOSEditorInputDeduplicator must only suppress touch bindings when !m_IsMetalMode");
+            Assert.IsTrue(viewManagerCode.Contains("\"UI/Click\", \"UI/Point\""),
+                "VisionOSEditorInputDeduplicator must target UI/Click and UI/Point");
+            Assert.IsTrue(viewManagerCode.Contains("ApplyBindingOverride(i, string.Empty)"),
+                "VisionOSEditorInputDeduplicator must clear duplicate Touchscreen bindings");
+            Assert.IsTrue(viewManagerCode.Contains("RemoveBindingOverride(bindingIndex)"),
+                "VisionOSEditorInputDeduplicator must restore bindings when disabling or switching modes");
+        }
+
+        [Test]
+        public void SpatialEditors_GuardToggleSyncAndAudioUsesWithoutNotify()
+        {
+            var videoCode = File.ReadAllText("Assets/MirageXR/ContentTypes/Video/Editors/Spatial/VideoEditorSpatialView.cs");
+            var imageCode = File.ReadAllText("Assets/MirageXR/ContentTypes/Image/Editors/Spatial/ImageEditorSpatialView.cs");
+            Assert.IsTrue(videoCode.Contains("private bool _isSyncingToggles;"),
+                "VideoEditorSpatialView must guard mutually exclusive toggle sync");
+            Assert.IsTrue(imageCode.Contains("private bool _isSyncingToggles;"),
+                "ImageEditorSpatialView must guard mutually exclusive toggle sync");
+
+            var audioCode = File.ReadAllText("Assets/MirageXR/ContentTypes/Audio/Editors/Spatial/AudioEditorSpatialView.cs");
+            Assert.IsTrue(audioCode.Contains("SetToggleWithoutNotify(_toggle3D, false);"));
+            Assert.IsTrue(audioCode.Contains("SetToggleWithoutNotify(_toggleLoop, false);"));
+            Assert.IsTrue(audioCode.Contains("SetToggleWithoutNotify(_toggle3D, _audioContent.ContentData.Is3dSound);"));
+            Assert.IsTrue(audioCode.Contains("SetToggleWithoutNotify(_toggleLoop, _audioContent.ContentData.IsLooped);"));
+        }
+
+        [Test]
+        public void VideoEditorSpatial_CreatesRuntimePreviewRenderTextureAndClearsMissingAssetGuid()
+        {
+            var videoPrefab = File.ReadAllText("Assets/MirageXR/ContentTypes/Video/Editors/Spatial/VideoEditorSpatial.prefab");
+            Assert.IsFalse(videoPrefab.Contains("fc29f01f1aa634b49a295fdb0831701a"),
+                "VideoEditorSpatial.prefab must not reference missing RenderTexture asset GUID");
+
+            var videoCode = File.ReadAllText("Assets/MirageXR/ContentTypes/Video/Editors/Spatial/VideoEditorSpatialView.cs");
+            Assert.IsTrue(videoCode.Contains("EnsurePreviewRenderTexture("),
+                "VideoEditorSpatialView must create a runtime RenderTexture when renderTex is null");
+            Assert.IsTrue(videoCode.Contains("ReleaseRuntimeRenderTexture();"),
+                "VideoEditorSpatialView must release its runtime RenderTexture on cleanup");
+            Assert.IsTrue(videoCode.Contains("vp.prepareCompleted") || videoCode.Contains("_videoPlayer.prepareCompleted"),
+                "VideoEditorSpatialView must resize and bind preview RenderTexture in prepareCompleted");
+            Assert.IsTrue(videoCode.Contains("vp.StepForward();"),
+                "VideoEditorSpatialView must display the first video frame before play is pressed");
+        }
+
+        [Test]
+        public void AudioEditorSpatial_SettingsLayoutControlsRowHeightsAndToggleOffsets()
+        {
+            var audioPrefab = File.ReadAllText("Assets/MirageXR/ContentTypes/Audio/Editors/Spatial/AudioEditor_Spatial.prefab");
+            Assert.IsTrue(
+                System.Text.RegularExpressions.Regex.IsMatch(audioPrefab, @"--- !u!114 &960020003[\s\S]*?m_ChildControlHeight: 1"),
+                "AudioSettingsGroup VerticalLayoutGroup must control child heights");
+            Assert.IsTrue(
+                System.Text.RegularExpressions.Regex.IsMatch(audioPrefab, @"--- !u!114 &960020005[\s\S]*?guid: 3245ec927659c4140ac4f8d17403cc18[\s\S]*?m_VerticalFit: 2"),
+                "AudioSettingsGroup must have a ContentSizeFitter with vertical PreferredSize");
+            foreach (var rtId in new[] { "7434586699603565472", "4540079233908033062", "5748926808597404022" })
+            {
+                Assert.IsTrue(
+                    System.Text.RegularExpressions.Regex.IsMatch(audioPrefab, $@"--- !u!224 &{rtId}[\s\S]*?m_SizeDelta: \{{x: 420, y: 60\}}"),
+                    $"AudioEditor_Spatial.prefab row {rtId} must have non-zero SizeDelta");
+            }
+            foreach (var piId in new[] { "3560453226605680261", "4636055251208387178" })
+            {
+                Assert.IsTrue(
+                    System.Text.RegularExpressions.Regex.IsMatch(
+                        audioPrefab,
+                        $@"--- !u!1001 &{piId}[\s\S]*?target: \{{fileID: 4034244179049069174,[\s\S]*?propertyPath: m_AnchoredPosition\.x\s*value: -55"),
+                    $"AudioEditor_Spatial.prefab toggle {piId} must use -55 X offset");
+            }
+        }
+
+        [Test]
+        public void SpatialCaptionSubdialogue_HasBlockingSpinnerOverlayAndSkipsGlobalLoadViewWhenOpen()
+        {
+            var subPrefab = File.ReadAllText("Assets/MirageXR/Utility.UiKit/Prefabs/UI_KIT_Spatial/SpatialCaptionSubdialogue.prefab");
+            Assert.IsTrue(subPrefab.Contains("_loadingOverlay: {fileID: 100111}"),
+                "SpatialCaptionSubdialogue.prefab must wire _loadingOverlay");
+            Assert.IsTrue(subPrefab.Contains("m_Name: LoadingOverlay"),
+                "SpatialCaptionSubdialogue.prefab must contain LoadingOverlay");
+            Assert.IsTrue(subPrefab.Contains("guid: 06406f4a766de1c4a9c655ab194fb594"),
+                "SpatialCaptionSubdialogue.prefab spinner must use WaitSpinner");
+            Assert.IsTrue(subPrefab.Contains("guid: 18b9ac9b3148aa749afbfffce85773cf"),
+                "SpatialCaptionSubdialogue.prefab spinner must use Waiter sprite");
+
+            var subCode = File.ReadAllText("Assets/MirageXR/Player/Scripts/Spatial/SpatialCaptionSubdialogue.cs");
+            Assert.IsTrue(subCode.Contains("SetLoading(true);"));
+            Assert.IsTrue(subCode.Contains("SetLoading(false);"));
+            Assert.IsTrue(subCode.Contains("_captionInputField.interactable = !isLoading;"));
+
+            foreach (var editorPath in new[]
+            {
+                "Assets/MirageXR/ContentTypes/Video/Editors/Spatial/VideoEditorSpatialView.cs",
+                "Assets/MirageXR/ContentTypes/Image/Editors/Spatial/ImageEditorSpatialView.cs",
+                "Assets/MirageXR/ContentTypes/Audio/Editors/Spatial/AudioEditorSpatialView.cs",
+            })
+            {
+                var text = File.ReadAllText(editorPath);
+                Assert.IsTrue(text.Contains("var useGlobalLoadView = _captionSubdialogue == null || !_captionSubdialogue.gameObject.activeInHierarchy;"),
+                    $"{editorPath} must suppress global LoadView while SpatialCaptionSubdialogue is open");
+            }
+        }
     }
 }

@@ -16,6 +16,8 @@ namespace MirageXR
     {
         private const string VideoFileName = "video.mp4";
         private const float DefaultDisplayHeight = 0.5f;
+        private const int MaxPreviewRenderTextureDimension = 1280;
+        private const int MinPreviewRenderTextureDimension = 64;
 
         [SerializeField] private Button _btnCaptureVideo;
         [SerializeField] private Button _btnOpenGallery;
@@ -48,6 +50,8 @@ namespace MirageXR
         private bool _videoWasRecorded;
         private bool _isSaving;
         private bool _isGeneratingCaption;
+        private bool _isSyncingToggles;
+        private RenderTexture _runtimeRenderTexture;
         private float _videoAspect = 16f / 9f;
         private PerspectivePlacementUtility.CapturePose _capturePose;
 
@@ -161,21 +165,47 @@ namespace MirageXR
 
         private void OnBillboardToggleChanged(bool value)
         {
-            _isBillboarded = value;
-            if (value && _isPerspectivePlaced)
+            if (_isSyncingToggles)
             {
-                _isPerspectivePlaced = false;
-                SetToggleWithoutNotify(_togglePerspectivePlacement, false);
+                return;
+            }
+
+            _isSyncingToggles = true;
+            try
+            {
+                _isBillboarded = value;
+                if (value && _isPerspectivePlaced)
+                {
+                    _isPerspectivePlaced = false;
+                    SetToggleWithoutNotify(_togglePerspectivePlacement, false);
+                }
+            }
+            finally
+            {
+                _isSyncingToggles = false;
             }
         }
 
         private void OnPerspectiveToggleChanged(bool value)
         {
-            _isPerspectivePlaced = value;
-            if (value && _isBillboarded)
+            if (_isSyncingToggles)
             {
-                _isBillboarded = false;
-                SetToggleWithoutNotify(_toggleBillboard, false);
+                return;
+            }
+
+            _isSyncingToggles = true;
+            try
+            {
+                _isPerspectivePlaced = value;
+                if (value && _isBillboarded)
+                {
+                    _isBillboarded = false;
+                    SetToggleWithoutNotify(_toggleBillboard, false);
+                }
+            }
+            finally
+            {
+                _isSyncingToggles = false;
             }
         }
 
@@ -269,7 +299,11 @@ namespace MirageXR
 
             _isGeneratingCaption = true;
             if (_btnGenerateCaption != null) _btnGenerateCaption.interactable = false;
-            LoadView.Instance?.Show();
+            var useGlobalLoadView = _captionSubdialogue == null || !_captionSubdialogue.gameObject.activeInHierarchy;
+            if (useGlobalLoadView)
+            {
+                LoadView.Instance?.Show();
+            }
 
             LearningExperienceEngine.NewDataModel.IArtificialIntelligenceManager aiManager = null;
             try
@@ -302,7 +336,10 @@ namespace MirageXR
             }
             finally
             {
-                LoadView.Instance?.Hide();
+                if (useGlobalLoadView)
+                {
+                    LoadView.Instance?.Hide();
+                }
                 _isGeneratingCaption = false;
                 if (_btnGenerateCaption != null) _btnGenerateCaption.interactable = true;
             }
@@ -494,6 +531,92 @@ namespace MirageXR
             SetupVideoPlayer(videoPath);
         }
 
+        private RenderTexture EnsurePreviewRenderTexture(int width, int height)
+        {
+            var clampedWidth = Mathf.Clamp(width, MinPreviewRenderTextureDimension, MaxPreviewRenderTextureDimension);
+            var clampedHeight = Mathf.Clamp(height, MinPreviewRenderTextureDimension, MaxPreviewRenderTextureDimension);
+
+            if (width > MaxPreviewRenderTextureDimension || height > MaxPreviewRenderTextureDimension)
+            {
+                var scale = MaxPreviewRenderTextureDimension / (float)Mathf.Max(width, height);
+                clampedWidth = Mathf.Max(MinPreviewRenderTextureDimension, Mathf.RoundToInt(width * scale));
+                clampedHeight = Mathf.Max(MinPreviewRenderTextureDimension, Mathf.RoundToInt(height * scale));
+            }
+
+            if (_runtimeRenderTexture != null &&
+                _runtimeRenderTexture.width == clampedWidth &&
+                _runtimeRenderTexture.height == clampedHeight)
+            {
+                return _runtimeRenderTexture;
+            }
+
+            ReleaseRuntimeRenderTexture();
+            _runtimeRenderTexture = new RenderTexture(clampedWidth, clampedHeight, 0, RenderTextureFormat.ARGB32)
+            {
+                name = "VideoEditorSpatialPreviewRT",
+                useMipMap = false,
+                autoGenerateMips = false
+            };
+            _runtimeRenderTexture.Create();
+            return _runtimeRenderTexture;
+        }
+
+        private void ReleaseRuntimeRenderTexture()
+        {
+            if (_runtimeRenderTexture == null)
+            {
+                return;
+            }
+
+            if (_videoPlayer != null && _videoPlayer.targetTexture == _runtimeRenderTexture)
+            {
+                _videoPlayer.targetTexture = null;
+            }
+
+            if (_videoDisplay != null && _videoDisplay.texture == _runtimeRenderTexture)
+            {
+                _videoDisplay.texture = null;
+            }
+
+            if (RenderTexture.active == _runtimeRenderTexture)
+            {
+                RenderTexture.active = null;
+            }
+
+            _runtimeRenderTexture.Release();
+            Destroy(_runtimeRenderTexture);
+            _runtimeRenderTexture = null;
+        }
+
+        private void OnPreviewVideoPrepared(VideoPlayer vp)
+        {
+            if (vp == null)
+            {
+                return;
+            }
+
+            var target = renderTex;
+            if (target == null)
+            {
+                var width = vp.width > 0 ? (int)vp.width : MaxPreviewRenderTextureDimension;
+                var height = vp.height > 0 ? (int)vp.height : 720;
+                target = EnsurePreviewRenderTexture(width, height);
+            }
+
+            vp.targetTexture = target;
+            if (_videoDisplay != null)
+            {
+                _videoDisplay.texture = target;
+                _videoDisplay.gameObject.SetActive(true);
+            }
+
+            if (!vp.isPlaying)
+            {
+                vp.frame = 0;
+                vp.StepForward();
+            }
+        }
+
         private void SetupVideoPlayer(string videoPath)
         {
             if (!File.Exists(videoPath))
@@ -507,11 +630,18 @@ namespace MirageXR
                 return;
             }
 
+            var target = renderTex != null
+                ? renderTex
+                : EnsurePreviewRenderTexture(MaxPreviewRenderTextureDimension, 720);
+
+            _videoPlayer.prepareCompleted -= OnPreviewVideoPrepared;
+            _videoPlayer.prepareCompleted += OnPreviewVideoPrepared;
+            _videoPlayer.renderMode = VideoRenderMode.RenderTexture;
             _videoPlayer.url = videoPath;
-            _videoPlayer.targetTexture = renderTex;
+            _videoPlayer.targetTexture = target;
             if (_videoDisplay != null)
             {
-                _videoDisplay.texture = renderTex;
+                _videoDisplay.texture = target;
                 _videoDisplay.gameObject.SetActive(true);
             }
 
@@ -523,6 +653,8 @@ namespace MirageXR
                 _slider.gameObject.SetActive(true);
                 _slider.value = 0;
             }
+
+            _videoPlayer.Prepare();
         }
 
         private void OnStartRecordingVideo()
@@ -565,6 +697,7 @@ namespace MirageXR
         {
             if (_videoPlayer != null)
             {
+                _videoPlayer.prepareCompleted -= OnPreviewVideoPrepared;
                 _videoPlayer.Stop();
                 _videoPlayer.targetTexture = null;
             }
@@ -581,6 +714,8 @@ namespace MirageXR
                 GL.Clear(true, true, Color.clear);
                 RenderTexture.active = null;
             }
+
+            ReleaseRuntimeRenderTexture();
 
             if (_playButton != null) _playButton.gameObject.SetActive(false);
             if (_pauseButton != null) _pauseButton.gameObject.SetActive(false);

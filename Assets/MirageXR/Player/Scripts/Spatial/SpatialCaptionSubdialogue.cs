@@ -16,6 +16,7 @@ namespace MirageXR
         [SerializeField] private Button _btnGenerate;
         [SerializeField] private Button _btnDone;
         [SerializeField] private Button _btnClose;
+        [SerializeField] private GameObject _loadingOverlay;
 
         private Func<UniTask<string>> _onGenerateCaptionAsync;
         private Action<string> _onCaptionConfirmed;
@@ -32,12 +33,14 @@ namespace MirageXR
             _onGenerateCaptionAsync = onGenerateCaptionAsync;
             _onCaptionConfirmed = onCaptionConfirmed;
             EnsureListenersWired();
+            SetLoading(false);
             gameObject.SetActive(false);
         }
 
         public void Open(string initialCaption)
         {
             EnsureListenersWired();
+            SetLoading(false);
             if (_captionInputField != null)
             {
                 _captionInputField.SetTextWithoutNotify(initialCaption ?? string.Empty);
@@ -52,7 +55,35 @@ namespace MirageXR
 
         public void Close()
         {
+            SetLoading(false);
             gameObject.SetActive(false);
+        }
+
+        private void SetLoading(bool isLoading)
+        {
+            if (_loadingOverlay != null)
+            {
+                _loadingOverlay.SetActive(isLoading);
+            }
+
+            if (_captionInputField != null)
+            {
+                if (isLoading)
+                {
+                    _captionInputField.DeactivateInputField();
+                }
+                _captionInputField.interactable = !isLoading;
+            }
+
+            if (_btnGenerate != null)
+            {
+                _btnGenerate.interactable = !isLoading;
+            }
+
+            if (_btnDone != null)
+            {
+                _btnDone.interactable = !isLoading;
+            }
         }
 
         private void EnsureListenersWired()
@@ -88,10 +119,7 @@ namespace MirageXR
             }
 
             _isGenerating = true;
-            if (_btnGenerate != null)
-            {
-                _btnGenerate.interactable = false;
-            }
+            SetLoading(true);
 
             try
             {
@@ -103,11 +131,8 @@ namespace MirageXR
             }
             finally
             {
+                SetLoading(false);
                 _isGenerating = false;
-                if (_btnGenerate != null)
-                {
-                    _btnGenerate.interactable = true;
-                }
             }
         }
 

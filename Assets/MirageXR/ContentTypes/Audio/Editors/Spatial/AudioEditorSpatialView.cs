@@ -94,8 +94,8 @@ public class AudioEditorSpatialView : EditorSpatialView
 
         _audioContent = Content as Content<AudioContentData>;
         
-        _toggle3D.isOn = false;
-        _toggleLoop.isOn = false;
+        SetToggleWithoutNotify(_toggle3D, false);
+        SetToggleWithoutNotify(_toggleLoop, false);
         _currentRangeValue = DEFAULT_RANGE;
         _txtSliderRangeValue.text = DEFAULT_RANGE.ToString("0");
 
@@ -214,9 +214,9 @@ public class AudioEditorSpatialView : EditorSpatialView
             return;
         }
 
-        _toggle3D.isOn = _audioContent.ContentData.Is3dSound;
+        SetToggleWithoutNotify(_toggle3D, _audioContent.ContentData.Is3dSound);
         _panelRange.SetActive(_toggle3D.isOn);
-        _toggleLoop.isOn = _audioContent.ContentData.IsLooped;
+        SetToggleWithoutNotify(_toggleLoop, _audioContent.ContentData.IsLooped);
         _currentRangeValue = Mathf.Clamp(_audioContent.ContentData.SoundRange, MIN_RANGE, MAX_RANGE);
         _txtSliderRangeValue.text = _currentRangeValue.ToString("0");
         _caption = _audioContent.ContentData.Caption ?? string.Empty;
@@ -414,6 +414,17 @@ public class AudioEditorSpatialView : EditorSpatialView
         //_imgRecordingIcon.gameObject.SetActive(!value);
     }
 
+    private static void SetToggleWithoutNotify(Toggle toggle, bool value)
+    {
+        if (toggle == null)
+        {
+            return;
+        }
+
+        toggle.SetIsOnWithoutNotify(value);
+        toggle.GetComponent<SwitchToggle>()?.ForceUpdateView();
+    }
+
     private void On3DSelected(bool value)
     {
         _panelRange.SetActive(value);
@@ -589,7 +600,11 @@ public class AudioEditorSpatialView : EditorSpatialView
 
         _isGeneratingCaption = true;
         if (_btnGenerateCaption != null) _btnGenerateCaption.interactable = false;
-        LoadView.Instance?.Show();
+        var useGlobalLoadView = _captionSubdialogue == null || !_captionSubdialogue.gameObject.activeInHierarchy;
+        if (useGlobalLoadView)
+        {
+            LoadView.Instance?.Show();
+        }
         var tempWavPath = Path.Combine(Path.GetTempPath(), $"MirageXR_AudioCaption_{Guid.NewGuid():N}.wav");
         LearningExperienceEngine.NewDataModel.IArtificialIntelligenceManager aiManager = null;
         try
@@ -628,7 +643,10 @@ public class AudioEditorSpatialView : EditorSpatialView
         }
         finally
         {
-            LoadView.Instance?.Hide();
+            if (useGlobalLoadView)
+            {
+                LoadView.Instance?.Hide();
+            }
             _isGeneratingCaption = false;
             if (_btnGenerateCaption != null) _btnGenerateCaption.interactable = true;
             try

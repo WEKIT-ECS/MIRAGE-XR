@@ -38,6 +38,7 @@ public class ImageEditorSpatialView : EditorSpatialView
     private bool _isPerspectivePlaced;
     private bool _isSaving;
     private bool _isGeneratingCaption;
+    private bool _isSyncingToggles;
     private PerspectivePlacementUtility.CapturePose _capturePose;
     private Content<ImageContentData> _imageContent;
 
@@ -110,21 +111,47 @@ public class ImageEditorSpatialView : EditorSpatialView
 
     private void OnBillboardToggleChanged(bool value)
     {
-        _isBillboarded = value;
-        if (value && _isPerspectivePlaced)
+        if (_isSyncingToggles)
         {
-            _isPerspectivePlaced = false;
-            SetToggleWithoutNotify(_togglePerspectivePlacement, false);
+            return;
+        }
+
+        _isSyncingToggles = true;
+        try
+        {
+            _isBillboarded = value;
+            if (value && _isPerspectivePlaced)
+            {
+                _isPerspectivePlaced = false;
+                SetToggleWithoutNotify(_togglePerspectivePlacement, false);
+            }
+        }
+        finally
+        {
+            _isSyncingToggles = false;
         }
     }
 
     private void OnPerspectiveToggleChanged(bool value)
     {
-        _isPerspectivePlaced = value;
-        if (value && _isBillboarded)
+        if (_isSyncingToggles)
         {
-            _isBillboarded = false;
-            SetToggleWithoutNotify(_toggleBillboard, false);
+            return;
+        }
+
+        _isSyncingToggles = true;
+        try
+        {
+            _isPerspectivePlaced = value;
+            if (value && _isBillboarded)
+            {
+                _isBillboarded = false;
+                SetToggleWithoutNotify(_toggleBillboard, false);
+            }
+        }
+        finally
+        {
+            _isSyncingToggles = false;
         }
     }
 
@@ -195,7 +222,11 @@ public class ImageEditorSpatialView : EditorSpatialView
 
         _isGeneratingCaption = true;
         if (_btnGenerateCaption != null) _btnGenerateCaption.interactable = false;
-        LoadView.Instance?.Show();
+        var useGlobalLoadView = _captionSubdialogue == null || !_captionSubdialogue.gameObject.activeInHierarchy;
+        if (useGlobalLoadView)
+        {
+            LoadView.Instance?.Show();
+        }
 
         LearningExperienceEngine.NewDataModel.IArtificialIntelligenceManager aiManager = null;
         try
@@ -224,7 +255,10 @@ public class ImageEditorSpatialView : EditorSpatialView
         }
         finally
         {
-            LoadView.Instance?.Hide();
+            if (useGlobalLoadView)
+            {
+                LoadView.Instance?.Hide();
+            }
             _isGeneratingCaption = false;
             if (_btnGenerateCaption != null) _btnGenerateCaption.interactable = true;
         }
