@@ -139,7 +139,10 @@ public class AudioEditorView : PopupEditorBase
         _btnRewindForward.onClick.AddListener(OnRewindForward);
         _btnIncreaseRange.onClick.AddListener(OnIncreaseRange);
         _btnDecreaseRange.onClick.AddListener(OnDecreaseRange);
-        _toggleTrigger.onValueChanged.AddListener(OnToggleTriggerValueChanged);
+        if (_toggleTrigger != null)
+        {
+            _toggleTrigger.onValueChanged.AddListener(OnToggleTriggerValueChanged);
+        }
         if (_btnAddCaption != null) _btnAddCaption.onClick.AddListener(() => _captionSubdialogue?.OpenEditor(_caption));
 
         _caption = _audioContent?.ContentData?.Caption ?? string.Empty;
@@ -157,7 +160,10 @@ public class AudioEditorView : PopupEditorBase
         _sliderPlayer.minValue = 0;
         _sliderPlayer.maxValue = 1f;
         _sliderPlayer.onValueChanged.AddListener(OnSliderPlayerValueChanged);
-        _clampedScrollJumpToStep.onItemChanged.AddListener(OnItemJumpToStepChanged);
+        if (_clampedScrollJumpToStep != null)
+        {
+            _clampedScrollJumpToStep.onItemChanged.AddListener(OnItemJumpToStepChanged);
+        }
 
         _toggle3D.onValueChanged.AddListener(On3DSelected);
         
@@ -527,9 +533,10 @@ public class AudioEditorView : PopupEditorBase
         _panelBottomButtons.SetActive(false);
         _panelAudioSettings.SetActive(true);
 
-        _objJumpToStep.SetActive(true);
-        _clampedScrollJumpToStep.currentItemIndex = _scrollRectStep;
-        _objJumpToStep.SetActive(_toggleTrigger.isOn);
+        if (_objJumpToStep != null)
+        {
+            _objJumpToStep.SetActive(false);
+        }
 
     }
 
@@ -668,7 +675,10 @@ public class AudioEditorView : PopupEditorBase
 
     private void OnToggleTriggerValueChanged(bool value)
     {
-        _objJumpToStep.SetActive(value);
+        if (_objJumpToStep != null)
+        {
+            _objJumpToStep.SetActive(value);
+        }
     }
     
     protected override void OnAccept()
@@ -786,20 +796,22 @@ public class AudioEditorView : PopupEditorBase
         }
 
         _isGeneratingCaption = true;
+        LoadView.Instance?.Show();
         var tempWavPath = Path.Combine(Path.GetTempPath(), $"MirageXR_AudioCaption_{Guid.NewGuid():N}.wav");
+        LearningExperienceEngine.NewDataModel.IArtificialIntelligenceManager aiManager = null;
         try
         {
-            var aiManager = RootObject.Instance?.LEE?.ArtificialIntelligenceManager;
+            aiManager = RootObject.Instance?.LEE?.ArtificialIntelligenceManager;
             if (aiManager == null)
             {
-                Toast.Instance?.Show("AI service is not available.");
+                CaptionGenerationUiHelper.ShowError("Caption Generation Failed", "AI service is not available.", null);
                 return null;
             }
 
             await SaveLoadAudioUtilities.SaveAsync(tempWavPath, _audioClip);
             if (!File.Exists(tempWavPath))
             {
-                Toast.Instance?.Show("Could not export audio for caption generation.");
+                CaptionGenerationUiHelper.ShowError("Caption Generation Failed", "Could not export audio for caption generation.", null);
                 return null;
             }
 
@@ -812,17 +824,18 @@ public class AudioEditorView : PopupEditorBase
                 return transcript.Trim();
             }
 
-            Toast.Instance?.Show("Could not generate captions for this audio.");
+            CaptionGenerationUiHelper.ShowError("Caption Generation Failed", "Could not generate captions for this audio.", aiManager);
             return null;
         }
         catch (Exception ex)
         {
             AppLog.LogError($"[AudioEditorView] Failed generating audio caption: {ex.Message}");
-            Toast.Instance?.Show("Failed generating audio captions.");
+            CaptionGenerationUiHelper.ShowError("Caption Generation Failed", "Failed generating audio captions.", aiManager, ex);
             return null;
         }
         finally
         {
+            LoadView.Instance?.Hide();
             _isGeneratingCaption = false;
             try
             {

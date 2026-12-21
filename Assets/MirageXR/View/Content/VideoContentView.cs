@@ -28,6 +28,7 @@ namespace MirageXR.View
         private const float SpatialFullscreenScale = 0.001f;
         private const float SpatialFullscreenWidth = 1600f;
         private const float SpatialFullscreenHeight = 1000f;
+        private static readonly Color BorderPurple = new Color(126f / 255f, 74f / 255f, 192f / 255f, 1f);
 
         [SerializeField] private VideoPlayer videoPlayer;
         [SerializeField] private AudioSource audioSource;
@@ -53,7 +54,7 @@ namespace MirageXR.View
         private Camera _camera;
         private RenderTexture _renderTexture;
         private Material _runtimeMaterial;
-        private bool _isBillboarded = true;
+        private bool _isBillboarded;
         private bool _isPerspectivePlaced;
         private bool _autoPlay = true;
         private bool _isMuted;
@@ -61,14 +62,20 @@ namespace MirageXR.View
         private bool _isPrepared;
         private bool _hasPlayedOnce;
         private float _naturalAspect = 16f / 9f;
+        private string _currentVideoFilePath;
+        private int _videoRotationDegrees;
+        private LineRenderer _videoBorderLine;
+        private Material _videoBorderMaterial;
         private string _captionText = string.Empty;
         private VideoCaptionScheduler _captionScheduler;
         private int _lastCueIndex = -1;
         private bool _ownsActiveCaption;
         private bool _subscribedEditMode;
 
-        // Runtime Mobile fullscreen overlay
+        // Runtime Mobile / Spatial fullscreen overlay
         private GameObject _fullscreenOverlay;
+        private RectTransform _fullscreenVideoContainer;
+        private Vector2 _lastFullscreenContainerSize;
         private RawImage _fullscreenRawImage;
         private AspectRatioFitter _fullscreenAspectFitter;
         private Slider _fullscreenSlider;
@@ -183,15 +190,16 @@ namespace MirageXR.View
                 Initialized = false;
                 _isPrepared = false;
                 _hasPlayedOnce = false;
+                await base.OnContentUpdatedAsync(content);
                 Initialized = await InitializeVideoContentAsync(newContent);
+                UpdateColliderAndControlsLayout();
             }
             else
             {
+                await base.OnContentUpdatedAsync(content);
                 ApplySettings(newContent.ContentData);
                 UpdateColliderAndControlsLayout();
             }
-
-            await base.OnContentUpdatedAsync(content);
         }
 
         private async UniTask<bool> InitializeVideoContentAsync(Content<VideoContentData> content)
@@ -221,6 +229,7 @@ namespace MirageXR.View
                 }
             }
 
+            _currentVideoFilePath = filePath;
             _isPrepared = false;
             videoPlayer.Stop();
             videoPlayer.url = filePath;
@@ -277,8 +286,21 @@ namespace MirageXR.View
                 : 1f;
             if (par <= 0.01f) par = 1f;
 
+            var detectedRotation = Mp4RotationUtility.GetVideoRotationDegrees(_currentVideoFilePath);
+#if !UNITY_EDITOR && (UNITY_ANDROID || UNITY_IOS)
+            if (detectedRotation < 0 && !string.IsNullOrEmpty(_currentVideoFilePath))
+            {
+                var props = NativeCamera.GetVideoProperties(_currentVideoFilePath);
+                detectedRotation = ((Mathf.RoundToInt(props.rotation) % 360) + 360) % 360;
+            }
+#endif
+            _videoRotationDegrees = detectedRotation >= 0 ? (((detectedRotation + 45) / 90) * 90) % 360 : 0;
+            bool isSwapped = _videoRotationDegrees == 90 || _videoRotationDegrees == 270;
+
             var effectiveWidth = rawWidth * par;
-            _naturalAspect = Mathf.Clamp(effectiveWidth / Mathf.Max(1f, rawHeight), 0.2f, 5f);
+            _naturalAspect = isSwapped
+                ? Mathf.Clamp(rawHeight / Mathf.Max(1f, effectiveWidth), 0.2f, 5f)
+                : Mathf.Clamp(effectiveWidth / Mathf.Max(1f, rawHeight), 0.2f, 5f);
 
             var rtWidth = Mathf.RoundToInt(effectiveWidth);
             var rtHeight = Mathf.RoundToInt(rawHeight);
@@ -307,6 +329,7 @@ namespace MirageXR.View
             {
                 _fullscreenAspectFitter.aspectRatio = _naturalAspect;
             }
+            UpdateFullscreenVideoOrientation();
 
             UpdateColliderAndControlsLayout();
             RebuildCaptionScheduler();
@@ -355,6 +378,10 @@ namespace MirageXR.View
             {
                 _runtimeMaterial.SetTexture("_BaseMap", _renderTexture);
             }
+            if (_runtimeMaterial.HasProperty("_Cull"))
+            {
+                _runtimeMaterial.SetInt("_Cull", 0);
+            }
         }
 
         private void UpdateColliderAndControlsLayout()
@@ -387,14 +414,20 @@ namespace MirageXR.View
 
             if (videoDisplayTransform != null)
             {
-                videoDisplayTransform.localScale = new Vector3(surfaceWidth, surfaceHeight, 1f);
+                bool isSwapped = _videoRotationDegrees == 90 || _videoRotationDegrees == 270;
+                videoDisplayTransform.localRotation = Quaternion.Euler(0f, 0f, -_videoRotationDegrees);
+                videoDisplayTransform.localScale = isSwapped
+                    ? new Vector3(surfaceHeight, surfaceWidth, 1f)
+                    : new Vector3(surfaceWidth, surfaceHeight, 1f);
             }
 
             if (BoxCollider != null)
             {
                 BoxCollider.center = Vector3.zero;
-                BoxCollider.size = new Vector3(surfaceWidth, surfaceHeight, 0.05f);
+                BoxCollider.size = new Vector3(surfaceWidth, surfaceHeight, 1f);
             }
+
+            UpdateVideoFrameBorder(surfaceWidth, surfaceHeight, sx, sy, sz);
 
             // Always dock horizontal controls upright BELOW the video frame at full video width (#2308),
             // compensating for non-uniform parent scale so round buttons/icons stay 1:1.
@@ -412,8 +445,97 @@ namespace MirageXR.View
                 var gapLocal = 0.01f / sy;
                 controlsCanvas.localRotation = Quaternion.identity;
                 controlsCanvas.localPosition = new Vector3(0f, -surfaceHeight * 0.5f - barLocalHalfHeight - gapLocal, -0.01f / sz);
+                EnsureUiBorder(controlsCanvas, BorderPurple, 4f);
                 LayoutRebuilder.ForceRebuildLayoutImmediate(controlsCanvas);
             }
+        }
+
+        private void UpdateVideoFrameBorder(float surfaceWidth, float surfaceHeight, float sx, float sy, float sz)
+        {
+            if (_videoBorderLine == null)
+            {
+                var borderGo = new GameObject("VideoBorder", typeof(LineRenderer));
+                borderGo.transform.SetParent(transform, false);
+                _videoBorderLine = borderGo.GetComponent<LineRenderer>();
+                _videoBorderLine.useWorldSpace = false;
+                _videoBorderLine.loop = true;
+                _videoBorderLine.positionCount = 4;
+                _videoBorderLine.alignment = LineAlignment.TransformZ;
+                _videoBorderLine.numCornerVertices = 2;
+                _videoBorderLine.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                _videoBorderLine.receiveShadows = false;
+                var shader = Shader.Find("Sprites/Default") ?? Shader.Find("Universal Render Pipeline/Unlit");
+                _videoBorderMaterial = shader != null ? new Material(shader) { color = BorderPurple } : null;
+                if (_videoBorderMaterial != null)
+                {
+                    _videoBorderLine.material = _videoBorderMaterial;
+                }
+                _videoBorderLine.startColor = BorderPurple;
+                _videoBorderLine.endColor = BorderPurple;
+            }
+
+            var videoWorldWidth = surfaceWidth * sx;
+            var videoWorldHeight = surfaceHeight * sy;
+            var borderWidth = Mathf.Clamp(Mathf.Min(videoWorldWidth, videoWorldHeight) * 0.015f, 0.004f, 0.015f);
+            _videoBorderLine.startWidth = borderWidth;
+            _videoBorderLine.endWidth = borderWidth;
+
+            var hw = surfaceWidth * 0.5f;
+            var hh = surfaceHeight * 0.5f;
+            var z = -0.002f / sz;
+            _videoBorderLine.SetPosition(0, new Vector3(-hw, -hh, z));
+            _videoBorderLine.SetPosition(1, new Vector3(hw, -hh, z));
+            _videoBorderLine.SetPosition(2, new Vector3(hw, hh, z));
+            _videoBorderLine.SetPosition(3, new Vector3(-hw, hh, z));
+        }
+
+        private static void EnsureUiBorder(RectTransform target, Color color, float thickness)
+        {
+            if (target == null)
+            {
+                return;
+            }
+
+            EnsureBorderStrip(target, "BorderTop", color, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0.5f, 1f), Vector2.zero, new Vector2(0f, thickness));
+            EnsureBorderStrip(target, "BorderBottom", color, new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(0.5f, 0f), Vector2.zero, new Vector2(0f, thickness));
+            EnsureBorderStrip(target, "BorderLeft", color, new Vector2(0f, 0f), new Vector2(0f, 1f), new Vector2(0f, 0.5f), Vector2.zero, new Vector2(thickness, 0f));
+            EnsureBorderStrip(target, "BorderRight", color, new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(1f, 0.5f), Vector2.zero, new Vector2(thickness, 0f));
+        }
+
+        private static void EnsureBorderStrip(
+            RectTransform parent,
+            string name,
+            Color color,
+            Vector2 anchorMin,
+            Vector2 anchorMax,
+            Vector2 pivot,
+            Vector2 anchoredPosition,
+            Vector2 sizeDelta)
+        {
+            var existing = parent.Find(name) as RectTransform;
+            if (existing == null)
+            {
+                var go = new GameObject(name, typeof(RectTransform), typeof(Image), typeof(LayoutElement));
+                existing = go.GetComponent<RectTransform>();
+                existing.SetParent(parent, false);
+                var img = go.GetComponent<Image>();
+                img.color = color;
+                img.raycastTarget = false;
+                var le = go.GetComponent<LayoutElement>();
+                le.ignoreLayout = true;
+            }
+            else
+            {
+                var img = existing.GetComponent<Image>();
+                if (img != null) img.color = color;
+            }
+
+            existing.anchorMin = anchorMin;
+            existing.anchorMax = anchorMax;
+            existing.pivot = pivot;
+            existing.anchoredPosition = anchoredPosition;
+            existing.sizeDelta = sizeDelta;
+            existing.SetAsLastSibling();
         }
 
         protected override void OnManipulation()
@@ -523,7 +645,7 @@ namespace MirageXR.View
                 _camera = RootObject.Instance?.BaseCamera ?? Camera.main;
             }
 
-            if (_isBillboarded && !_isPerspectivePlaced && _camera != null)
+            if (Initialized && _isBillboarded && !_isPerspectivePlaced && _camera != null)
             {
                 var newRotation = _camera.transform.eulerAngles;
                 newRotation.x = 0f;
@@ -533,6 +655,11 @@ namespace MirageXR.View
 
             UpdatePlaybackProgressAndCaptions();
             UpdateSpatialFullscreenPose();
+            if (_fullscreenOverlay != null && _fullscreenOverlay.activeSelf && _fullscreenVideoContainer != null &&
+                _fullscreenVideoContainer.rect.size != _lastFullscreenContainerSize)
+            {
+                UpdateFullscreenVideoOrientation();
+            }
         }
 
         private void UpdatePlaybackProgressAndCaptions()
@@ -626,8 +753,44 @@ namespace MirageXR.View
             _fullscreenRawImage.texture = _renderTexture;
             _fullscreenAspectFitter.aspectRatio = _naturalAspect;
             _fullscreenOverlay.SetActive(true);
+            if (_fullscreenVideoContainer != null)
+            {
+                LayoutRebuilder.ForceRebuildLayoutImmediate(_fullscreenVideoContainer);
+            }
+            UpdateFullscreenVideoOrientation();
             UpdateSpatialFullscreenPose();
             UpdateControlIcons();
+        }
+
+        private void UpdateFullscreenVideoOrientation()
+        {
+            if (_fullscreenRawImage == null || _fullscreenVideoContainer == null)
+            {
+                return;
+            }
+
+            var rt = _fullscreenRawImage.rectTransform;
+            rt.localRotation = Quaternion.Euler(0f, 0f, -_videoRotationDegrees);
+            var containerSize = _fullscreenVideoContainer.rect.size;
+            _lastFullscreenContainerSize = containerSize;
+
+            bool isSwapped = _videoRotationDegrees == 90 || _videoRotationDegrees == 270;
+            if (isSwapped)
+            {
+                rt.anchorMin = new Vector2(0.5f, 0.5f);
+                rt.anchorMax = new Vector2(0.5f, 0.5f);
+                rt.pivot = new Vector2(0.5f, 0.5f);
+                rt.anchoredPosition = Vector2.zero;
+                rt.sizeDelta = new Vector2(containerSize.y, containerSize.x);
+            }
+            else
+            {
+                rt.anchorMin = Vector2.zero;
+                rt.anchorMax = Vector2.one;
+                rt.pivot = new Vector2(0.5f, 0.5f);
+                rt.anchoredPosition = Vector2.zero;
+                rt.sizeDelta = Vector2.zero;
+            }
         }
 
         private void UpdateSpatialFullscreenPose()
@@ -696,18 +859,28 @@ namespace MirageXR.View
             bgRect.offsetMax = Vector2.zero;
             bgGo.GetComponent<Image>().color = new Color(0f, 0f, 0f, 0.96f);
 
-            // Aspect-fitted video RawImage
-            var videoGo = new GameObject("VideoImage", typeof(RectTransform), typeof(RawImage), typeof(AspectRatioFitter));
-            videoGo.transform.SetParent(bgGo.transform, false);
+            // Aspect-fitted video container with dark purple border
+            var containerGo = new GameObject("VideoContainer", typeof(RectTransform), typeof(AspectRatioFitter));
+            containerGo.transform.SetParent(bgGo.transform, false);
+            _fullscreenVideoContainer = containerGo.GetComponent<RectTransform>();
+            _fullscreenVideoContainer.anchorMin = Vector2.zero;
+            _fullscreenVideoContainer.anchorMax = Vector2.one;
+            _fullscreenVideoContainer.offsetMin = new Vector2(0f, 160f);
+            _fullscreenVideoContainer.offsetMax = new Vector2(0f, -120f);
+            _fullscreenAspectFitter = containerGo.GetComponent<AspectRatioFitter>();
+            _fullscreenAspectFitter.aspectMode = AspectRatioFitter.AspectMode.FitInParent;
+            _fullscreenAspectFitter.aspectRatio = _naturalAspect;
+            EnsureUiBorder(_fullscreenVideoContainer, BorderPurple, 6f);
+
+            // Rotatable video RawImage filling the container
+            var videoGo = new GameObject("VideoImage", typeof(RectTransform), typeof(RawImage));
+            videoGo.transform.SetParent(_fullscreenVideoContainer, false);
             var videoRect = videoGo.GetComponent<RectTransform>();
             videoRect.anchorMin = Vector2.zero;
             videoRect.anchorMax = Vector2.one;
-            videoRect.offsetMin = new Vector2(0f, 160f);
-            videoRect.offsetMax = new Vector2(0f, -120f);
+            videoRect.offsetMin = Vector2.zero;
+            videoRect.offsetMax = Vector2.zero;
             _fullscreenRawImage = videoGo.GetComponent<RawImage>();
-            _fullscreenAspectFitter = videoGo.GetComponent<AspectRatioFitter>();
-            _fullscreenAspectFitter.aspectMode = AspectRatioFitter.AspectMode.FitInParent;
-            _fullscreenAspectFitter.aspectRatio = _naturalAspect;
 
             // Horizontal bottom control bar
             var barGo = new GameObject("ControlsBar", typeof(RectTransform), typeof(Image), typeof(HorizontalLayoutGroup));
@@ -718,6 +891,7 @@ namespace MirageXR.View
             barRect.pivot = new Vector2(0.5f, 0f);
             barRect.sizeDelta = new Vector2(0f, 130f);
             barGo.GetComponent<Image>().color = new Color(0.1f, 0.1f, 0.1f, 0.85f);
+            EnsureUiBorder(barRect, BorderPurple, 6f);
 
             var layout = barGo.GetComponent<HorizontalLayoutGroup>();
             layout.padding = new RectOffset(28, 28, 16, 16);
@@ -854,6 +1028,12 @@ namespace MirageXR.View
             {
                 Destroy(_runtimeMaterial);
                 _runtimeMaterial = null;
+            }
+
+            if (_videoBorderMaterial != null)
+            {
+                Destroy(_videoBorderMaterial);
+                _videoBorderMaterial = null;
             }
 
             if (_fullscreenOverlay != null)

@@ -59,6 +59,7 @@ public class StepsListView_v2 : BaseView
     [FormerlySerializedAs("_btnSettings")]
     [SerializeField] private Button _btnCloseActivity;
     [SerializeField] private Button _btnThumbnail;
+    [SerializeField] private GameObject _thumbnailPanel;
     [SerializeField] private Button _btnDeleteThumbnail;
     [SerializeField] private Button _btnFloorLevel;
     [SerializeField] private Button _btnWithMarker;
@@ -221,6 +222,7 @@ public class StepsListView_v2 : BaseView
 
         RootObject.Instance.LEE.ActivityManager.OnEditorModeChanged += OnEditModeChanged;
         RootObject.Instance.LEE.ActivityManager.OnActivityLoaded += OnActivityUpdated;
+        RootObject.Instance.LEE.ActivityManager.OnActivityUpdated += OnActivityDataUpdated;
         RootObject.Instance.LEE.ActivityManager.OnActivityClosed += OnActivityClosed;
         RootObject.Instance.LEE.StepManager.OnStepChanged += OnStepChanged;
         RootObject.Instance.CalibrationManager.OnCalibrated += OnCalibrated;
@@ -249,6 +251,7 @@ public class StepsListView_v2 : BaseView
 
         UpdateView();
         UpdateInfoFields();
+        SetThumbnailPanelVisible(isEditor);
     }
 
     private void OnCalibrated(bool isCalibrated)
@@ -298,8 +301,25 @@ public class StepsListView_v2 : BaseView
 
         if (RootObject.Instance?.LEE?.ActivityManager != null)
         {
+            RootObject.Instance.LEE.ActivityManager.OnEditorModeChanged -= OnEditModeChanged;
+            RootObject.Instance.LEE.ActivityManager.OnActivityLoaded -= OnActivityUpdated;
+            RootObject.Instance.LEE.ActivityManager.OnActivityUpdated -= OnActivityDataUpdated;
             RootObject.Instance.LEE.ActivityManager.OnActivityClosed -= OnActivityClosed;
         }
+        if (RootObject.Instance?.LEE?.StepManager != null)
+        {
+            RootObject.Instance.LEE.StepManager.OnStepChanged -= OnStepChanged;
+        }
+    }
+
+    private void OnActivityDataUpdated(Activity activity)
+    {
+        _activity = activity;
+        if (_activity != null && _stepsList.Count != _activity.Steps.Count)
+        {
+            UpdateView();
+        }
+        UpdateInfoFields();
     }
 
     private void OnActivityClosed()
@@ -654,9 +674,7 @@ public class StepsListView_v2 : BaseView
 
             UpdateGrantsView();
 
-            if (_imgThumbnail != null) _imgThumbnail.gameObject.SetActive(isEditor);
-            if (_defaultThumbnail != null) _defaultThumbnail.SetActive(isEditor);
-            if (_btnThumbnail != null) _btnThumbnail.gameObject.SetActive(isEditor);
+            SetThumbnailPanelVisible(isEditor);
 
             if (_btnStartActivity != null)
             {
@@ -1040,15 +1058,38 @@ public class StepsListView_v2 : BaseView
         LoadThumbnailAsync().Forget();
     }
 
-    private async UniTaskVoid LoadThumbnailAsync()
+    private void SetThumbnailPanelVisible(bool isEditor)
     {
-        bool isEditor = RootObject.Instance.LEE.ActivityManager.IsEditorMode;
+        var panel = _thumbnailPanel != null
+            ? _thumbnailPanel
+            : (_btnThumbnail != null && _btnThumbnail.transform.parent != null && _btnThumbnail.transform.parent.parent != null
+                ? _btnThumbnail.transform.parent.parent.gameObject
+                : null);
+
+        if (panel != null)
+        {
+            panel.SetActive(isEditor);
+        }
+
         if (!isEditor)
         {
             if (_defaultThumbnail != null) _defaultThumbnail.SetActive(false);
             if (_imgThumbnail != null) _imgThumbnail.gameObject.SetActive(false);
             SetButtonDeleteThumbnailActive(false);
             if (_btnThumbnail != null) _btnThumbnail.gameObject.SetActive(false);
+        }
+        else if (_btnThumbnail != null)
+        {
+            _btnThumbnail.gameObject.SetActive(true);
+        }
+    }
+
+    private async UniTaskVoid LoadThumbnailAsync()
+    {
+        bool isEditor = RootObject.Instance.LEE.ActivityManager.IsEditorMode;
+        SetThumbnailPanelVisible(isEditor);
+        if (!isEditor)
+        {
             return;
         }
 
@@ -1075,6 +1116,17 @@ public class StepsListView_v2 : BaseView
         {
             await RootObject.Instance.LEE.MediaManager.DownloadMediaFileAsync(_activity.Id, fileId);
             texture = await RootObject.Instance.LEE.MediaManager.LoadMediaFileToTexture2D(_activity.Id, fileId);
+        }
+
+        if (this == null)
+        {
+            return;
+        }
+
+        if (!RootObject.Instance.LEE.ActivityManager.IsEditorMode)
+        {
+            SetThumbnailPanelVisible(false);
+            return;
         }
 
         if (texture != null)
@@ -1175,8 +1227,13 @@ public class StepsListView_v2 : BaseView
                 "Yes", () =>
                 {
                     RootObject.Instance.LEE.StepManager.RemoveStep(step.Id);
+                    UpdateView();
                     deleteCallback?.Invoke();
                 }, "No", null);
+        }
+        else
+        {
+            Toast.Instance?.Show("Cannot delete the only step in an activity.");
         }
     }
 
@@ -1260,6 +1317,7 @@ public class StepsListView_v2 : BaseView
         }
 
         UpdateInfoFields();
+        SetThumbnailPanelVisible(value);
 
         if (_btnAssignRoomModel != null)
         {

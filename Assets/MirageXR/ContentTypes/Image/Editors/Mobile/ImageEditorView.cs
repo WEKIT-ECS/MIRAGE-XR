@@ -70,6 +70,10 @@ public class ImageEditorView : PopupEditorBase
             _imageCaption = _imageContent.ContentData.Text ?? string.Empty;
             _isBillboarded = _imageContent.ContentData.IsBillboarded;
             _isPerspectivePlaced = _imageContent.ContentData.IsPerspectivePlaced;
+            if (_isPerspectivePlaced && _isBillboarded)
+            {
+                _isBillboarded = false;
+            }
         }
 
         if (_btnCaptureImage != null) _btnCaptureImage.onClick.AddListener(OnCaptureImage);
@@ -100,6 +104,17 @@ public class ImageEditorView : PopupEditorBase
         RootView_v2.Instance?.HideBaseView();
     }
 
+    private static void SetToggleWithoutNotify(Toggle toggle, bool value)
+    {
+        if (toggle == null)
+        {
+            return;
+        }
+
+        toggle.SetIsOnWithoutNotify(value);
+        toggle.GetComponent<SwitchToggle>()?.ForceUpdateView();
+    }
+
     private static void WireToggle(Toggle toggle, bool initialValue, UnityEngine.Events.UnityAction<bool> handler)
     {
         if (toggle == null)
@@ -107,7 +122,7 @@ public class ImageEditorView : PopupEditorBase
             return;
         }
 
-        toggle.SetIsOnWithoutNotify(initialValue);
+        SetToggleWithoutNotify(toggle, initialValue);
         toggle.onValueChanged.AddListener(handler);
     }
 
@@ -117,7 +132,7 @@ public class ImageEditorView : PopupEditorBase
         if (value && _isPerspectivePlaced)
         {
             _isPerspectivePlaced = false;
-            _togglePerspectivePlacement?.SetIsOnWithoutNotify(false);
+            SetToggleWithoutNotify(_togglePerspectivePlacement, false);
         }
     }
 
@@ -127,7 +142,7 @@ public class ImageEditorView : PopupEditorBase
         if (value && _isBillboarded)
         {
             _isBillboarded = false;
-            _toggleBillboard?.SetIsOnWithoutNotify(false);
+            SetToggleWithoutNotify(_toggleBillboard, false);
         }
     }
 
@@ -174,13 +189,15 @@ public class ImageEditorView : PopupEditorBase
 
         _isGeneratingCaption = true;
         if (_btnGenerateCaption != null) _btnGenerateCaption.interactable = false;
+        LoadView.Instance?.Show();
 
+        LearningExperienceEngine.NewDataModel.IArtificialIntelligenceManager aiManager = null;
         try
         {
-            var aiManager = RootObject.Instance?.LEE?.ArtificialIntelligenceManager;
+            aiManager = RootObject.Instance?.LEE?.ArtificialIntelligenceManager;
             if (aiManager == null)
             {
-                Toast.Instance?.Show("AI service is not available.");
+                CaptionGenerationUiHelper.ShowError("Caption Generation Failed", "AI service is not available.", null);
                 return;
             }
 
@@ -192,16 +209,17 @@ public class ImageEditorView : PopupEditorBase
             }
             else
             {
-                Toast.Instance?.Show("Could not generate caption. The server endpoint may be unavailable.");
+                CaptionGenerationUiHelper.ShowError("Caption Generation Failed", "Could not generate caption. The server endpoint may be unavailable.", aiManager);
             }
         }
         catch (Exception ex)
         {
             AppLog.LogError($"[ImageEditorView] Failed generating image caption: {ex.Message}");
-            Toast.Instance?.Show("Failed generating image caption.");
+            CaptionGenerationUiHelper.ShowError("Caption Generation Failed", "Failed generating image caption.", aiManager, ex);
         }
         finally
         {
+            LoadView.Instance?.Hide();
             _isGeneratingCaption = false;
             if (_btnGenerateCaption != null) _btnGenerateCaption.interactable = true;
         }

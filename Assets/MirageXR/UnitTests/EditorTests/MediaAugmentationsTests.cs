@@ -403,7 +403,7 @@ namespace MirageXR.UnitTests
 
             var viewCode = File.ReadAllText("Assets/MirageXR/View/Content/VideoContentView.cs");
             Assert.IsTrue(viewCode.Contains("IsEditModeActive()"), "VideoContentView must gate fullscreen on Edit Mode");
-            Assert.IsTrue(viewCode.Contains("surfaceWidth / scale"), "VideoContentView must size controls bar width to match video width");
+            Assert.IsTrue(viewCode.Contains("videoWorldWidth / pxScale"), "VideoContentView must size controls bar width to match video width");
 
             foreach (var iconName in new[]
             {
@@ -715,6 +715,159 @@ namespace MirageXR.UnitTests
             Assert.IsTrue(
                 rootViewCode.Contains("RoomTwinManager?.UnloadDigitalTwin()"),
                 "RootView_v2.CreateNewActivity must unload any active/in-flight digital twin");
+        }
+
+        [Test]
+        public void Mp4RotationUtility_ParsesTkhdV0AndV1_AndIgnoresAudioTrack()
+        {
+            static byte[] BigEndianU32(uint v) => new[] { (byte)(v >> 24), (byte)(v >> 16), (byte)(v >> 8), (byte)v };
+            static byte[] Box(string type, params byte[][] parts)
+            {
+                var payloadLen = 0;
+                foreach (var p in parts) payloadLen += p.Length;
+                var ms = new MemoryStream();
+                ms.Write(BigEndianU32((uint)(8 + payloadLen)));
+                foreach (var ch in type) ms.WriteByte((byte)ch);
+                foreach (var p in parts) ms.Write(p);
+                return ms.ToArray();
+            }
+            static byte[] Tkhd(byte version, double a, double b)
+            {
+                var payload = new byte[(version == 1 ? 52 : 40) + 36];
+                payload[0] = version;
+                var off = version == 1 ? 52 : 40;
+                Array.Copy(BigEndianU32(unchecked((uint)(int)Math.Round(a * 65536.0))), 0, payload, off, 4);
+                Array.Copy(BigEndianU32(unchecked((uint)(int)Math.Round(b * 65536.0))), 0, payload, off + 4, 4);
+                return Box("tkhd", payload);
+            }
+            static byte[] Hdlr(string handler)
+            {
+                var payload = new byte[12];
+                for (int i = 0; i < 4; i++) payload[8 + i] = (byte)handler[i];
+                return Box("hdlr", payload);
+            }
+            static byte[] Trak(string handler, byte version, double a, double b)
+                => Box("trak", Tkhd(version, a, b), Box("mdia", Hdlr(handler)));
+
+            // Audio track rotated 90° should be ignored in favor of video track
+            var cases = new (int expected, byte version, double a, double b)[]
+            {
+                (0, 0, 1, 0),
+                (90, 0, 0, 1),
+                (180, 0, -1, 0),
+                (270, 0, 0, -1),
+                (90, 1, 0, 1)
+            };
+
+            foreach (var c in cases)
+            {
+                var mp4 = Box("moov", Trak("soun", 0, 0, 1), Trak("vide", c.version, c.a, c.b));
+                using var ms = new MemoryStream(mp4);
+                Assert.AreEqual(c.expected, Mp4RotationUtility.GetVideoRotationDegrees(ms),
+                    $"Failed for expected={c.expected}, v={c.version}");
+            }
+        }
+
+        [Test]
+        public void VideoContentView_RotationLayout_DefaultBillboardFalse_AndPurpleBorder()
+        {
+            const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+            var rootGo = new GameObject("VideoRotationTest");
+            var surfaceGo = new GameObject("VideoSurface");
+            var controlsGo = new GameObject("ControlsBar", typeof(RectTransform));
+            try
+            {
+                surfaceGo.transform.SetParent(rootGo.transform, false);
+                controlsGo.transform.SetParent(rootGo.transform, false);
+                var controlsRect = controlsGo.GetComponent<RectTransform>();
+                controlsRect.sizeDelta = new Vector2(500f, 76f);
+
+                var view = rootGo.AddComponent<global::MirageXR.View.VideoContentView>();
+                var type = view.GetType();
+                Assert.IsFalse((bool)type.GetField("_isBillboarded", flags).GetValue(view), "Default _isBillboarded must be false");
+
+                type.GetField("videoDisplayTransform", flags).SetValue(view, surfaceGo.transform);
+                type.GetField("controlsCanvas", flags).SetValue(view, controlsRect);
+                type.GetField("_naturalAspect", flags).SetValue(view, 9f / 16f);
+                type.GetField("_videoRotationDegrees", flags).SetValue(view, 90);
+
+                rootGo.transform.localScale = new Vector3(0.5f, 0.8888889f, 1f);
+                type.GetMethod("UpdateColliderAndControlsLayout", flags).Invoke(view, null);
+
+                Assert.AreEqual(270f, surfaceGo.transform.localEulerAngles.z, 1e-3f, "90° CW metadata must rotate display -90° around Z");
+                Assert.AreEqual(controlsRect.lossyScale.x, controlsRect.lossyScale.y, 1e-4f, "ControlsBar must remain 1:1");
+                Assert.NotNull(rootGo.transform.Find("VideoBorder"), "In-scene purple border LineRenderer must be created");
+                Assert.NotNull(controlsGo.transform.Find("BorderTop"), "ControlsBar purple border must be created");
+            }
+            finally
+            {
+                Object.DestroyImmediate(rootGo);
+            }
+        }
+
+        [Test]
+        public void SwitchToggle_AndMediaEditors_AndUiFixes_AreWired()
+        {
+            var switchCode = File.ReadAllText("Assets/MirageXR/Utility.UiKit/Prefabs/UI_KIT_Mobile/Toggles/EditToggle/SwitchToggle.cs");
+            Assert.IsTrue(switchCode.Contains("SetIsOnWithoutNotify(value);\n        UpdateView();") || switchCode.Contains("SetIsOnWithoutNotify(value);\r\n        UpdateView();"),
+                "SwitchToggle.SetIsOnWithoutNotify must call UpdateView()");
+
+            foreach (var editorPath in new[]
+            {
+                "Assets/MirageXR/ContentTypes/Video/Editors/Mobile/VideoEditorView.cs",
+                "Assets/MirageXR/ContentTypes/Image/Editors/Mobile/ImageEditorView.cs",
+                "Assets/MirageXR/ContentTypes/Video/Editors/Spatial/VideoEditorSpatialView.cs",
+                "Assets/MirageXR/ContentTypes/Image/Editors/Spatial/ImageEditorSpatialView.cs"
+            })
+            {
+                var text = File.ReadAllText(editorPath);
+                Assert.IsTrue(text.Contains("SetToggleWithoutNotify"), $"{editorPath} must use SetToggleWithoutNotify");
+                Assert.IsTrue(text.Contains("LoadView.Instance?.Show()"), $"{editorPath} must show LoadView during caption generation");
+                Assert.IsTrue(text.Contains("CaptionGenerationUiHelper.ShowError"), $"{editorPath} must show error modal on caption failure");
+            }
+
+            foreach (var audioPath in new[]
+            {
+                "Assets/MirageXR/ContentTypes/Audio/Editors/Mobile/AudioEditorView.cs",
+                "Assets/MirageXR/ContentTypes/Audio/Editors/Spatial/AudioEditorSpatialView.cs"
+            })
+            {
+                var text = File.ReadAllText(audioPath);
+                Assert.IsTrue(text.Contains("LoadView.Instance?.Show()"), $"{audioPath} must show LoadView during caption generation");
+                Assert.IsTrue(text.Contains("CaptionGenerationUiHelper.ShowError"), $"{audioPath} must show error modal on caption failure");
+            }
+
+            var audioMobilePrefab = File.ReadAllText("Assets/MirageXR/ContentTypes/Audio/Editors/Mobile/AudioEditor.prefab");
+            Assert.IsTrue(audioMobilePrefab.Contains("m_Name: TriggerToggle") && audioMobilePrefab.Contains("value: PanelJumpToStep"));
+            Assert.IsTrue(System.Text.RegularExpressions.Regex.IsMatch(audioMobilePrefab, @"m_Name: TriggerToggle[\s\S]*?m_IsActive: 0"));
+            Assert.IsTrue(System.Text.RegularExpressions.Regex.IsMatch(audioMobilePrefab, @"value: PanelJumpToStep\s*objectReference: \{fileID: 0\}\s*- target: \{fileID: 3292675939213960065,[\s\S]*?propertyPath: m_IsActive\s*value: 0"));
+
+            var audioSpatialPrefab = File.ReadAllText("Assets/MirageXR/ContentTypes/Audio/Editors/Spatial/AudioEditor_Spatial.prefab");
+            Assert.IsTrue(System.Text.RegularExpressions.Regex.IsMatch(audioSpatialPrefab, @"value: Container_InteractionSettings\s*objectReference: \{fileID: 0\}\s*- target: \{fileID: 285393855623176859,[\s\S]*?propertyPath: m_IsActive\s*value: 0"));
+
+            var viewSpatialPrefab = File.ReadAllText("Assets/MirageXR/Prefabs/ViewSpatial.prefab");
+            Assert.IsTrue(System.Text.RegularExpressions.Regex.IsMatch(viewSpatialPrefab, @"target: \{fileID: 7562853081956172699, guid: f5243cce730cf7c47988b88b2fa0b20e,[\s\S]*?propertyPath: m_IsActive\s*value: 1"),
+                "ViewSpatial.prefab Waiter root must be active so LoadView.Instance exists in Spatial");
+
+            var onboardingPrefab = File.ReadAllText("Assets/MirageXR/Design/MobileUI/Prefabs/OnboardingTutorialView.prefab");
+            Assert.IsTrue(onboardingPrefab.Contains("m_Name: DontShowAgainContainer"));
+            Assert.IsTrue(onboardingPrefab.Contains("m_text: Skip and never show again"));
+            Assert.IsTrue(onboardingPrefab.Contains("_toggleDontShowAgain: {fileID: 9500100000000000012}"));
+
+            var rootViewCode = File.ReadAllText("Assets/MirageXR/Scripts/UI/NewUI/RootView_v2.cs");
+            Assert.IsTrue(rootViewCode.Contains("!LearningExperienceEngine.UserSettings.dontShowOnboarding"));
+
+            var activityListPrefab = File.ReadAllText("Assets/MirageXR/Design/MobileUI/Prefabs/ActiviryList_v2.prefab");
+            Assert.IsTrue(System.Text.RegularExpressions.Regex.IsMatch(activityListPrefab, @"m_GameObject: \{fileID: 3970506559000000001\}[\s\S]*?m_SizeDelta: \{x: 120, y: 120\}"));
+
+            var stepsPrefab = File.ReadAllText("Assets/MirageXR/Design/MobileUI/Prefabs/Steps.prefab");
+            Assert.IsTrue(stepsPrefab.Contains("_thumbnailPanel: {fileID: 3020080103028493981}"));
+            Assert.IsTrue(System.Text.RegularExpressions.Regex.IsMatch(stepsPrefab, @"m_GameObject: \{fileID: 679401821584040352\}[\s\S]*?m_SizeDelta: \{x: 120, y: 120\}"));
+            Assert.IsTrue(System.Text.RegularExpressions.Regex.IsMatch(stepsPrefab, @"m_GameObject: \{fileID: 679401821584040352\}[\s\S]*?m_Color: \{r: 0\.56078434, g: 0\.6117647, b: 1, a: 1\}"));
+
+            var stepsCode = File.ReadAllText("Assets/MirageXR/Scripts/UI/NewUI/StepsListView_v2.cs");
+            Assert.IsTrue(stepsCode.Contains("OnActivityUpdated += OnActivityDataUpdated"));
+            Assert.IsTrue(stepsCode.Contains("SetThumbnailPanelVisible(false);"));
         }
     }
 }

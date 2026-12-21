@@ -307,7 +307,7 @@ namespace MirageXR
 
         private async UniTask UpdateThumbnailViewAsync()
         {
-            if (_activity == null || !_activity.HasThumbnail)
+            if (_activity == null || !_activity.TryGetThumbnailIds(out var activityId, out var fileId))
             {
                 SetDefaultThumbnailVisible(true);
                 if (imageThumbnail != null)
@@ -316,9 +316,6 @@ namespace MirageXR
                 }
                 return;
             }
-
-            var activityId = _activity.Id;
-            var fileId = _activity.Thumbnail.Id;
 
             var texture2D = await RootObject.Instance.LEE.MediaManager.LoadMediaFileToTexture2D(activityId, fileId);
             if (texture2D == null)

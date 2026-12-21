@@ -113,12 +113,18 @@ public class AudioEditorSpatialView : EditorSpatialView
         _btnRewindForward.onClick.AddListener(OnRewindForward);
         _btnIncreaseRange.onClick.AddListener(OnIncreaseRange);
         _btnDecreaseRange.onClick.AddListener(OnDecreaseRange);
-        _toggleTrigger.onValueChanged.AddListener(OnToggleTriggerValueChanged);
+        if (_toggleTrigger != null)
+        {
+            _toggleTrigger.onValueChanged.AddListener(OnToggleTriggerValueChanged);
+        }
 
         _sliderPlayer.minValue = 0;
         _sliderPlayer.maxValue = 1f;
         _sliderPlayer.onValueChanged.AddListener(OnSliderPlayerValueChanged);
-        _clampedScrollJumpToStep.onItemChanged.AddListener(OnItemJumpToStepChanged);
+        if (_clampedScrollJumpToStep != null)
+        {
+            _clampedScrollJumpToStep.onItemChanged.AddListener(OnItemJumpToStepChanged);
+        }
 
         _toggle3D.onValueChanged.AddListener(On3DSelected);
 
@@ -435,7 +441,10 @@ public class AudioEditorSpatialView : EditorSpatialView
     private void OnOpenAudioSettings()
     {
         //_objJumpToStep.SetActive(true);
-        _clampedScrollJumpToStep.currentItemIndex = _scrollRectStep;
+        if (_clampedScrollJumpToStep != null)
+        {
+            _clampedScrollJumpToStep.currentItemIndex = _scrollRectStep;
+        }
         //_objJumpToStep.SetActive(_toggleTrigger.isOn);
     }
 
@@ -513,20 +522,22 @@ public class AudioEditorSpatialView : EditorSpatialView
 
         _isGeneratingCaption = true;
         if (_btnGenerateCaption != null) _btnGenerateCaption.interactable = false;
+        LoadView.Instance?.Show();
         var tempWavPath = Path.Combine(Path.GetTempPath(), $"MirageXR_AudioCaption_{Guid.NewGuid():N}.wav");
+        LearningExperienceEngine.NewDataModel.IArtificialIntelligenceManager aiManager = null;
         try
         {
-            var aiManager = RootObject.Instance?.LEE?.ArtificialIntelligenceManager;
+            aiManager = RootObject.Instance?.LEE?.ArtificialIntelligenceManager;
             if (aiManager == null)
             {
-                Toast.Instance?.Show("AI service is not available.");
+                CaptionGenerationUiHelper.ShowError("Caption Generation Failed", "AI service is not available.", null);
                 return;
             }
 
             await SaveLoadAudioUtilities.SaveAsync(tempWavPath, _audioClip);
             if (!File.Exists(tempWavPath))
             {
-                Toast.Instance?.Show("Could not export audio for caption generation.");
+                CaptionGenerationUiHelper.ShowError("Caption Generation Failed", "Could not export audio for caption generation.", null);
                 return;
             }
 
@@ -544,16 +555,17 @@ public class AudioEditorSpatialView : EditorSpatialView
             }
             else
             {
-                Toast.Instance?.Show("Could not generate captions for this audio.");
+                CaptionGenerationUiHelper.ShowError("Caption Generation Failed", "Could not generate captions for this audio.", aiManager);
             }
         }
         catch (Exception ex)
         {
             AppLog.LogError($"[AudioEditorSpatialView] Failed generating audio caption: {ex.Message}");
-            Toast.Instance?.Show("Failed generating audio captions.");
+            CaptionGenerationUiHelper.ShowError("Caption Generation Failed", "Failed generating audio captions.", aiManager, ex);
         }
         finally
         {
+            LoadView.Instance?.Hide();
             _isGeneratingCaption = false;
             if (_btnGenerateCaption != null) _btnGenerateCaption.interactable = true;
             try

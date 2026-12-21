@@ -80,6 +80,10 @@ public class VideoEditorView : PopupEditorBase
             _isFullscreen = _videoContent.ContentData.IsFullscreen;
             _isBillboarded = _videoContent.ContentData.IsBillboarded;
             _isPerspectivePlaced = _videoContent.ContentData.IsPerspectivePlaced;
+            if (_isPerspectivePlaced && _isBillboarded)
+            {
+                _isBillboarded = false;
+            }
             _caption = _videoContent.ContentData.Caption ?? string.Empty;
         }
 
@@ -113,6 +117,17 @@ public class VideoEditorView : PopupEditorBase
         UpdateView();
     }
 
+    private static void SetToggleWithoutNotify(Toggle toggle, bool value)
+    {
+        if (toggle == null)
+        {
+            return;
+        }
+
+        toggle.SetIsOnWithoutNotify(value);
+        toggle.GetComponent<SwitchToggle>()?.ForceUpdateView();
+    }
+
     private static void WireToggle(Toggle toggle, bool initialValue, UnityEngine.Events.UnityAction<bool> handler)
     {
         if (toggle == null)
@@ -120,7 +135,7 @@ public class VideoEditorView : PopupEditorBase
             return;
         }
 
-        toggle.SetIsOnWithoutNotify(initialValue);
+        SetToggleWithoutNotify(toggle, initialValue);
         toggle.onValueChanged.AddListener(handler);
     }
 
@@ -130,7 +145,7 @@ public class VideoEditorView : PopupEditorBase
         if (value && _isPerspectivePlaced)
         {
             _isPerspectivePlaced = false;
-            _togglePerspectivePlacement?.SetIsOnWithoutNotify(false);
+            SetToggleWithoutNotify(_togglePerspectivePlacement, false);
         }
     }
 
@@ -140,7 +155,7 @@ public class VideoEditorView : PopupEditorBase
         if (value && _isBillboarded)
         {
             _isBillboarded = false;
-            _toggleBillboard?.SetIsOnWithoutNotify(false);
+            SetToggleWithoutNotify(_toggleBillboard, false);
         }
     }
 
@@ -228,13 +243,15 @@ public class VideoEditorView : PopupEditorBase
 
         _isGeneratingCaption = true;
         if (_btnGenerateCaption != null) _btnGenerateCaption.interactable = false;
+        LoadView.Instance?.Show();
 
+        LearningExperienceEngine.NewDataModel.IArtificialIntelligenceManager aiManager = null;
         try
         {
-            var aiManager = RootObject.Instance?.LEE?.ArtificialIntelligenceManager;
+            aiManager = RootObject.Instance?.LEE?.ArtificialIntelligenceManager;
             if (aiManager == null)
             {
-                Toast.Instance?.Show("AI service is not available.");
+                CaptionGenerationUiHelper.ShowError("Caption Generation Failed", "AI service is not available.", null);
                 return null;
             }
 
@@ -248,17 +265,18 @@ public class VideoEditorView : PopupEditorBase
                 return transcript.Trim();
             }
 
-            Toast.Instance?.Show("Could not generate captions for this video.");
+            CaptionGenerationUiHelper.ShowError("Caption Generation Failed", "Could not generate captions for this video.", aiManager);
             return null;
         }
         catch (Exception ex)
         {
             AppLog.LogError($"[VideoEditorView] Failed generating video caption: {ex.Message}");
-            Toast.Instance?.Show("Failed generating video captions.");
+            CaptionGenerationUiHelper.ShowError("Caption Generation Failed", "Failed generating video captions.", aiManager, ex);
             return null;
         }
         finally
         {
+            LoadView.Instance?.Hide();
             _isGeneratingCaption = false;
             if (_btnGenerateCaption != null) _btnGenerateCaption.interactable = true;
         }

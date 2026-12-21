@@ -50,6 +50,10 @@ public class ImageEditorSpatialView : EditorSpatialView
             _text = _imageContent.ContentData.Text ?? string.Empty;
             _isBillboarded = _imageContent.ContentData.IsBillboarded;
             _isPerspectivePlaced = _imageContent.ContentData.IsPerspectivePlaced;
+            if (_isPerspectivePlaced && _isBillboarded)
+            {
+                _isBillboarded = false;
+            }
         }
 
         if (_captionInputField != null)
@@ -68,6 +72,17 @@ public class ImageEditorSpatialView : EditorSpatialView
         if (_btnSettings != null) _btnSettings.onClick.AddListener(OpenSettings);
     }
 
+    private static void SetToggleWithoutNotify(Toggle toggle, bool value)
+    {
+        if (toggle == null)
+        {
+            return;
+        }
+
+        toggle.SetIsOnWithoutNotify(value);
+        toggle.GetComponent<SwitchToggle>()?.ForceUpdateView();
+    }
+
     private static void WireToggle(Toggle toggle, bool initialValue, UnityEngine.Events.UnityAction<bool> handler)
     {
         if (toggle == null)
@@ -75,7 +90,7 @@ public class ImageEditorSpatialView : EditorSpatialView
             return;
         }
 
-        toggle.SetIsOnWithoutNotify(initialValue);
+        SetToggleWithoutNotify(toggle, initialValue);
         toggle.onValueChanged.AddListener(handler);
     }
 
@@ -85,7 +100,7 @@ public class ImageEditorSpatialView : EditorSpatialView
         if (value && _isPerspectivePlaced)
         {
             _isPerspectivePlaced = false;
-            _togglePerspectivePlacement?.SetIsOnWithoutNotify(false);
+            SetToggleWithoutNotify(_togglePerspectivePlacement, false);
         }
     }
 
@@ -95,7 +110,7 @@ public class ImageEditorSpatialView : EditorSpatialView
         if (value && _isBillboarded)
         {
             _isBillboarded = false;
-            _toggleBillboard?.SetIsOnWithoutNotify(false);
+            SetToggleWithoutNotify(_toggleBillboard, false);
         }
     }
 
@@ -122,13 +137,15 @@ public class ImageEditorSpatialView : EditorSpatialView
 
         _isGeneratingCaption = true;
         if (_btnGenerateCaption != null) _btnGenerateCaption.interactable = false;
+        LoadView.Instance?.Show();
 
+        LearningExperienceEngine.NewDataModel.IArtificialIntelligenceManager aiManager = null;
         try
         {
-            var aiManager = RootObject.Instance?.LEE?.ArtificialIntelligenceManager;
+            aiManager = RootObject.Instance?.LEE?.ArtificialIntelligenceManager;
             if (aiManager == null)
             {
-                Toast.Instance?.Show("AI service is not available.");
+                CaptionGenerationUiHelper.ShowError("Caption Generation Failed", "AI service is not available.", null);
                 return;
             }
 
@@ -143,16 +160,17 @@ public class ImageEditorSpatialView : EditorSpatialView
             }
             else
             {
-                Toast.Instance?.Show("Could not generate caption. The server endpoint may be unavailable.");
+                CaptionGenerationUiHelper.ShowError("Caption Generation Failed", "Could not generate caption. The server endpoint may be unavailable.", aiManager);
             }
         }
         catch (Exception ex)
         {
             AppLog.LogError($"[ImageEditorSpatialView] Failed generating image caption: {ex.Message}");
-            Toast.Instance?.Show("Failed generating image caption.");
+            CaptionGenerationUiHelper.ShowError("Caption Generation Failed", "Failed generating image caption.", aiManager, ex);
         }
         finally
         {
+            LoadView.Instance?.Hide();
             _isGeneratingCaption = false;
             if (_btnGenerateCaption != null) _btnGenerateCaption.interactable = true;
         }

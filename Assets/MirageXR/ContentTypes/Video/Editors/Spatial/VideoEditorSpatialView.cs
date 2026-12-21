@@ -70,6 +70,10 @@ namespace MirageXR
                 _isFullscreen = _videoContent.ContentData.IsFullscreen;
                 _isBillboarded = _videoContent.ContentData.IsBillboarded;
                 _isPerspectivePlaced = _videoContent.ContentData.IsPerspectivePlaced;
+                if (_isPerspectivePlaced && _isBillboarded)
+                {
+                    _isBillboarded = false;
+                }
                 _caption = _videoContent.ContentData.Caption ?? string.Empty;
             }
 
@@ -100,6 +104,17 @@ namespace MirageXR
             UpdateView();
         }
 
+        private static void SetToggleWithoutNotify(Toggle toggle, bool value)
+        {
+            if (toggle == null)
+            {
+                return;
+            }
+
+            toggle.SetIsOnWithoutNotify(value);
+            toggle.GetComponent<SwitchToggle>()?.ForceUpdateView();
+        }
+
         private static void WireToggle(Toggle toggle, bool initialValue, UnityEngine.Events.UnityAction<bool> handler)
         {
             if (toggle == null)
@@ -107,7 +122,7 @@ namespace MirageXR
                 return;
             }
 
-            toggle.SetIsOnWithoutNotify(initialValue);
+            SetToggleWithoutNotify(toggle, initialValue);
             toggle.onValueChanged.AddListener(handler);
         }
 
@@ -135,7 +150,7 @@ namespace MirageXR
             if (value && _isPerspectivePlaced)
             {
                 _isPerspectivePlaced = false;
-                _togglePerspectivePlacement?.SetIsOnWithoutNotify(false);
+                SetToggleWithoutNotify(_togglePerspectivePlacement, false);
             }
         }
 
@@ -145,7 +160,7 @@ namespace MirageXR
             if (value && _isBillboarded)
             {
                 _isBillboarded = false;
-                _toggleBillboard?.SetIsOnWithoutNotify(false);
+                SetToggleWithoutNotify(_toggleBillboard, false);
             }
         }
 
@@ -195,13 +210,15 @@ namespace MirageXR
 
             _isGeneratingCaption = true;
             if (_btnGenerateCaption != null) _btnGenerateCaption.interactable = false;
+            LoadView.Instance?.Show();
 
+            LearningExperienceEngine.NewDataModel.IArtificialIntelligenceManager aiManager = null;
             try
             {
-                var aiManager = RootObject.Instance?.LEE?.ArtificialIntelligenceManager;
+                aiManager = RootObject.Instance?.LEE?.ArtificialIntelligenceManager;
                 if (aiManager == null)
                 {
-                    Toast.Instance?.Show("AI service is not available.");
+                    CaptionGenerationUiHelper.ShowError("Caption Generation Failed", "AI service is not available.", null);
                     return;
                 }
 
@@ -220,16 +237,17 @@ namespace MirageXR
                 }
                 else
                 {
-                    Toast.Instance?.Show("Could not generate captions for this video.");
+                    CaptionGenerationUiHelper.ShowError("Caption Generation Failed", "Could not generate captions for this video.", aiManager);
                 }
             }
             catch (Exception ex)
             {
                 AppLog.LogError($"[VideoEditorSpatialView] Failed generating video caption: {ex.Message}");
-                Toast.Instance?.Show("Failed generating video captions.");
+                CaptionGenerationUiHelper.ShowError("Caption Generation Failed", "Failed generating video captions.", aiManager, ex);
             }
             finally
             {
+                LoadView.Instance?.Hide();
                 _isGeneratingCaption = false;
                 if (_btnGenerateCaption != null) _btnGenerateCaption.interactable = true;
             }
@@ -297,7 +315,11 @@ namespace MirageXR
 
                 if (_videoPlayer != null && _videoPlayer.width > 0 && _videoPlayer.height > 0)
                 {
-                    _videoAspect = Mathf.Clamp(_videoPlayer.width / (float)_videoPlayer.height, 0.2f, 5f);
+                    var rot = Mp4RotationUtility.GetVideoRotationDegrees(_videoFilePath);
+                    var isSwapped = rot == 90 || rot == 270;
+                    _videoAspect = isSwapped
+                        ? Mathf.Clamp(_videoPlayer.height / (float)_videoPlayer.width, 0.2f, 5f)
+                        : Mathf.Clamp(_videoPlayer.width / (float)_videoPlayer.height, 0.2f, 5f);
                 }
 
                 if (_isPerspectivePlaced)

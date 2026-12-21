@@ -132,7 +132,7 @@ public class RootView_v2 : BaseView
         if (!authorizationManager.LoggedIn())
         {
             var onboardingPrefab = _loginViewPrefab != null ? _loginViewPrefab.OnboardingTutorialViewPrefab : null;
-            if (onboardingPrefab != null)
+            if (onboardingPrefab != null && !LearningExperienceEngine.UserSettings.dontShowOnboarding)
             {
                 PopupsViewer.Instance.Show(onboardingPrefab, (System.Action<bool>)ShowStartupLogin);
             }

@@ -166,4 +166,35 @@ namespace MirageXR
             }
         }
     }
+
+    public static class CaptionGenerationUiHelper
+    {
+        public static void ShowError(
+            string title,
+            string fallbackMessage,
+            LearningExperienceEngine.NewDataModel.IArtificialIntelligenceManager aiManager,
+            Exception ex = null)
+        {
+            LoadView.Instance?.Hide();
+
+            var message = ex != null && !string.IsNullOrWhiteSpace(ex.Message)
+                ? ex.Message
+                : (!string.IsNullOrWhiteSpace(aiManager?.LastErrorMessage)
+                    ? aiManager.LastErrorMessage
+                    : fallbackMessage);
+
+            if (RootView_v2.Instance?.dialog != null)
+            {
+                RootView_v2.Instance.dialog.ShowMiddle(title, message, "OK", null);
+            }
+            else if (MenuManager.Instance?.Dialog != null)
+            {
+                MenuManager.Instance.Dialog.ShowMiddle(title, message, "OK", null);
+            }
+            else
+            {
+                Toast.Instance?.Show(message);
+            }
+        }
+    }
 }
