@@ -986,6 +986,14 @@ namespace MirageXR.UnitTests
                 "EditorWebcamVideoRecorder must bind the Texture2D readback texture to _previewImage");
             Assert.IsTrue(code.Contains("_readbackTexture.Apply(false)"),
                 "EditorWebcamVideoRecorder must upload readback frames to GPU for preview display");
+            Assert.IsTrue(code.Contains("_webcam.didUpdateThisFrame"),
+                "EditorWebcamVideoRecorder must wait for a live webcam frame before starting encoding");
+            Assert.IsTrue(code.Contains("-colorspace bt709 -color_primaries bt709 -color_trc bt709"),
+                "EditorWebcamVideoRecorder must tag BT.709 color metadata for AVFoundation");
+            Assert.IsTrue(code.Contains("PolySpatialObjectUtils.SetStreaming(_readbackTexture, true)"),
+                "EditorWebcamVideoRecorder must mark readback Texture2D as streaming for PolySpatial");
+            Assert.IsTrue(code.Contains("PolySpatialObjectUtils.MarkDirty(_readbackTexture)"),
+                "EditorWebcamVideoRecorder must mark readback Texture2D dirty per frame for PolySpatial");
         }
 
         [Test]
@@ -1039,6 +1047,28 @@ namespace MirageXR.UnitTests
                 "VideoEditorSpatialView must resize and bind preview RenderTexture in prepareCompleted");
             Assert.IsTrue(videoCode.Contains("vp.StepForward();"),
                 "VideoEditorSpatialView must display the first video frame before play is pressed");
+            Assert.IsTrue(videoCode.Contains("_videoPlayer.sendFrameReadyEvents = true;"),
+                "VideoEditorSpatialView must enable sendFrameReadyEvents for PolySpatial frame syncing");
+            Assert.IsTrue(videoCode.Contains("_videoPlayer.frameReady += OnPreviewFrameReady;"),
+                "VideoEditorSpatialView must subscribe to frameReady");
+            Assert.IsTrue(videoCode.Contains("PolySpatialObjectUtils.SetStreaming("),
+                "VideoEditorSpatialView must mark preview RenderTexture as streaming for PolySpatial");
+            Assert.IsTrue(videoCode.Contains("PolySpatialObjectUtils.MarkDirty("),
+                "VideoEditorSpatialView must mark preview RenderTexture dirty for PolySpatial");
+            var sliderActiveIdx = videoCode.IndexOf("_slider.gameObject.SetActive(true);", System.StringComparison.Ordinal);
+            var prepareIdx = videoCode.IndexOf("_videoPlayer.Prepare();", sliderActiveIdx > 0 ? sliderActiveIdx : 0, System.StringComparison.Ordinal);
+            Assert.IsTrue(sliderActiveIdx >= 0 && prepareIdx > sliderActiveIdx,
+                "VideoEditorSpatialView must activate _slider GameObject before calling _videoPlayer.Prepare()");
+
+            var viewCode = File.ReadAllText("Assets/MirageXR/View/Content/VideoContentView.cs");
+            Assert.IsTrue(viewCode.Contains("videoPlayer.sendFrameReadyEvents = true;"),
+                "VideoContentView must enable sendFrameReadyEvents for PolySpatial frame syncing");
+            Assert.IsTrue(viewCode.Contains("videoPlayer.frameReady += OnVideoFrameReady;"),
+                "VideoContentView must subscribe to frameReady");
+            Assert.IsTrue(viewCode.Contains("PolySpatialObjectUtils.SetStreaming(_renderTexture, true);"),
+                "VideoContentView must mark RenderTexture as streaming for PolySpatial");
+            Assert.IsTrue(viewCode.Contains("PolySpatialObjectUtils.MarkDirty(_renderTexture);"),
+                "VideoContentView must mark RenderTexture dirty for PolySpatial");
         }
 
         [Test]

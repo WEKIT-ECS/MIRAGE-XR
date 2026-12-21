@@ -8,6 +8,9 @@ using UnityEngine;
 using UnityEngine.UI;
 using UnityEngine.Video;
 using UnityEngine.XR.Interaction.Toolkit.UI;
+#if UNITY_VISIONOS
+using Unity.PolySpatial;
+#endif
 
 namespace MirageXR.View
 {
@@ -61,6 +64,7 @@ namespace MirageXR.View
         private bool _isFullscreenDefault;
         private bool _isPrepared;
         private bool _hasPlayedOnce;
+        private long _lastMarkedVideoFrame = -1;
         private float _naturalAspect = 16f / 9f;
         private string _currentVideoFilePath;
         private int _videoRotationDegrees;
@@ -115,12 +119,16 @@ namespace MirageXR.View
             videoPlayer.playOnAwake = false;
             videoPlayer.source = VideoSource.Url;
             videoPlayer.renderMode = VideoRenderMode.RenderTexture;
+            videoPlayer.waitForFirstFrame = true;
+            videoPlayer.sendFrameReadyEvents = true;
             videoPlayer.audioOutputMode = VideoAudioOutputMode.AudioSource;
             videoPlayer.EnableAudioTrack(0, true);
             videoPlayer.SetTargetAudioSource(0, audioSource);
 
             videoPlayer.prepareCompleted -= OnVideoPrepared;
             videoPlayer.prepareCompleted += OnVideoPrepared;
+            videoPlayer.frameReady -= OnVideoFrameReady;
+            videoPlayer.frameReady += OnVideoFrameReady;
             videoPlayer.loopPointReached -= OnLoopPointReached;
             videoPlayer.loopPointReached += OnLoopPointReached;
             videoPlayer.errorReceived -= OnVideoError;
@@ -334,14 +342,34 @@ namespace MirageXR.View
             UpdateColliderAndControlsLayout();
             RebuildCaptionScheduler();
 
+            _lastMarkedVideoFrame = -1;
+            MarkRenderTextureDirty(-1);
+
             // Display frame 0 thumbnail even when AutoPlay is disabled (#1505)
             if (!_autoPlay)
             {
-                vp.frame = 0;
                 vp.StepForward();
             }
             _isPrepared = true;
             UpdateControlIcons();
+        }
+
+        private void MarkRenderTextureDirty(long frameIdx)
+        {
+            if (_renderTexture == null)
+            {
+                return;
+            }
+
+#if UNITY_VISIONOS
+            PolySpatialObjectUtils.MarkDirty(_renderTexture);
+#endif
+            _lastMarkedVideoFrame = frameIdx;
+        }
+
+        private void OnVideoFrameReady(VideoPlayer vp, long frameIdx)
+        {
+            MarkRenderTextureDirty(frameIdx);
         }
 
         private void AllocateRenderTexture(int width, int height)
@@ -357,6 +385,13 @@ namespace MirageXR.View
                 name = $"VideoRT_{width}x{height}"
             };
             _renderTexture.Create();
+            var prevActive = RenderTexture.active;
+            RenderTexture.active = _renderTexture;
+            GL.Clear(true, true, Color.black);
+            RenderTexture.active = prevActive;
+#if UNITY_VISIONOS
+            PolySpatialObjectUtils.SetStreaming(_renderTexture, true);
+#endif
         }
 
         private void ApplyTextureToDisplay()
@@ -667,6 +702,11 @@ namespace MirageXR.View
             if (videoPlayer == null || !_isPrepared)
             {
                 return;
+            }
+
+            if (videoPlayer.frame >= 0 && videoPlayer.frame != _lastMarkedVideoFrame)
+            {
+                MarkRenderTextureDirty(videoPlayer.frame);
             }
 
             if (videoPlayer.length > 0.01)
@@ -1016,6 +1056,7 @@ namespace MirageXR.View
             if (videoPlayer != null)
             {
                 videoPlayer.prepareCompleted -= OnVideoPrepared;
+                videoPlayer.frameReady -= OnVideoFrameReady;
                 videoPlayer.loopPointReached -= OnLoopPointReached;
                 videoPlayer.errorReceived -= OnVideoError;
                 videoPlayer.Stop();

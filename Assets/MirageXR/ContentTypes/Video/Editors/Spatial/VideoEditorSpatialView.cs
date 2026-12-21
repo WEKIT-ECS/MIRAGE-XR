@@ -9,6 +9,9 @@ using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
 using UnityEngine.Video;
+#if UNITY_VISIONOS
+using Unity.PolySpatial;
+#endif
 
 namespace MirageXR
 {
@@ -52,6 +55,8 @@ namespace MirageXR
         private bool _isGeneratingCaption;
         private bool _isSyncingToggles;
         private RenderTexture _runtimeRenderTexture;
+        private long _lastMarkedPreviewFrame = -1;
+        private bool _pendingAutoPlay;
         private float _videoAspect = 16f / 9f;
         private PerspectivePlacementUtility.CapturePose _capturePose;
 
@@ -157,6 +162,14 @@ namespace MirageXR
             {
                 _audioSource.mute = _isMuted;
             }
+            else if (_videoPlayer != null && _videoPlayer.audioOutputMode == VideoAudioOutputMode.AudioSource)
+            {
+                var targetAudio = _videoPlayer.GetTargetAudioSource(0);
+                if (targetAudio != null)
+                {
+                    targetAudio.mute = _isMuted;
+                }
+            }
             if (_videoPlayer != null && _videoPlayer.audioOutputMode == VideoAudioOutputMode.Direct)
             {
                 _videoPlayer.SetDirectAudioMute(0, _isMuted);
@@ -211,14 +224,26 @@ namespace MirageXR
 
         private void Update()
         {
-            if (_videoPlayer != null && _videoPlayer.isPlaying && !_slide && _videoPlayer.frameCount > 0 && _slider != null)
+            if (_videoPlayer == null)
+            {
+                return;
+            }
+
+            if (_videoPlayer.isPlaying && !_slide && _videoPlayer.frameCount > 0 && _slider != null)
             {
                 _slider.value = (float)_videoPlayer.frame / _videoPlayer.frameCount;
+            }
+
+            if (_videoPlayer.isPrepared && _videoPlayer.targetTexture != null &&
+                _videoPlayer.frame >= 0 && _videoPlayer.frame != _lastMarkedPreviewFrame)
+            {
+                MarkPreviewTextureDirty(_videoPlayer.targetTexture, _videoPlayer.frame);
             }
         }
 
         private void Pause()
         {
+            _pendingAutoPlay = false;
             _videoPlayer?.Pause();
             if (_playButton != null) _playButton.gameObject.SetActive(true);
             if (_pauseButton != null) _pauseButton.gameObject.SetActive(false);
@@ -227,7 +252,18 @@ namespace MirageXR
         private void Play()
         {
             UpdatePreviewAudioMute();
-            _videoPlayer?.Play();
+            if (_videoPlayer != null)
+            {
+                if (_videoPlayer.isPrepared)
+                {
+                    _videoPlayer.Play();
+                }
+                else if (!string.IsNullOrEmpty(_videoFilePath) && File.Exists(_videoFilePath))
+                {
+                    _pendingAutoPlay = true;
+                    _videoPlayer.Prepare();
+                }
+            }
             if (_playButton != null) _playButton.gameObject.SetActive(false);
             if (_pauseButton != null) _pauseButton.gameObject.SetActive(true);
         }
@@ -558,7 +594,35 @@ namespace MirageXR
                 autoGenerateMips = false
             };
             _runtimeRenderTexture.Create();
+            var prevActive = RenderTexture.active;
+            RenderTexture.active = _runtimeRenderTexture;
+            GL.Clear(true, true, Color.black);
+            RenderTexture.active = prevActive;
+#if UNITY_VISIONOS
+            PolySpatialObjectUtils.SetStreaming(_runtimeRenderTexture, true);
+#endif
             return _runtimeRenderTexture;
+        }
+
+        private void MarkPreviewTextureDirty(RenderTexture target, long frameIdx)
+        {
+            if (target == null)
+            {
+                return;
+            }
+
+#if UNITY_VISIONOS
+            PolySpatialObjectUtils.MarkDirty(target);
+#endif
+            _lastMarkedPreviewFrame = frameIdx;
+        }
+
+        private void OnPreviewFrameReady(VideoPlayer vp, long frameIdx)
+        {
+            if (vp != null && vp.targetTexture != null)
+            {
+                MarkPreviewTextureDirty(vp.targetTexture, frameIdx);
+            }
         }
 
         private void ReleaseRuntimeRenderTexture()
@@ -610,9 +674,16 @@ namespace MirageXR
                 _videoDisplay.gameObject.SetActive(true);
             }
 
-            if (!vp.isPlaying)
+            _lastMarkedPreviewFrame = -1;
+            MarkPreviewTextureDirty(target, -1);
+
+            if (_pendingAutoPlay)
             {
-                vp.frame = 0;
+                _pendingAutoPlay = false;
+                Play();
+            }
+            else if (!vp.isPlaying)
+            {
                 vp.StepForward();
             }
         }
@@ -630,29 +701,47 @@ namespace MirageXR
                 return;
             }
 
-            var target = renderTex != null
-                ? renderTex
-                : EnsurePreviewRenderTexture(MaxPreviewRenderTextureDimension, 720);
+            _lastMarkedPreviewFrame = -1;
+            _pendingAutoPlay = false;
 
-            _videoPlayer.prepareCompleted -= OnPreviewVideoPrepared;
-            _videoPlayer.prepareCompleted += OnPreviewVideoPrepared;
-            _videoPlayer.renderMode = VideoRenderMode.RenderTexture;
-            _videoPlayer.url = videoPath;
-            _videoPlayer.targetTexture = target;
-            if (_videoDisplay != null)
-            {
-                _videoDisplay.texture = target;
-                _videoDisplay.gameObject.SetActive(true);
-            }
-
-            UpdatePreviewAudioMute();
-            if (_playButton != null) _playButton.gameObject.SetActive(true);
-            if (_pauseButton != null) _pauseButton.gameObject.SetActive(false);
             if (_slider != null)
             {
                 _slider.gameObject.SetActive(true);
                 _slider.value = 0;
             }
+
+            if (!_videoPlayer.gameObject.activeSelf)
+            {
+                _videoPlayer.gameObject.SetActive(true);
+            }
+
+            _videoPlayer.Stop();
+            _videoPlayer.source = VideoSource.Url;
+            _videoPlayer.renderMode = VideoRenderMode.RenderTexture;
+            _videoPlayer.waitForFirstFrame = true;
+            _videoPlayer.sendFrameReadyEvents = true;
+            _videoPlayer.prepareCompleted -= OnPreviewVideoPrepared;
+            _videoPlayer.prepareCompleted += OnPreviewVideoPrepared;
+            _videoPlayer.frameReady -= OnPreviewFrameReady;
+            _videoPlayer.frameReady += OnPreviewFrameReady;
+
+            if (renderTex != null)
+            {
+#if UNITY_VISIONOS
+                PolySpatialObjectUtils.SetStreaming(renderTex, true);
+#endif
+                _videoPlayer.targetTexture = renderTex;
+                if (_videoDisplay != null)
+                {
+                    _videoDisplay.texture = renderTex;
+                    _videoDisplay.gameObject.SetActive(true);
+                }
+            }
+
+            _videoPlayer.url = videoPath;
+            UpdatePreviewAudioMute();
+            if (_playButton != null) _playButton.gameObject.SetActive(true);
+            if (_pauseButton != null) _pauseButton.gameObject.SetActive(false);
 
             _videoPlayer.Prepare();
         }
@@ -695,9 +784,13 @@ namespace MirageXR
 
         private void ClearVideoPreview()
         {
+            _lastMarkedPreviewFrame = -1;
+            _pendingAutoPlay = false;
+
             if (_videoPlayer != null)
             {
                 _videoPlayer.prepareCompleted -= OnPreviewVideoPrepared;
+                _videoPlayer.frameReady -= OnPreviewFrameReady;
                 _videoPlayer.Stop();
                 _videoPlayer.targetTexture = null;
             }

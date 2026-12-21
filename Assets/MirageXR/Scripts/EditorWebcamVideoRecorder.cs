@@ -9,6 +9,9 @@ using TMPro;
 using UnityEditor;
 using UnityEngine;
 using UnityEngine.UI;
+#if UNITY_VISIONOS
+using Unity.PolySpatial;
+#endif
 
 namespace MirageXR
 {
@@ -259,7 +262,7 @@ namespace MirageXR
 
             if (!_pipelineStarted)
             {
-                if (_webcam.width > 16)
+                if (_webcam.width > 16 && _webcam.didUpdateThisFrame)
                 {
                     UpdatePreviewOrientation();
                     if (!StartEncodingPipeline(_webcam.width, _webcam.height))
@@ -330,12 +333,15 @@ namespace MirageXR
             _renderTexture = new RenderTexture(_width, _height, 0, RenderTextureFormat.ARGB32, rtReadWrite);
             _renderTexture.Create();
             _readbackTexture = new Texture2D(_width, _height, TextureFormat.RGBA32, false);
+#if UNITY_VISIONOS
+            PolySpatialObjectUtils.SetStreaming(_readbackTexture, true);
+#endif
             if (_previewImage != null)
             {
                 _previewImage.texture = _readbackTexture;
             }
 
-            var args = $"-y -use_wallclock_as_timestamps 1 -f rawvideo -pix_fmt rgba -s {_width}x{_height} -i pipe:0 -vf vflip -c:v libx264 -preset ultrafast -pix_fmt yuv420p -movflags +faststart \"{_tempVideoPath}\"";
+            var args = $"-y -use_wallclock_as_timestamps 1 -f rawvideo -pix_fmt rgba -s {_width}x{_height} -i pipe:0 -vf vflip -c:v libx264 -preset ultrafast -pix_fmt yuv420p -colorspace bt709 -color_primaries bt709 -color_trc bt709 -movflags +faststart \"{_tempVideoPath}\"";
             var psi = new ProcessStartInfo
             {
                 FileName = ffmpegPath,
@@ -439,6 +445,9 @@ namespace MirageXR
             RenderTexture.active = _renderTexture;
             _readbackTexture.ReadPixels(new Rect(0, 0, _width, _height), 0, 0);
             _readbackTexture.Apply(false);
+#if UNITY_VISIONOS
+            PolySpatialObjectUtils.MarkDirty(_readbackTexture);
+#endif
             RenderTexture.active = prevActive;
 
             if (_previewImage != null && !_previewImage.enabled)
