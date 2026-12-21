@@ -234,7 +234,7 @@ namespace MirageXR
                     }
                 }
 
-                if (_unityPlayModeInput is Behaviour behaviour && behaviour.enabled && _isMetalModeField != null)
+                if (_unityPlayModeInput is UnityEngine.Behaviour behaviour && behaviour.enabled && _isMetalModeField != null)
                 {
                     return !(bool)_isMetalModeField.GetValue(_unityPlayModeInput);
                 }
