@@ -954,7 +954,7 @@ RectTransform:
   m_ConstrainProportionsScale: 0
   m_Children:
   - {fileID: 8411511939146056396}
-  m_Father: {fileID: 179917801677576268}
+  m_Father: {fileID: 960020002}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0, y: 0}
   m_AnchorMax: {x: 0, y: 0}
@@ -5042,7 +5042,7 @@ RectTransform:
   m_ConstrainProportionsScale: 0
   m_Children:
   - {fileID: 8381607878937740383}
-  m_Father: {fileID: 179917801677576268}
+  m_Father: {fileID: 960020002}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0, y: 0}
   m_AnchorMax: {x: 0, y: 0}
@@ -6452,7 +6452,7 @@ RectTransform:
   m_ConstrainProportionsScale: 0
   m_Children:
   - {fileID: 391431762050721968}
-  m_Father: {fileID: 179917801677576268}
+  m_Father: {fileID: 960020002}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0, y: 0}
   m_AnchorMax: {x: 0, y: 0}
@@ -8011,6 +8011,7 @@ RectTransform:
   - {fileID: 4733545003085076754}
   - {fileID: 6498785863836940020}
   - {fileID: 6143173334131021692}
+  - {fileID: 960010002}
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0.5, y: 0.5}
@@ -8069,6 +8070,9 @@ MonoBehaviour:
   _topContainerPlayAudio: {fileID: 1754728174288739490}
   _captionInputField: {fileID: 910010016}
   _btnGenerateCaption: {fileID: 910010020}
+  _AugmentationSettingsPanel: {fileID: 3016556238573114298}
+  _btnAddCaption: {fileID: 910010020}
+  _captionSubdialogue: {fileID: 960010003}
   _audioSource: {fileID: 3583137868592601859}
 --- !u!114 &8932740852216688900
 MonoBehaviour:
@@ -8983,15 +8987,168 @@ PrefabInstance:
       propertyPath: m_AnchoredPosition.y
       value: -150
       objectReference: {fileID: 0}
+    - target: {fileID: 6363539413214543638, guid: bc97b3b1f2e3d7349948bf6d554f8f3c,
+        type: 3}
+      propertyPath: m_IsActive
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 2959797599853068149, guid: bc97b3b1f2e3d7349948bf6d554f8f3c,
+        type: 3}
+      propertyPath: m_IsActive
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 8525868802292756825, guid: bc97b3b1f2e3d7349948bf6d554f8f3c,
+        type: 3}
+      propertyPath: m_IsActive
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 3196403248987388608, guid: bc97b3b1f2e3d7349948bf6d554f8f3c,
+        type: 3}
+      propertyPath: m_ChildAlignment
+      value: 1
+      objectReference: {fileID: 0}
+    - target: {fileID: 3196403248987388608, guid: bc97b3b1f2e3d7349948bf6d554f8f3c,
+        type: 3}
+      propertyPath: m_Padding.m_Top
+      value: 10
+      objectReference: {fileID: 0}
+    - target: {fileID: 3196403248987388608, guid: bc97b3b1f2e3d7349948bf6d554f8f3c,
+        type: 3}
+      propertyPath: m_ChildForceExpandHeight
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 5304243868535670987, guid: bc97b3b1f2e3d7349948bf6d554f8f3c,
+        type: 3}
+      propertyPath: m_SizeDelta.y
+      value: 310
+      objectReference: {fileID: 0}
     m_RemovedComponents: []
     m_RemovedGameObjects: []
-    m_AddedGameObjects: []
+    m_AddedGameObjects:
+    - targetCorrespondingSourceObject: {fileID: 7299622514244303167, guid: bc97b3b1f2e3d7349948bf6d554f8f3c,
+        type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 960020002}
     m_AddedComponents:
     - targetCorrespondingSourceObject: {fileID: 4302617976571928481, guid: bc97b3b1f2e3d7349948bf6d554f8f3c,
         type: 3}
       insertIndex: -1
       addedObject: {fileID: 6937858050583708874}
   m_SourcePrefab: {fileID: 100100000, guid: bc97b3b1f2e3d7349948bf6d554f8f3c, type: 3}
+--- !u!224 &960020004 stripped
+RectTransform:
+  m_CorrespondingSourceObject: {fileID: 7299622514244303167, guid: bc97b3b1f2e3d7349948bf6d554f8f3c,
+    type: 3}
+  m_PrefabInstance: {fileID: 1326606590188719131}
+  m_PrefabAsset: {fileID: 0}
+--- !u!1 &960020001
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 960020002}
+  - component: {fileID: 960020003}
+  m_Layer: 5
+  m_Name: AudioSettingsGroup
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!224 &960020002
+RectTransform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 960020001}
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children:
+  - {fileID: 7434586699603565472}
+  - {fileID: 4540079233908033062}
+  - {fileID: 5748926808597404022}
+  m_Father: {fileID: 960020004}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+  m_AnchorMin: {x: 0.5, y: 0.5}
+  m_AnchorMax: {x: 0.5, y: 0.5}
+  m_AnchoredPosition: {x: 0, y: 0}
+  m_SizeDelta: {x: 420, y: 200}
+  m_Pivot: {x: 0.5, y: 0.5}
+--- !u!114 &960020003
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 960020001}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 59f8146938fff824cb5fd77236b75775, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: UnityEngine.UI::UnityEngine.UI.VerticalLayoutGroup
+  m_Padding:
+    m_Left: 0
+    m_Right: 0
+    m_Top: 0
+    m_Bottom: 0
+  m_ChildAlignment: 1
+  m_Spacing: 10
+  m_ChildForceExpandWidth: 1
+  m_ChildForceExpandHeight: 0
+  m_ChildControlWidth: 1
+  m_ChildControlHeight: 0
+  m_ChildScaleWidth: 0
+  m_ChildScaleHeight: 0
+  m_ReverseArrangement: 0
+--- !u!1001 &960010001
+PrefabInstance:
+  m_ObjectHideFlags: 0
+  serializedVersion: 2
+  m_Modification:
+    serializedVersion: 3
+    m_TransformParent: {fileID: 8371701705238998909}
+    m_Modifications:
+    - target: {fileID: 100001, guid: c8a1f3e24b5d49a08c7e6d5f4a3b2c10, type: 3}
+      propertyPath: m_IsActive
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 100002, guid: c8a1f3e24b5d49a08c7e6d5f4a3b2c10, type: 3}
+      propertyPath: m_AnchoredPosition.x
+      value: 500
+      objectReference: {fileID: 0}
+    - target: {fileID: 100002, guid: c8a1f3e24b5d49a08c7e6d5f4a3b2c10, type: 3}
+      propertyPath: m_AnchoredPosition.y
+      value: 0
+      objectReference: {fileID: 0}
+    m_RemovedComponents: []
+    m_RemovedGameObjects: []
+    m_AddedGameObjects: []
+    m_AddedComponents: []
+  m_SourcePrefab: {fileID: 100100000, guid: c8a1f3e24b5d49a08c7e6d5f4a3b2c10, type: 3}
+--- !u!224 &960010002 stripped
+RectTransform:
+  m_CorrespondingSourceObject: {fileID: 100002, guid: c8a1f3e24b5d49a08c7e6d5f4a3b2c10,
+    type: 3}
+  m_PrefabInstance: {fileID: 960010001}
+  m_PrefabAsset: {fileID: 0}
+--- !u!114 &960010003 stripped
+MonoBehaviour:
+  m_CorrespondingSourceObject: {fileID: 100003, guid: c8a1f3e24b5d49a08c7e6d5f4a3b2c10,
+    type: 3}
+  m_PrefabInstance: {fileID: 960010001}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: d4e5f6a7b8c9401293847566a1b2c3d4, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
 --- !u!1 &3016556238573114298 stripped
 GameObject:
   m_CorrespondingSourceObject: {fileID: 4302617976571928481, guid: bc97b3b1f2e3d7349948bf6d554f8f3c,
@@ -14185,7 +14342,7 @@ PrefabInstance:
     - target: {fileID: 1460528997602582061, guid: 6c89658018cb6b54cb9c4c9c38d167c2,
         type: 3}
       propertyPath: m_text
-      value: Sound settings
+      value: Captions
       objectReference: {fileID: 0}
     - target: {fileID: 1460528997602582061, guid: 6c89658018cb6b54cb9c4c9c38d167c2,
         type: 3}
@@ -14355,18 +14512,6 @@ PrefabInstance:
     m_RemovedComponents: []
     m_RemovedGameObjects: []
     m_AddedGameObjects:
-    - targetCorrespondingSourceObject: {fileID: 8177160456491938557, guid: 6c89658018cb6b54cb9c4c9c38d167c2,
-        type: 3}
-      insertIndex: -1
-      addedObject: {fileID: 7434586699603565472}
-    - targetCorrespondingSourceObject: {fileID: 8177160456491938557, guid: 6c89658018cb6b54cb9c4c9c38d167c2,
-        type: 3}
-      insertIndex: -1
-      addedObject: {fileID: 4540079233908033062}
-    - targetCorrespondingSourceObject: {fileID: 8177160456491938557, guid: 6c89658018cb6b54cb9c4c9c38d167c2,
-        type: 3}
-      insertIndex: -1
-      addedObject: {fileID: 5748926808597404022}
     - targetCorrespondingSourceObject: {fileID: 8177160456491938557, guid: 6c89658018cb6b54cb9c4c9c38d167c2,
         type: 3}
       insertIndex: -1
@@ -14780,7 +14925,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!224 &910010002
 RectTransform:
   m_ObjectHideFlags: 0
@@ -15455,9 +15600,7 @@ PrefabInstance:
     - target: {fileID: 7435491141616016212, guid: de3834e81f16b4244a22a47233a0a25a,
         type: 3}
       propertyPath: m_text
-      value: 'Generate captions
-
-'
+      value: Add caption
       objectReference: {fileID: 0}
     - target: {fileID: 7435491141616016212, guid: de3834e81f16b4244a22a47233a0a25a,
         type: 3}

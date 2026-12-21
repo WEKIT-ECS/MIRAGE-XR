@@ -66,6 +66,9 @@ public class AudioEditorSpatialView : EditorSpatialView
     [Header("Captions")]
     [SerializeField] private TMP_InputField _captionInputField;
     [SerializeField] private Button _btnGenerateCaption;
+    [SerializeField] private GameObject _AugmentationSettingsPanel;
+    [SerializeField] private Button _btnAddCaption;
+    [SerializeField] private SpatialCaptionSubdialogue _captionSubdialogue;
     [Space]
     [SerializeField] private AudioSource _audioSource;
 
@@ -100,7 +103,11 @@ public class AudioEditorSpatialView : EditorSpatialView
         _topContainerPlayAudio.SetActive(false); 
         _panelRecordControls.SetActive(false);
 
-        _btnAudioSettings.onClick.AddListener(OnOpenAudioSettings);
+        if (_btnAudioSettings != null)
+        {
+            _btnAudioSettings.onClick.AddListener(OpenSettings);
+        }
+        WireSettingsCloseButton();
         _btnMicRecording.onClick.AddListener(OnOpenRecordControlsPanel);
         _btnMicReRecording.onClick.AddListener(OnOpenRecordControlsPanel);
         _btnDeviceFolder.onClick.AddListener(OnOpenDeviceFolder);
@@ -134,9 +141,17 @@ public class AudioEditorSpatialView : EditorSpatialView
             _captionInputField.onValueChanged.AddListener(val => _caption = val);
         }
 
-        if (_btnGenerateCaption != null)
+        if (_btnAddCaption != null)
+        {
+            _btnAddCaption.onClick.AddListener(OpenCaptionSubdialogue);
+        }
+        else if (_btnGenerateCaption != null)
         {
             _btnGenerateCaption.onClick.AddListener(() => GenerateCaptionAsync().Forget());
+        }
+        if (_captionSubdialogue != null)
+        {
+            _captionSubdialogue.Configure(GenerateCaptionTextAsync, updated => _caption = updated ?? string.Empty);
         }
         
         _audioFileType = new[] { NativeFilePicker.ConvertExtensionToFileType(AUDIO_FILE_EXTENSION_WAV),
@@ -507,17 +522,69 @@ public class AudioEditorSpatialView : EditorSpatialView
         }
     }
 
+    private void WireSettingsCloseButton()
+    {
+        if (_AugmentationSettingsPanel == null)
+        {
+            return;
+        }
+
+        var closeTransform = _AugmentationSettingsPanel.transform.Find("MainPanel/Screen/Header/Button_Round_Simple_Spatial_Close");
+        var closeButton = closeTransform != null ? closeTransform.GetComponent<Button>() : null;
+        if (closeButton != null)
+        {
+            closeButton.onClick.RemoveListener(CloseSettings);
+            closeButton.onClick.AddListener(CloseSettings);
+        }
+    }
+
+    private void OpenSettings()
+    {
+        _captionSubdialogue?.Close();
+        if (_AugmentationSettingsPanel != null)
+        {
+            _AugmentationSettingsPanel.SetActive(true);
+        }
+    }
+
+    private void CloseSettings()
+    {
+        if (_AugmentationSettingsPanel != null)
+        {
+            _AugmentationSettingsPanel.SetActive(false);
+        }
+    }
+
+    private void OpenCaptionSubdialogue()
+    {
+        CloseSettings();
+        _captionSubdialogue?.Open(_caption);
+    }
+
     private async UniTaskVoid GenerateCaptionAsync()
+    {
+        var generated = await GenerateCaptionTextAsync();
+        if (!string.IsNullOrWhiteSpace(generated))
+        {
+            _caption = generated;
+            if (_captionInputField != null)
+            {
+                _captionInputField.text = _caption;
+            }
+        }
+    }
+
+    private async UniTask<string> GenerateCaptionTextAsync()
     {
         if (_isGeneratingCaption)
         {
-            return;
+            return null;
         }
 
         if (_audioClip == null)
         {
             Toast.Instance?.Show("Record or pick audio first.");
-            return;
+            return null;
         }
 
         _isGeneratingCaption = true;
@@ -531,14 +598,14 @@ public class AudioEditorSpatialView : EditorSpatialView
             if (aiManager == null)
             {
                 CaptionGenerationUiHelper.ShowError("Caption Generation Failed", "AI service is not available.", null);
-                return;
+                return null;
             }
 
             await SaveLoadAudioUtilities.SaveAsync(tempWavPath, _audioClip);
             if (!File.Exists(tempWavPath))
             {
                 CaptionGenerationUiHelper.ShowError("Caption Generation Failed", "Could not export audio for caption generation.", null);
-                return;
+                return null;
             }
 
             var bytes = await File.ReadAllBytesAsync(tempWavPath);
@@ -547,21 +614,17 @@ public class AudioEditorSpatialView : EditorSpatialView
 
             if (!string.IsNullOrWhiteSpace(transcript))
             {
-                _caption = transcript.Trim();
-                if (_captionInputField != null)
-                {
-                    _captionInputField.text = _caption;
-                }
+                return transcript.Trim();
             }
-            else
-            {
-                CaptionGenerationUiHelper.ShowError("Caption Generation Failed", "Could not generate captions for this audio.", aiManager);
-            }
+
+            CaptionGenerationUiHelper.ShowError("Caption Generation Failed", "Could not generate captions for this audio.", aiManager);
+            return null;
         }
         catch (Exception ex)
         {
             AppLog.LogError($"[AudioEditorSpatialView] Failed generating audio caption: {ex.Message}");
             CaptionGenerationUiHelper.ShowError("Caption Generation Failed", "Failed generating audio captions.", aiManager, ex);
+            return null;
         }
         finally
         {
@@ -618,7 +681,9 @@ public class AudioEditorSpatialView : EditorSpatialView
             _audioContent.ContentData.Is3dSound = _toggle3D.isOn;
             _audioContent.ContentData.IsLooped = _toggleLoop.isOn;
             _audioContent.ContentData.SoundRange = Mathf.Clamp(_currentRangeValue, MIN_RANGE, MAX_RANGE);
-            var caption = _captionInputField != null ? _captionInputField.text : _caption;
+            var caption = _captionSubdialogue != null
+                ? _caption
+                : (_captionInputField != null ? _captionInputField.text : _caption);
             _audioContent.ContentData.Caption = string.IsNullOrWhiteSpace(caption) ? null : caption.Trim();
 
             if (IsContentUpdate && prevLocation != null)

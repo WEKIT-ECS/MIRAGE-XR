@@ -20,6 +20,8 @@ namespace MirageXR
         [SerializeField] private Button _btnCaptureVideo;
         [SerializeField] private Button _btnOpenGallery;
         [SerializeField] private Button _btnGenerateCaption;
+        [SerializeField] private Button _btnAddCaption;
+        [SerializeField] private SpatialCaptionSubdialogue _captionSubdialogue;
         [SerializeField] private Button _btnSettings;
         [SerializeField] private Button _playButton;
         [SerializeField] private Button _pauseButton;
@@ -79,8 +81,20 @@ namespace MirageXR
 
             if (_btnCaptureVideo != null) _btnCaptureVideo.onClick.AddListener(OnStartRecordingVideo);
             if (_btnOpenGallery != null) _btnOpenGallery.onClick.AddListener(OpenGallery);
-            if (_btnGenerateCaption != null) _btnGenerateCaption.onClick.AddListener(() => GenerateCaptionAsync().Forget());
+            if (_btnAddCaption != null)
+            {
+                _btnAddCaption.onClick.AddListener(OpenCaptionSubdialogue);
+            }
+            else if (_btnGenerateCaption != null)
+            {
+                _btnGenerateCaption.onClick.AddListener(() => GenerateCaptionAsync().Forget());
+            }
+            if (_captionSubdialogue != null)
+            {
+                _captionSubdialogue.Configure(GenerateCaptionTextAsync, updated => _caption = updated ?? string.Empty);
+            }
             if (_btnSettings != null) _btnSettings.onClick.AddListener(OpenSettings);
+            WireSettingsCloseButton();
             if (_playButton != null) _playButton.onClick.AddListener(Play);
             if (_pauseButton != null) _pauseButton.onClick.AddListener(Pause);
 
@@ -187,25 +201,69 @@ namespace MirageXR
             if (_pauseButton != null) _pauseButton.gameObject.SetActive(true);
         }
 
+        private void WireSettingsCloseButton()
+        {
+            if (_AugmentationSettingsPanel == null)
+            {
+                return;
+            }
+
+            var closeTransform = _AugmentationSettingsPanel.transform.Find("MainPanel/Screen/Header/Button_Round_Simple_Spatial_Close");
+            var closeButton = closeTransform != null ? closeTransform.GetComponent<Button>() : null;
+            if (closeButton != null)
+            {
+                closeButton.onClick.RemoveListener(CloseSettings);
+                closeButton.onClick.AddListener(CloseSettings);
+            }
+        }
+
         private void OpenSettings()
         {
+            _captionSubdialogue?.Close();
             if (_AugmentationSettingsPanel != null)
             {
                 _AugmentationSettingsPanel.SetActive(true);
             }
         }
 
+        private void CloseSettings()
+        {
+            if (_AugmentationSettingsPanel != null)
+            {
+                _AugmentationSettingsPanel.SetActive(false);
+            }
+        }
+
+        private void OpenCaptionSubdialogue()
+        {
+            CloseSettings();
+            _captionSubdialogue?.Open(_caption);
+        }
+
         private async UniTaskVoid GenerateCaptionAsync()
+        {
+            var generated = await GenerateCaptionTextAsync();
+            if (!string.IsNullOrWhiteSpace(generated))
+            {
+                _caption = generated;
+                if (_captionInputField != null)
+                {
+                    _captionInputField.text = _caption;
+                }
+            }
+        }
+
+        private async UniTask<string> GenerateCaptionTextAsync()
         {
             if (_isGeneratingCaption)
             {
-                return;
+                return null;
             }
 
             if (string.IsNullOrEmpty(_videoFilePath) || !File.Exists(_videoFilePath))
             {
                 Toast.Instance?.Show("Record or pick a video first.");
-                return;
+                return null;
             }
 
             _isGeneratingCaption = true;
@@ -219,7 +277,7 @@ namespace MirageXR
                 if (aiManager == null)
                 {
                     CaptionGenerationUiHelper.ShowError("Caption Generation Failed", "AI service is not available.", null);
-                    return;
+                    return null;
                 }
 
                 var sttModel = aiManager.GetSttModels()?.FirstOrDefault()?.ApiName ?? "openai";
@@ -229,21 +287,17 @@ namespace MirageXR
 
                 if (!string.IsNullOrWhiteSpace(transcript))
                 {
-                    _caption = transcript.Trim();
-                    if (_captionInputField != null)
-                    {
-                        _captionInputField.text = _caption;
-                    }
+                    return transcript.Trim();
                 }
-                else
-                {
-                    CaptionGenerationUiHelper.ShowError("Caption Generation Failed", "Could not generate captions for this video.", aiManager);
-                }
+
+                CaptionGenerationUiHelper.ShowError("Caption Generation Failed", "Could not generate captions for this video.", aiManager);
+                return null;
             }
             catch (Exception ex)
             {
                 AppLog.LogError($"[VideoEditorSpatialView] Failed generating video caption: {ex.Message}");
                 CaptionGenerationUiHelper.ShowError("Caption Generation Failed", "Failed generating video captions.", aiManager, ex);
+                return null;
             }
             finally
             {
@@ -299,7 +353,9 @@ namespace MirageXR
                 _videoContent.ContentData.IsFullscreen = _isFullscreen;
                 _videoContent.ContentData.IsBillboarded = _isBillboarded && !_isPerspectivePlaced;
                 _videoContent.ContentData.IsPerspectivePlaced = _isPerspectivePlaced;
-                var caption = _captionInputField != null ? _captionInputField.text : _caption;
+                var caption = _captionSubdialogue != null
+                    ? _caption
+                    : (_captionInputField != null ? _captionInputField.text : _caption);
                 _videoContent.ContentData.Caption = string.IsNullOrWhiteSpace(caption) ? null : caption.Trim();
 
                 if (shouldUploadNewFile)

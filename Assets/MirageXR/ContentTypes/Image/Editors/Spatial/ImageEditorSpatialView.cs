@@ -21,6 +21,8 @@ public class ImageEditorSpatialView : EditorSpatialView
     [SerializeField] private Button _btnCaptureImage;
     [SerializeField] private Button _btnOpenGallery;
     [SerializeField] private Button _btnGenerateCaption;
+    [SerializeField] private Button _btnAddCaption;
+    [SerializeField] private SpatialCaptionSubdialogue _captionSubdialogue;
     [SerializeField] private Button _btnSettings;
     [SerializeField] private TMP_InputField _captionInputField;
     [Header("Image Settings Toggles")]
@@ -68,8 +70,20 @@ public class ImageEditorSpatialView : EditorSpatialView
         UpdateView();
         if (_btnCaptureImage != null) _btnCaptureImage.onClick.AddListener(OnCaptureImage);
         if (_btnOpenGallery != null) _btnOpenGallery.onClick.AddListener(OpenGallery);
-        if (_btnGenerateCaption != null) _btnGenerateCaption.onClick.AddListener(() => GenerateCaptionAsync().Forget());
+        if (_btnAddCaption != null)
+        {
+            _btnAddCaption.onClick.AddListener(OpenCaptionSubdialogue);
+        }
+        else if (_btnGenerateCaption != null)
+        {
+            _btnGenerateCaption.onClick.AddListener(() => GenerateCaptionAsync().Forget());
+        }
+        if (_captionSubdialogue != null)
+        {
+            _captionSubdialogue.Configure(GenerateCaptionTextAsync, updated => _text = updated ?? string.Empty);
+        }
         if (_btnSettings != null) _btnSettings.onClick.AddListener(OpenSettings);
+        WireSettingsCloseButton();
     }
 
     private static void SetToggleWithoutNotify(Toggle toggle, bool value)
@@ -114,25 +128,69 @@ public class ImageEditorSpatialView : EditorSpatialView
         }
     }
 
+    private void WireSettingsCloseButton()
+    {
+        if (_AugmentationSettingsPanel == null)
+        {
+            return;
+        }
+
+        var closeTransform = _AugmentationSettingsPanel.transform.Find("MainPanel/Screen/Header/Button_Round_Simple_Spatial_Close");
+        var closeButton = closeTransform != null ? closeTransform.GetComponent<Button>() : null;
+        if (closeButton != null)
+        {
+            closeButton.onClick.RemoveListener(CloseSettings);
+            closeButton.onClick.AddListener(CloseSettings);
+        }
+    }
+
     private void OpenSettings()
     {
+        _captionSubdialogue?.Close();
         if (_AugmentationSettingsPanel != null)
         {
             _AugmentationSettingsPanel.SetActive(true);
         }
     }
 
+    private void CloseSettings()
+    {
+        if (_AugmentationSettingsPanel != null)
+        {
+            _AugmentationSettingsPanel.SetActive(false);
+        }
+    }
+
+    private void OpenCaptionSubdialogue()
+    {
+        CloseSettings();
+        _captionSubdialogue?.Open(_text);
+    }
+
     private async UniTaskVoid GenerateCaptionAsync()
+    {
+        var generated = await GenerateCaptionTextAsync();
+        if (!string.IsNullOrWhiteSpace(generated))
+        {
+            _text = generated;
+            if (_captionInputField != null)
+            {
+                _captionInputField.text = _text;
+            }
+        }
+    }
+
+    private async UniTask<string> GenerateCaptionTextAsync()
     {
         if (_isGeneratingCaption)
         {
-            return;
+            return null;
         }
 
         if (_capturedImage == null)
         {
             Toast.Instance?.Show("Please take or pick an image first.");
-            return;
+            return null;
         }
 
         _isGeneratingCaption = true;
@@ -146,27 +204,23 @@ public class ImageEditorSpatialView : EditorSpatialView
             if (aiManager == null)
             {
                 CaptionGenerationUiHelper.ShowError("Caption Generation Failed", "AI service is not available.", null);
-                return;
+                return null;
             }
 
             var generated = await aiManager.GenerateImageCaptionAsync(_capturedImage);
             if (!string.IsNullOrWhiteSpace(generated))
             {
-                _text = generated.Trim();
-                if (_captionInputField != null)
-                {
-                    _captionInputField.text = _text;
-                }
+                return generated.Trim();
             }
-            else
-            {
-                CaptionGenerationUiHelper.ShowError("Caption Generation Failed", "Could not generate caption. The server endpoint may be unavailable.", aiManager);
-            }
+
+            CaptionGenerationUiHelper.ShowError("Caption Generation Failed", "Could not generate caption. The server endpoint may be unavailable.", aiManager);
+            return null;
         }
         catch (Exception ex)
         {
             AppLog.LogError($"[ImageEditorSpatialView] Failed generating image caption: {ex.Message}");
             CaptionGenerationUiHelper.ShowError("Caption Generation Failed", "Failed generating image caption.", aiManager, ex);
+            return null;
         }
         finally
         {
@@ -215,7 +269,9 @@ public class ImageEditorSpatialView : EditorSpatialView
             _imageContent = CreateContent<ImageContentData>(ContentType.Image);
             _imageContent.ContentData.IsBillboarded = _isBillboarded && !_isPerspectivePlaced;
             _imageContent.ContentData.IsPerspectivePlaced = _isPerspectivePlaced;
-            var captionText = _captionInputField != null ? _captionInputField.text : _text;
+            var captionText = _captionSubdialogue != null
+                ? _text
+                : (_captionInputField != null ? _captionInputField.text : _text);
             _imageContent.ContentData.Text = string.IsNullOrWhiteSpace(captionText) ? null : captionText.Trim();
 
             var aspect = _capturedImage != null

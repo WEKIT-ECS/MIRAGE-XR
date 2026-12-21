@@ -659,6 +659,9 @@ namespace MirageXR.UnitTests
             var audioPrefab = File.ReadAllText("Assets/MirageXR/ContentTypes/Audio/Editors/Spatial/AudioEditor_Spatial.prefab");
             Assert.IsTrue(audioPrefab.Contains("_captionInputField: {fileID: "), "AudioEditor_Spatial.prefab missing _captionInputField");
             Assert.IsTrue(audioPrefab.Contains("_btnGenerateCaption: {fileID: "), "AudioEditor_Spatial.prefab missing _btnGenerateCaption");
+            Assert.IsTrue(audioPrefab.Contains("_btnAddCaption: {fileID: "), "AudioEditor_Spatial.prefab missing _btnAddCaption");
+            Assert.IsTrue(audioPrefab.Contains("_captionSubdialogue: {fileID: "), "AudioEditor_Spatial.prefab missing _captionSubdialogue");
+            Assert.IsTrue(audioPrefab.Contains("_AugmentationSettingsPanel: {fileID: "), "AudioEditor_Spatial.prefab missing _AugmentationSettingsPanel");
 
             var videoCode = File.ReadAllText("Assets/MirageXR/ContentTypes/Video/Editors/Spatial/VideoEditorSpatialView.cs");
             Assert.IsTrue(videoCode.Contains("IsFullscreen = _isFullscreen;"), "VideoEditorSpatialView must preserve _isFullscreen");
@@ -667,6 +670,12 @@ namespace MirageXR.UnitTests
 
             var videoPrefab = File.ReadAllText("Assets/MirageXR/ContentTypes/Video/Editors/Spatial/VideoEditorSpatial.prefab");
             Assert.IsTrue(videoPrefab.Contains("_toggleFullscreen: {fileID: "), "VideoEditorSpatial.prefab missing _toggleFullscreen");
+            Assert.IsTrue(videoPrefab.Contains("_btnAddCaption: {fileID: "), "VideoEditorSpatial.prefab missing _btnAddCaption");
+            Assert.IsTrue(videoPrefab.Contains("_captionSubdialogue: {fileID: "), "VideoEditorSpatial.prefab missing _captionSubdialogue");
+
+            var imagePrefab = File.ReadAllText("Assets/MirageXR/ContentTypes/Image/Editors/Spatial/ImageEditorSpatial_v2.prefab");
+            Assert.IsTrue(imagePrefab.Contains("_btnAddCaption: {fileID: "), "ImageEditorSpatial_v2.prefab missing _btnAddCaption");
+            Assert.IsTrue(imagePrefab.Contains("_captionSubdialogue: {fileID: "), "ImageEditorSpatial_v2.prefab missing _captionSubdialogue");
 
             var videoViewCode = File.ReadAllText("Assets/MirageXR/View/Content/VideoContentView.cs");
             Assert.IsTrue(videoViewCode.Contains("UpdateSpatialFullscreenPose"), "VideoContentView must position Spatial fullscreen in front of camera");
@@ -868,6 +877,89 @@ namespace MirageXR.UnitTests
             var stepsCode = File.ReadAllText("Assets/MirageXR/Scripts/UI/NewUI/StepsListView_v2.cs");
             Assert.IsTrue(stepsCode.Contains("OnActivityUpdated += OnActivityDataUpdated"));
             Assert.IsTrue(stepsCode.Contains("SetThumbnailPanelVisible(false);"));
+        }
+
+        [Test]
+        public void SpatialSubdialogues_Settings_AndCalibrationRename_AreWired()
+        {
+            var captionSubdialoguePath = "Assets/MirageXR/Utility.UiKit/Prefabs/UI_KIT_Spatial/SpatialCaptionSubdialogue.prefab";
+            Assert.IsTrue(File.Exists(captionSubdialoguePath), "SpatialCaptionSubdialogue.prefab must exist");
+            var captionSubdialogue = File.ReadAllText(captionSubdialoguePath);
+            Assert.IsTrue(System.Text.RegularExpressions.Regex.IsMatch(captionSubdialogue, @"propertyPath: m_text\s*value: Edit Captions"),
+                "SpatialCaptionSubdialogue.prefab must have title 'Edit Captions'");
+            var generateIdx = captionSubdialogue.IndexOf("value: Generate", System.StringComparison.Ordinal);
+            var doneIdx = captionSubdialogue.IndexOf("value: Done", System.StringComparison.Ordinal);
+            Assert.IsTrue(generateIdx >= 0 && doneIdx > generateIdx,
+                "SpatialCaptionSubdialogue.prefab must include 'Generate' before 'Done'");
+            Assert.IsTrue(captionSubdialogue.Contains("_captionInputField: {fileID: "), "SpatialCaptionSubdialogue.prefab missing _captionInputField");
+            Assert.IsTrue(captionSubdialogue.Contains("_btnGenerate: {fileID: "), "SpatialCaptionSubdialogue.prefab missing _btnGenerate");
+            Assert.IsTrue(captionSubdialogue.Contains("_btnDone: {fileID: "), "SpatialCaptionSubdialogue.prefab missing _btnDone");
+            Assert.IsTrue(captionSubdialogue.Contains("_btnClose: {fileID: "), "SpatialCaptionSubdialogue.prefab missing _btnClose");
+
+            var augSettings = File.ReadAllText("Assets/MirageXR/ContentTypes/Image/Editors/Spatial/AugmentationSettings.prefab");
+            Assert.IsTrue(augSettings.Contains("m_Target: {fileID: 4302617976571928481}"),
+                "AugmentationSettings.prefab close handlers must target root AugmentationSettings");
+            Assert.IsFalse(augSettings.Contains("m_Target: {fileID: 819955810906312850}"),
+                "AugmentationSettings.prefab close handlers must not target inner Screen");
+
+            foreach (var entry in new[]
+            {
+                ("Assets/MirageXR/ContentTypes/Video/Editors/Spatial/VideoEditorSpatial.prefab", "x: 420, y: 340"),
+                ("Assets/MirageXR/ContentTypes/Image/Editors/Spatial/ImageEditorSpatial_v2.prefab", "x: 420, y: 130"),
+                ("Assets/MirageXR/ContentTypes/Audio/Editors/Spatial/AudioEditor_Spatial.prefab", "x: 420, y: 200")
+            })
+            {
+                var prefab = File.ReadAllText(entry.Item1);
+                Assert.IsTrue(prefab.Contains(entry.Item2), $"{entry.Item1} settings group size must be {entry.Item2}");
+                foreach (var legacyId in new[] { "6363539413214543638", "2959797599853068149", "8525868802292756825" })
+                {
+                    Assert.IsTrue(
+                        System.Text.RegularExpressions.Regex.IsMatch(prefab, $@"target: \{{fileID: {legacyId},[\s\S]*?propertyPath: m_IsActive\s*value: 0"),
+                        $"{entry.Item1} must deactivate legacy group {legacyId}");
+                }
+                Assert.IsTrue(
+                    System.Text.RegularExpressions.Regex.IsMatch(prefab, @"propertyPath: m_ChildAlignment\s*value: 1"),
+                    $"{entry.Item1} Content VLG must be top-aligned");
+                Assert.IsTrue(prefab.Contains("_btnAddCaption: {fileID: "), $"{entry.Item1} missing _btnAddCaption");
+                Assert.IsTrue(prefab.Contains("_captionSubdialogue: {fileID: "), $"{entry.Item1} missing _captionSubdialogue");
+            }
+
+            var audioPrefab = File.ReadAllText("Assets/MirageXR/ContentTypes/Audio/Editors/Spatial/AudioEditor_Spatial.prefab");
+            Assert.IsTrue(
+                System.Text.RegularExpressions.Regex.IsMatch(
+                    audioPrefab,
+                    @"m_GameObject: \{fileID: 960020001\}[\s\S]*?m_Children:\s*- \{fileID: 7434586699603565472\}\s*- \{fileID: 4540079233908033062\}\s*- \{fileID: 5748926808597404022\}"),
+                "AudioEditor_Spatial.prefab must place Loop, 3D Sound, and Radius in order inside AudioSettingsGroup");
+            Assert.IsTrue(audioPrefab.Contains("value: Captions"), "AudioEditor_Spatial.prefab must rename Container_Settings header to Captions");
+
+            var stepsPrefab = File.ReadAllText("Assets/MirageXR/Design/MobileUI/Prefabs/Steps.prefab");
+            Assert.IsTrue(
+                System.Text.RegularExpressions.Regex.IsMatch(stepsPrefab, @"target: \{fileID: 7995084948633102639,[\s\S]*?propertyPath: m_text\s*value: Settings"),
+                "Steps.prefab must rename Calibration tab to Settings");
+
+            var toggleGroupPrefab = File.ReadAllText("Assets/MirageXR/Utility.UiKit/Prefabs/UI_KIT_Spatial/Toggles/ToggleGroup_Spatial.prefab");
+            Assert.IsTrue(System.Text.RegularExpressions.Regex.Matches(toggleGroupPrefab, @"m_text: Settings").Count >= 2,
+                "ToggleGroup_Spatial.prefab must rename both on/off Calibration labels to Settings");
+            Assert.IsFalse(toggleGroupPrefab.Contains("m_text: Calibration"),
+                "ToggleGroup_Spatial.prefab must not retain Calibration label");
+
+            var stepsCode = File.ReadAllText("Assets/MirageXR/Scripts/UI/NewUI/StepsListView_v2.cs");
+            Assert.IsTrue(stepsCode.Contains("\"Digital Twin\""));
+            Assert.IsTrue(stepsCode.Contains("\"Reposition\""));
+            Assert.IsTrue(stepsCode.Contains("\"Add...\""));
+            Assert.IsTrue(stepsCode.Contains("\"Change...\""));
+            Assert.IsFalse(stepsCode.Contains("repoHeaderTxt.text = \"Reposition Digital Twin\""));
+            Assert.IsFalse(stepsCode.Contains("_txtAssignRoomModelLink.text = \"Add Digital Twin...\""));
+
+            var newActivityScreen = File.ReadAllText("Assets/MirageXR/Utility.UiKit/Prefabs/UI_KIT_Spatial/Screens/NewActivityScreen_Spatial.prefab");
+            Assert.IsTrue(
+                System.Text.RegularExpressions.Regex.IsMatch(newActivityScreen, @"--- !u!224 &6914038684162396860[\s\S]*?m_LocalRotation: \{x: 0, y: 0, z: 0, w: 1\}"),
+                "NewActivityScreen_Spatial.prefab Reposition Icon must be upright");
+
+            var newActivityScreenView = File.ReadAllText("Assets/MirageXR/Prefabs/SpatialScreens/NewActivityScreenView.prefab");
+            Assert.IsTrue(
+                System.Text.RegularExpressions.Regex.IsMatch(newActivityScreenView, @"--- !u!224 &3979733266548939574[\s\S]*?m_LocalRotation: \{x: 0, y: 0, z: 0, w: 1\}"),
+                "NewActivityScreenView.prefab Icon_lock must be upright");
         }
     }
 }

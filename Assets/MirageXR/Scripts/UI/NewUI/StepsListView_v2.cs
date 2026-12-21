@@ -1334,7 +1334,7 @@ public class StepsListView_v2 : BaseView
         }
         if (_panelDigitalTwinSettingsRect != null)
         {
-            _panelDigitalTwinSettingsRect.sizeDelta = new Vector2(_panelDigitalTwinSettingsRect.sizeDelta.x, value ? 315f : 175f);
+            _panelDigitalTwinSettingsRect.sizeDelta = new Vector2(_panelDigitalTwinSettingsRect.sizeDelta.x, value ? 300f : 190f);
         }
 
         _stepsList.ForEach(t => t.OnEditModeChanged(value));
@@ -1558,7 +1558,7 @@ public class StepsListView_v2 : BaseView
         _panelDigitalTwinSettingsRect = boxRect;
         if (boxRect != null)
         {
-            boxRect.sizeDelta = new Vector2(boxRect.sizeDelta.x, 315f);
+            boxRect.sizeDelta = new Vector2(boxRect.sizeDelta.x, 300f);
         }
 
         var rootBtn = _panelDigitalTwinSettings.GetComponent<Button>();
@@ -1608,6 +1608,34 @@ public class StepsListView_v2 : BaseView
             }
         }
 
+        // 0. Group Heading: "Digital Twin"
+        if (headerTemplate != null)
+        {
+            var groupHeaderObj = Instantiate(headerTemplate.gameObject, _panelDigitalTwinSettings.transform, false);
+            groupHeaderObj.name = "Header_DigitalTwin";
+            groupHeaderObj.SetActive(true);
+            var groupHeaderTxt = groupHeaderObj.GetComponent<TMP_Text>();
+            if (groupHeaderTxt != null)
+            {
+                groupHeaderTxt.text = "Digital Twin";
+                groupHeaderTxt.fontSize = 36f;
+                groupHeaderTxt.fontStyle = FontStyles.Bold;
+                groupHeaderTxt.alignment = TextAlignmentOptions.MidlineLeft;
+                groupHeaderTxt.raycastTarget = false;
+            }
+            var groupHeaderRect = groupHeaderObj.GetComponent<RectTransform>();
+            if (groupHeaderRect != null)
+            {
+                groupHeaderRect.anchorMin = new Vector2(0f, 1f);
+                groupHeaderRect.anchorMax = new Vector2(1f, 1f);
+                groupHeaderRect.pivot = new Vector2(0.5f, 0.5f);
+                groupHeaderRect.anchoredPosition = new Vector2(0f, -32f);
+                groupHeaderRect.sizeDelta = new Vector2(0f, 40f);
+                groupHeaderRect.offsetMin = new Vector2(30f, groupHeaderRect.offsetMin.y);
+                groupHeaderRect.offsetMax = new Vector2(-30f, groupHeaderRect.offsetMax.y);
+            }
+        }
+
         // 1. Top Row: "Show Digital Twin" Toggle (like Profile > Caption)
         SwitchToggle templateSwitch = null;
         if (RootView_v2.Instance != null && RootView_v2.Instance.profilePrefab != null)
@@ -1644,7 +1672,7 @@ public class StepsListView_v2 : BaseView
                 toggleRowRect.anchorMin = new Vector2(0f, 1f);
                 toggleRowRect.anchorMax = new Vector2(1f, 1f);
                 toggleRowRect.pivot = new Vector2(0.5f, 0.5f);
-                toggleRowRect.anchoredPosition = new Vector2(0f, -45f);
+                toggleRowRect.anchoredPosition = new Vector2(0f, -84f);
                 toggleRowRect.sizeDelta = new Vector2(0f, 55f);
             }
 
@@ -1712,7 +1740,7 @@ public class StepsListView_v2 : BaseView
         styleRowRect.anchorMin = new Vector2(0f, 1f);
         styleRowRect.anchorMax = new Vector2(1f, 1f);
         styleRowRect.pivot = new Vector2(0.5f, 0.5f);
-        styleRowRect.anchoredPosition = new Vector2(0f, -105f);
+        styleRowRect.anchoredPosition = new Vector2(0f, -144f);
         styleRowRect.sizeDelta = new Vector2(0f, 55f);
 
         var styleRowImg = styleRowObj.GetComponent<Image>();
@@ -1769,7 +1797,7 @@ public class StepsListView_v2 : BaseView
         repoRowRect.anchorMin = new Vector2(0f, 1f);
         repoRowRect.anchorMax = new Vector2(1f, 1f);
         repoRowRect.pivot = new Vector2(0.5f, 0.5f);
-        repoRowRect.anchoredPosition = new Vector2(0f, -165f);
+        repoRowRect.anchoredPosition = new Vector2(0f, -204f);
         repoRowRect.sizeDelta = new Vector2(0f, 55f);
 
         var repoRowImg = repoRowObj.GetComponent<Image>();
@@ -1789,7 +1817,7 @@ public class StepsListView_v2 : BaseView
             var repoHeaderTxt = repoHeaderObj.GetComponent<TMP_Text>();
             if (repoHeaderTxt != null)
             {
-                repoHeaderTxt.text = "Reposition Digital Twin";
+                repoHeaderTxt.text = "Reposition";
                 repoHeaderTxt.fontSize = 34f;
                 repoHeaderTxt.alignment = TextAlignmentOptions.MidlineLeft;
                 repoHeaderTxt.raycastTarget = false;
@@ -1835,10 +1863,10 @@ public class StepsListView_v2 : BaseView
             var linkRect = linkTransform.GetComponent<RectTransform>();
             if (linkRect != null)
             {
-                linkRect.anchorMin = new Vector2(0f, 0f);
-                linkRect.anchorMax = new Vector2(1f, 0f);
+                linkRect.anchorMin = new Vector2(0f, 1f);
+                linkRect.anchorMax = new Vector2(1f, 1f);
                 linkRect.pivot = new Vector2(0.5f, 0.5f);
-                linkRect.anchoredPosition = new Vector2(-15f, 40f);
+                linkRect.anchoredPosition = new Vector2(-15f, -260f);
                 linkRect.sizeDelta = new Vector2(-90f, 44f);
             }
 
@@ -1853,7 +1881,7 @@ public class StepsListView_v2 : BaseView
             _txtAssignRoomModelLink = linkTransform.GetComponentInChildren<TMP_Text>(true);
             if (_txtAssignRoomModelLink != null)
             {
-                _txtAssignRoomModelLink.text = "Add Digital Twin...";
+                _txtAssignRoomModelLink.text = "Add...";
             }
         }
 
@@ -1865,10 +1893,10 @@ public class StepsListView_v2 : BaseView
             var delRect = deleteObj.GetComponent<RectTransform>();
             if (delRect != null)
             {
-                delRect.anchorMin = new Vector2(1f, 0f);
-                delRect.anchorMax = new Vector2(1f, 0f);
+                delRect.anchorMin = new Vector2(1f, 1f);
+                delRect.anchorMax = new Vector2(1f, 1f);
                 delRect.pivot = new Vector2(1f, 0.5f);
-                delRect.anchoredPosition = new Vector2(-25f, 40f);
+                delRect.anchoredPosition = new Vector2(-25f, -260f);
                 delRect.sizeDelta = new Vector2(40f, 40f);
             }
 
@@ -1924,7 +1952,7 @@ public class StepsListView_v2 : BaseView
         }
         if (_panelDigitalTwinSettingsRect != null)
         {
-            _panelDigitalTwinSettingsRect.sizeDelta = new Vector2(_panelDigitalTwinSettingsRect.sizeDelta.x, isEditor ? 315f : 175f);
+            _panelDigitalTwinSettingsRect.sizeDelta = new Vector2(_panelDigitalTwinSettingsRect.sizeDelta.x, isEditor ? 300f : 190f);
         }
 
         UpdateDigitalTwinButtonsUI();
@@ -1985,7 +2013,7 @@ public class StepsListView_v2 : BaseView
 
         if (_txtAssignRoomModelLink != null)
         {
-            _txtAssignRoomModelLink.text = hasDigitalTwin ? "Change Digital Twin..." : "Add Digital Twin...";
+            _txtAssignRoomModelLink.text = hasDigitalTwin ? "Change..." : "Add...";
         }
 
         if (_btnDeleteDigitalTwin != null)
