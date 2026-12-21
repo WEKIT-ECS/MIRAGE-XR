@@ -975,5 +975,17 @@ namespace MirageXR.UnitTests
                     $"VideoEditorSpatial.prefab GO {inactiveId} must be inactive");
             }
         }
+
+        [Test]
+        public void EditorWebcamVideoRecorder_UsesTexture2DPreviewForPolySpatialCompatibility()
+        {
+            var code = File.ReadAllText("Assets/MirageXR/Scripts/EditorWebcamVideoRecorder.cs");
+            Assert.IsFalse(code.Contains("_previewImage.texture = _webcam"),
+                "EditorWebcamVideoRecorder must not assign WebCamTexture directly to RawImage");
+            Assert.IsTrue(code.Contains("_previewImage.texture = _readbackTexture"),
+                "EditorWebcamVideoRecorder must bind the Texture2D readback texture to _previewImage");
+            Assert.IsTrue(code.Contains("_readbackTexture.Apply(false)"),
+                "EditorWebcamVideoRecorder must upload readback frames to GPU for preview display");
+        }
     }
 }

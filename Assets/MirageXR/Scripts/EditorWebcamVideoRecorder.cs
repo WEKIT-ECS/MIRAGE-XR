@@ -233,7 +233,8 @@ namespace MirageXR
             try
             {
                 _webcam = new WebCamTexture(1280, 720, 30);
-                _previewImage.texture = _webcam;
+                // Do not assign WebCamTexture directly to RawImage: PolySpatial CanvasRendererTracker rejects WebCamTexture.
+                // StartEncodingPipeline binds the Texture2D (_readbackTexture) to _previewImage once the webcam initializes.
                 _webcam.Play();
 
                 if (Microphone.devices != null && Microphone.devices.Length > 0)
@@ -309,14 +310,8 @@ namespace MirageXR
             var rt = _previewImage.rectTransform;
             rt.localEulerAngles = new Vector3(0f, 0f, -_webcam.videoRotationAngle);
 
-            if (_webcam.videoVerticallyMirrored)
-            {
-                _previewImage.uvRect = new Rect(0f, 1f, 1f, -1f);
-            }
-            else
-            {
-                _previewImage.uvRect = new Rect(0f, 0f, 1f, 1f);
-            }
+            // CaptureFrame's Graphics.Blit already compensates for videoVerticallyMirrored.
+            _previewImage.uvRect = new Rect(0f, 0f, 1f, 1f);
         }
 
         private bool StartEncodingPipeline(int srcWidth, int srcHeight)
@@ -335,6 +330,10 @@ namespace MirageXR
             _renderTexture = new RenderTexture(_width, _height, 0, RenderTextureFormat.ARGB32, rtReadWrite);
             _renderTexture.Create();
             _readbackTexture = new Texture2D(_width, _height, TextureFormat.RGBA32, false);
+            if (_previewImage != null)
+            {
+                _previewImage.texture = _readbackTexture;
+            }
 
             var args = $"-y -use_wallclock_as_timestamps 1 -f rawvideo -pix_fmt rgba -s {_width}x{_height} -i pipe:0 -vf vflip -c:v libx264 -preset ultrafast -pix_fmt yuv420p -movflags +faststart \"{_tempVideoPath}\"";
             var psi = new ProcessStartInfo
@@ -439,7 +438,13 @@ namespace MirageXR
             var prevActive = RenderTexture.active;
             RenderTexture.active = _renderTexture;
             _readbackTexture.ReadPixels(new Rect(0, 0, _width, _height), 0, 0);
+            _readbackTexture.Apply(false);
             RenderTexture.active = prevActive;
+
+            if (_previewImage != null && !_previewImage.enabled)
+            {
+                _previewImage.enabled = true;
+            }
 
             var bytes = _readbackTexture.GetRawTextureData<byte>().ToArray();
             _frameQueue.TryAdd(bytes);
@@ -753,6 +758,7 @@ namespace MirageXR
             previewRt.offsetMin = new Vector2(24f, 180f);
             previewRt.offsetMax = new Vector2(-24f, -140f);
             _previewImage = previewGo.GetComponent<RawImage>();
+            _previewImage.enabled = false;
             _previewFitter = previewGo.GetComponent<AspectRatioFitter>();
             _previewFitter.aspectMode = AspectRatioFitter.AspectMode.FitInParent;
             _previewFitter.aspectRatio = 16f / 9f;
@@ -822,6 +828,11 @@ namespace MirageXR
 
         private void CleanupResources()
         {
+            if (_previewImage != null)
+            {
+                _previewImage.texture = null;
+            }
+
             if (_webcam != null)
             {
                 if (_webcam.isPlaying) _webcam.Stop();
