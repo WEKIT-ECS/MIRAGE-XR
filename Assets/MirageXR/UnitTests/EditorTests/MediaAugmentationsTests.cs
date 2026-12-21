@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
+using System.Threading;
 using LearningExperienceEngine.DataModel;
 using NUnit.Framework;
 using UnityEngine;
@@ -671,6 +672,49 @@ namespace MirageXR.UnitTests
             Assert.IsTrue(videoViewCode.Contains("UpdateSpatialFullscreenPose"), "VideoContentView must position Spatial fullscreen in front of camera");
             Assert.IsTrue(videoViewCode.Contains("RenderMode.WorldSpace"), "VideoContentView must use WorldSpace canvas for Spatial fullscreen");
             Assert.IsTrue(videoViewCode.Contains("TrackedDeviceGraphicRaycaster"), "VideoContentView Spatial fullscreen must include TrackedDeviceGraphicRaycaster");
+        }
+
+        [Test]
+        public void RoomTwinManager_CancelsInFlightLoadsOnUnload_AndDoesNotPreloadDefaultOnStartup()
+        {
+            const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+            var go = new GameObject("RoomTwinManagerTest");
+            try
+            {
+                var manager = go.AddComponent<RoomTwinManager>();
+                var beginLoad = typeof(RoomTwinManager).GetMethod("BeginLoadOperation", flags);
+                var generationField = typeof(RoomTwinManager).GetField("_loadGeneration", flags);
+                Assert.NotNull(beginLoad);
+                Assert.NotNull(generationField);
+
+                var op = ((int generation, CancellationToken token))beginLoad.Invoke(manager, null);
+                Assert.IsFalse(op.token.IsCancellationRequested, "Newly started load token must not be cancelled");
+
+                manager.UnloadDigitalTwin();
+
+                Assert.IsTrue(op.token.IsCancellationRequested, "UnloadDigitalTwin must cancel active load token");
+                Assert.Greater((int)generationField.GetValue(manager), op.generation, "UnloadDigitalTwin must increment _loadGeneration");
+                Assert.IsNull(manager.CurrentDigitalTwinId);
+                Assert.IsFalse(manager.IsRoomShowing());
+
+                manager.ApplyActivityDigitalTwinAsync(new Activity { Id = Guid.NewGuid(), DigitalTwin = null }).GetAwaiter().GetResult();
+                Assert.IsNull(manager.CurrentDigitalTwinId);
+                Assert.IsFalse(manager.IsRoomShowing());
+            }
+            finally
+            {
+                Object.DestroyImmediate(go);
+            }
+
+            var roomTwinCode = File.ReadAllText("Assets/MirageXR/Managers/RoomTwinManager/RoomTwinManager.cs");
+            Assert.IsFalse(
+                roomTwinCode.Contains("// load a local model first as the default"),
+                "RoomTwinManager.InitializationAsync must not unconditionally preload defaultScanName");
+
+            var rootViewCode = File.ReadAllText("Assets/MirageXR/Scripts/UI/NewUI/RootView_v2.cs");
+            Assert.IsTrue(
+                rootViewCode.Contains("RoomTwinManager?.UnloadDigitalTwin()"),
+                "RootView_v2.CreateNewActivity must unload any active/in-flight digital twin");
         }
     }
 }
