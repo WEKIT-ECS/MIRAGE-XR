@@ -113,6 +113,7 @@ namespace MirageXR
             if (_playButton != null) _playButton.gameObject.SetActive(false);
             if (_pauseButton != null) _pauseButton.gameObject.SetActive(false);
             if (_videoDisplay != null) _videoDisplay.gameObject.SetActive(false);
+            if (_slider != null) _slider.gameObject.SetActive(false);
 
             UpdatePreviewAudioMute();
             UpdateView();
@@ -517,7 +518,11 @@ namespace MirageXR
             UpdatePreviewAudioMute();
             if (_playButton != null) _playButton.gameObject.SetActive(true);
             if (_pauseButton != null) _pauseButton.gameObject.SetActive(false);
-            if (_slider != null) _slider.value = 0;
+            if (_slider != null)
+            {
+                _slider.gameObject.SetActive(true);
+                _slider.value = 0;
+            }
         }
 
         private void OnStartRecordingVideo()
@@ -579,6 +584,7 @@ namespace MirageXR
 
             if (_playButton != null) _playButton.gameObject.SetActive(false);
             if (_pauseButton != null) _pauseButton.gameObject.SetActive(false);
+            if (_slider != null) _slider.gameObject.SetActive(false);
         }
 
         public void OnPointerDown(PointerEventData eventData)

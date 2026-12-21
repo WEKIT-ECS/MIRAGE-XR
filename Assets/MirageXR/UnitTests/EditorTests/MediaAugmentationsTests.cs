@@ -960,6 +960,20 @@ namespace MirageXR.UnitTests
             Assert.IsTrue(
                 System.Text.RegularExpressions.Regex.IsMatch(newActivityScreenView, @"--- !u!224 &3979733266548939574[\s\S]*?m_LocalRotation: \{x: 0, y: 0, z: 0, w: 1\}"),
                 "NewActivityScreenView.prefab Icon_lock must be upright");
+
+            var videoEditorPrefab = File.ReadAllText("Assets/MirageXR/ContentTypes/Video/Editors/Spatial/VideoEditorSpatial.prefab");
+            Assert.IsTrue(
+                System.Text.RegularExpressions.Regex.IsMatch(videoEditorPrefab, @"--- !u!114 &8923174735468305354[\s\S]*?m_Color: \{r: 0\.25490198, g: 0\.89411765, b: 0\.99607843, a: 1\}"),
+                "VideoEditorSpatial.prefab Slider_landscape Fill must be cyan");
+            Assert.IsTrue(
+                System.Text.RegularExpressions.Regex.IsMatch(videoEditorPrefab, @"--- !u!114 &5330350034853672596[\s\S]*?m_Color: \{r: 1, g: 1, b: 1, a: 0\.5\}"),
+                "VideoEditorSpatial.prefab Slider_landscape Background must be translucent white");
+            foreach (var inactiveId in new[] { "2733474800563608229", "6112470799425911202", "345379209481323960" })
+            {
+                Assert.IsTrue(
+                    System.Text.RegularExpressions.Regex.IsMatch(videoEditorPrefab, $@"--- !u!1 &{inactiveId}[\s\S]*?m_IsActive: 0"),
+                    $"VideoEditorSpatial.prefab GO {inactiveId} must be inactive");
+            }
         }
     }
 }
