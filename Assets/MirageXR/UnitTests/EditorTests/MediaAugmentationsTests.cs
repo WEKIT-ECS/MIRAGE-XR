@@ -1158,8 +1158,18 @@ namespace MirageXR.UnitTests
             Assert.IsTrue(swift.Contains("@_cdecl(\"VisionOS_PickImage\")"));
             Assert.IsTrue(swift.Contains("@_cdecl(\"VisionOS_PickVideo\")"));
             Assert.IsTrue(swift.Contains("@_cdecl(\"VisionOS_PickAudio\")"));
-            Assert.IsTrue(swift.Contains("PHPickerViewController"));
-            Assert.IsTrue(swift.Contains("UIDocumentPickerViewController"));
+            Assert.IsTrue(swift.Contains("openWindow"));
+            Assert.IsTrue(swift.Contains("\"MirageXRMediaPicker\""));
+
+            var scenePath = "Assets/MirageXR/Plugins/VisionOS/SwiftAppSupport/MirageXRMediaPickerInjectedScene.swift";
+            Assert.IsTrue(File.Exists(scenePath), "MirageXRMediaPickerInjectedScene.swift must exist");
+            Assert.IsTrue(File.Exists(scenePath + ".meta"), "MirageXRMediaPickerInjectedScene.swift.meta must exist");
+            var sceneSwift = File.ReadAllText(scenePath);
+            Assert.IsTrue(sceneSwift.Contains("struct MirageXRMediaPickerInjectedScene"));
+            Assert.IsTrue(sceneSwift.Contains("WindowGroup(id: \"MirageXRMediaPicker\""));
+            Assert.IsTrue(sceneSwift.Contains(".photosPicker("));
+            Assert.IsTrue(sceneSwift.Contains(".fileImporter("));
+            Assert.IsTrue(sceneSwift.Contains("dismissWindow"));
 
             var pickerCode = File.ReadAllText("Assets/MirageXR/Scripts/SpatialMediaPicker.cs");
             Assert.IsTrue(pickerCode.Contains("public static void PickImage("));
