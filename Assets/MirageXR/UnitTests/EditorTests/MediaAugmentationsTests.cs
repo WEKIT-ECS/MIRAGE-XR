@@ -1127,5 +1127,85 @@ namespace MirageXR.UnitTests
                     $"{editorPath} must suppress global LoadView while SpatialCaptionSubdialogue is open");
             }
         }
+
+        [Test]
+        public void VideoContentView_SpatialFullscreen_UsesDoubleArmsLengthWorldLockedWithScrubberAndCaptionStrip()
+        {
+            var code = File.ReadAllText("Assets/MirageXR/View/Content/VideoContentView.cs");
+            Assert.IsTrue(code.Contains("SpatialFullscreenDistance = 1.3f;"));
+            Assert.IsTrue(code.Contains("SpatialFullscreenScale = 0.00075f;"));
+            Assert.IsTrue(code.Contains("SpatialFullscreenWidth = 1440f;"));
+            Assert.IsTrue(code.Contains("SpatialFullscreenHeight = 900f;"));
+            Assert.IsTrue(code.Contains("CaptionStrip"));
+            Assert.IsTrue(code.Contains("_fullscreenSlider.fillRect = fillRect;"));
+            Assert.IsTrue(code.Contains("_fullscreenSlider.handleRect = handleRect;"));
+            Assert.IsTrue(code.Contains("RecenterBtn"));
+
+            var lateUpdateIdx = code.IndexOf("private void LateUpdate()", System.StringComparison.Ordinal);
+            var lateUpdateEnd = code.IndexOf("private void UpdatePlaybackProgressAndCaptions()", lateUpdateIdx, System.StringComparison.Ordinal);
+            var lateUpdateBody = code.Substring(lateUpdateIdx, lateUpdateEnd - lateUpdateIdx);
+            Assert.IsFalse(lateUpdateBody.Contains("UpdateSpatialFullscreenPose()"),
+                "Spatial fullscreen must be world-locked on open rather than head-locked every frame in LateUpdate");
+        }
+
+        [Test]
+        public void SpatialMediaPicker_AndVisionOSNativeBridge_AreWiredAcrossAllSpatialEditors()
+        {
+            var swiftPath = "Assets/MirageXR/Plugins/VisionOS/VisionOSMediaPicker.swift";
+            Assert.IsTrue(File.Exists(swiftPath), "VisionOSMediaPicker.swift must exist");
+            Assert.IsTrue(File.Exists(swiftPath + ".meta"), "VisionOSMediaPicker.swift.meta must exist");
+            var swift = File.ReadAllText(swiftPath);
+            Assert.IsTrue(swift.Contains("@_cdecl(\"VisionOS_PickImage\")"));
+            Assert.IsTrue(swift.Contains("@_cdecl(\"VisionOS_PickVideo\")"));
+            Assert.IsTrue(swift.Contains("@_cdecl(\"VisionOS_PickAudio\")"));
+            Assert.IsTrue(swift.Contains("PHPickerViewController"));
+            Assert.IsTrue(swift.Contains("UIDocumentPickerViewController"));
+
+            var pickerCode = File.ReadAllText("Assets/MirageXR/Scripts/SpatialMediaPicker.cs");
+            Assert.IsTrue(pickerCode.Contains("public static void PickImage("));
+            Assert.IsTrue(pickerCode.Contains("public static void PickVideo("));
+            Assert.IsTrue(pickerCode.Contains("public static void PickAudio("));
+            Assert.IsTrue(pickerCode.Contains("public static Texture2D LoadImageTexture("));
+
+            Assert.IsTrue(File.ReadAllText("Assets/MirageXR/ContentTypes/Image/Editors/Spatial/ImageEditorSpatialView.cs").Contains("SpatialMediaPicker.PickImage"));
+            Assert.IsTrue(File.ReadAllText("Assets/MirageXR/ContentTypes/Video/Editors/Spatial/VideoEditorSpatialView.cs").Contains("SpatialMediaPicker.PickVideo"));
+            var audioCode = File.ReadAllText("Assets/MirageXR/ContentTypes/Audio/Editors/Spatial/AudioEditorSpatialView.cs");
+            Assert.IsTrue(audioCode.Contains("SpatialMediaPicker.PickAudio"));
+            Assert.IsTrue(audioCode.Contains("new Uri(path).AbsoluteUri"));
+        }
+
+        [Test]
+        public void SpatialRecordingSubdialogue_IsSharedAcrossVideoAndAudioAndSupportsHeadlessAndVisionOSRecording()
+        {
+            var prefabPath = "Assets/MirageXR/Utility.UiKit/Prefabs/UI_KIT_Spatial/SpatialRecordingSubdialogue.prefab";
+            Assert.IsTrue(File.Exists(prefabPath), "SpatialRecordingSubdialogue.prefab must exist");
+            Assert.IsTrue(File.Exists(prefabPath + ".meta"), "SpatialRecordingSubdialogue.prefab.meta must exist");
+            var subPrefab = File.ReadAllText(prefabPath);
+            Assert.IsTrue(subPrefab.Contains("_txtTitle: {fileID: "));
+            Assert.IsTrue(subPrefab.Contains("_txtTimer: {fileID: "));
+            Assert.IsTrue(subPrefab.Contains("_txtHint: {fileID: "));
+            Assert.IsTrue(subPrefab.Contains("_btnRecord: {fileID: "));
+            Assert.IsTrue(subPrefab.Contains("_btnStop: {fileID: "));
+            Assert.IsTrue(subPrefab.Contains("_btnBack: {fileID: "));
+
+            Assert.IsTrue(File.ReadAllText("Assets/MirageXR/ContentTypes/Video/Editors/Spatial/VideoEditorSpatial.prefab").Contains("_recordingSubdialogue: {fileID: "));
+            Assert.IsTrue(File.ReadAllText("Assets/MirageXR/ContentTypes/Audio/Editors/Spatial/AudioEditor_Spatial.prefab").Contains("_recordingSubdialogue: {fileID: "));
+
+            var recorder = File.ReadAllText("Assets/MirageXR/Scripts/EditorWebcamVideoRecorder.cs");
+            Assert.IsTrue(recorder.Contains("StartHeadlessRecording("));
+            Assert.IsTrue(recorder.Contains("RequestStopAndSave()"));
+            Assert.IsTrue(recorder.Contains("RequestCancel()"));
+
+            var swift = File.ReadAllText("Assets/MirageXR/Plugins/VisionOS/CameraAccess.swift");
+            Assert.IsTrue(swift.Contains("@_cdecl(\"startVideoRecording\")"));
+            Assert.IsTrue(swift.Contains("@_cdecl(\"stopVideoRecording\")"));
+            Assert.IsTrue(swift.Contains("@_cdecl(\"cancelVideoRecording\")"));
+            Assert.IsTrue(swift.Contains("AVAssetWriter"));
+
+            var camCtrl = File.ReadAllText("Assets/MirageXR/Scripts/NativeCameraController.cs");
+            Assert.IsTrue(camCtrl.Contains("StartVisionOSVideoRecording("));
+            Assert.IsTrue(camCtrl.Contains("StopVisionOSVideoRecording("));
+            Assert.IsTrue(camCtrl.Contains("CancelVisionOSVideoRecording()"));
+        }
     }
 }

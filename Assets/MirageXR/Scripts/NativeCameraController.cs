@@ -205,6 +205,53 @@ public class NativeCameraController
     [DllImport("__Internal")]
     private static extern void releaseTexture();
 
+    private delegate void NativeVideoRecordingCallback(bool success, IntPtr pathPtr);
+
+    [DllImport("__Internal")]
+    private static extern int startVideoRecording(string outputPath);
+
+    [DllImport("__Internal")]
+    private static extern void stopVideoRecording(NativeVideoRecordingCallback callback);
+
+    [DllImport("__Internal")]
+    private static extern void cancelVideoRecording();
+
+    private static Action<bool, string> _pendingVideoRecordingCallback;
+
+    public static bool StartVisionOSVideoRecording(string outputPath)
+    {
+        if (string.IsNullOrEmpty(outputPath))
+        {
+            return false;
+        }
+
+        return startVideoRecording(outputPath) != 0;
+    }
+
+    public static void StopVisionOSVideoRecording(Action<bool, string> callback)
+    {
+        _pendingVideoRecordingCallback = callback;
+        stopVideoRecording(OnVisionOSVideoRecordingStopped);
+    }
+
+    public static void CancelVisionOSVideoRecording()
+    {
+        _pendingVideoRecordingCallback = null;
+        cancelVideoRecording();
+    }
+
+    [AOT.MonoPInvokeCallback(typeof(NativeVideoRecordingCallback))]
+    private static void OnVisionOSVideoRecordingStopped(bool success, IntPtr pathPtr)
+    {
+        var path = pathPtr != IntPtr.Zero ? Marshal.PtrToStringUTF8(pathPtr) : null;
+        UniTask.Post(() =>
+        {
+            var cb = _pendingVideoRecordingCallback;
+            _pendingVideoRecordingCallback = null;
+            cb?.Invoke(success, path);
+        });
+    }
+
     private static int _streamRefCount;
     private static CancellationTokenSource _keepAliveCts;
     private static float _lastRestartTime = -100f;

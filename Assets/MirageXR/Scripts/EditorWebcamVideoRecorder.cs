@@ -64,13 +64,38 @@ namespace MirageXR
 
         public static void StartRecording(string outputFilePath, Action<bool, string> callback)
         {
+            StartRecordingInternal(outputFilePath, callback, showOverlayUi: true);
+        }
+
+        /// <summary>
+        /// Starts recording from the default webcam without creating a ScreenSpaceOverlay Canvas
+        /// (PolySpatial-compatible). Caller drives stop/cancel via <see cref="RequestStopAndSave"/>
+        /// and <see cref="RequestCancel"/>. Returns null if falling back to file picker or if busy.
+        /// </summary>
+        public static EditorWebcamVideoRecorder StartHeadlessRecording(string outputFilePath, Action<bool, string> callback)
+        {
+            return StartRecordingInternal(outputFilePath, callback, showOverlayUi: false);
+        }
+
+        public void RequestStopAndSave()
+        {
+            StopAndSave();
+        }
+
+        public void RequestCancel()
+        {
+            CancelRecording();
+        }
+
+        private static EditorWebcamVideoRecorder StartRecordingInternal(string outputFilePath, Action<bool, string> callback, bool showOverlayUi)
+        {
             var ffmpegPath = FindFfmpegPath();
             if (WebCamTexture.devices == null || WebCamTexture.devices.Length == 0 || string.IsNullOrEmpty(ffmpegPath))
             {
                 var reason = string.IsNullOrEmpty(ffmpegPath) ? "ffmpeg not found" : "no webcam device found";
                 UnityEngine.Debug.LogWarning($"[EditorWebcamVideoRecorder] {reason}; falling back to file picker.");
                 FallbackToFilePicker(outputFilePath, callback);
-                return;
+                return null;
             }
 
             var existing = FindAnyObjectByType<EditorWebcamVideoRecorder>();
@@ -78,12 +103,13 @@ namespace MirageXR
             {
                 UnityEngine.Debug.LogWarning("[EditorWebcamVideoRecorder] A recording session is already active.");
                 callback?.Invoke(false, null);
-                return;
+                return null;
             }
 
             var go = new GameObject("EditorWebcamVideoRecorder");
             var recorder = go.AddComponent<EditorWebcamVideoRecorder>();
-            recorder.Begin(outputFilePath, callback);
+            recorder.Begin(outputFilePath, callback, showOverlayUi);
+            return recorder;
         }
 
         public static Texture2D GetVideoThumbnail(string filePath)
@@ -224,14 +250,17 @@ namespace MirageXR
             }
         }
 
-        private void Begin(string outputFilePath, Action<bool, string> callback)
+        private void Begin(string outputFilePath, Action<bool, string> callback, bool showOverlayUi)
         {
             _outputFilePath = outputFilePath;
             _callback = callback;
             _tempVideoPath = Path.Combine(Path.GetTempPath(), $"MirageXR_Rec_{Guid.NewGuid():N}.mp4");
             _tempAudioPath = Path.Combine(Path.GetTempPath(), $"MirageXR_Rec_{Guid.NewGuid():N}.wav");
 
-            BuildOverlayUi();
+            if (showOverlayUi)
+            {
+                BuildOverlayUi();
+            }
 
             try
             {

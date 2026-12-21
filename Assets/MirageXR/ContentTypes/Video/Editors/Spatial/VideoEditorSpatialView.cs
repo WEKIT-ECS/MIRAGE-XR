@@ -27,6 +27,7 @@ namespace MirageXR
         [SerializeField] private Button _btnGenerateCaption;
         [SerializeField] private Button _btnAddCaption;
         [SerializeField] private SpatialCaptionSubdialogue _captionSubdialogue;
+        [SerializeField] private SpatialRecordingSubdialogue _recordingSubdialogue;
         [SerializeField] private Button _btnSettings;
         [SerializeField] private Button _playButton;
         [SerializeField] private Button _pauseButton;
@@ -57,6 +58,10 @@ namespace MirageXR
         private RenderTexture _runtimeRenderTexture;
         private long _lastMarkedPreviewFrame = -1;
         private bool _pendingAutoPlay;
+        private bool _isSpatialRecording;
+#if UNITY_EDITOR
+        private EditorWebcamVideoRecorder _activeEditorRecorder;
+#endif
         private float _videoAspect = 16f / 9f;
         private PerspectivePlacementUtility.CapturePose _capturePose;
 
@@ -101,6 +106,10 @@ namespace MirageXR
             if (_captionSubdialogue != null)
             {
                 _captionSubdialogue.Configure(GenerateCaptionTextAsync, updated => _caption = updated ?? string.Empty);
+            }
+            if (_recordingSubdialogue != null)
+            {
+                _recordingSubdialogue.Configure("Camera recording", OnStartSpatialVideoCapture, OnStopSpatialVideoCapture, OnCancelSpatialVideoCapture);
             }
             if (_btnSettings != null) _btnSettings.onClick.AddListener(OpenSettings);
             WireSettingsCloseButton();
@@ -383,6 +392,7 @@ namespace MirageXR
 
         private void OnDestroy()
         {
+            CancelActiveSpatialRecordingIfAny();
             ClearVideoPreview();
             TryDeleteTempRecording();
         }
@@ -748,18 +758,142 @@ namespace MirageXR
 
         private void OnStartRecordingVideo()
         {
-            RootObject.Instance.ImageTargetManager.enabled = false;
             _capturePose = PerspectivePlacementUtility.CapturePose.FromCamera(RootObject.Instance?.BaseCamera ?? Camera.main);
 
+            if (_recordingSubdialogue != null)
+            {
+                CloseSettings();
+                _captionSubdialogue?.Close();
+                _recordingSubdialogue.Open();
+                return;
+            }
+
+            RootObject.Instance.ImageTargetManager.enabled = false;
             var fileName = $"MirageXR_Video_{DateTime.UtcNow.Ticks}.mp4";
             _tempRecordedPath = Path.Combine(Application.temporaryCachePath, fileName);
             NativeCameraController.StartRecordingVideo(_tempRecordedPath, StopRecordingVideo);
         }
 
+        private void OnStartSpatialVideoCapture()
+        {
+            if (_isSpatialRecording)
+            {
+                return;
+            }
+
+            _capturePose = PerspectivePlacementUtility.CapturePose.FromCamera(RootObject.Instance?.BaseCamera ?? Camera.main);
+            var fileName = $"MirageXR_Video_{DateTime.UtcNow.Ticks}.mp4";
+            _tempRecordedPath = Path.Combine(Application.temporaryCachePath, fileName);
+
+            if (RootObject.Instance?.ImageTargetManager != null)
+            {
+                RootObject.Instance.ImageTargetManager.enabled = false;
+            }
+
+#if UNITY_EDITOR
+            _activeEditorRecorder = EditorWebcamVideoRecorder.StartHeadlessRecording(_tempRecordedPath, OnSpatialRecordingCompleted);
+            if (_activeEditorRecorder != null)
+            {
+                _isSpatialRecording = true;
+                _recordingSubdialogue?.SetRecordingState(true, "Press again to stop recording");
+            }
+            else
+            {
+                // Fallback file picker was launched immediately
+                _recordingSubdialogue?.Close();
+            }
+#elif UNITY_VISIONOS
+            if (NativeCameraController.StartVisionOSVideoRecording(_tempRecordedPath))
+            {
+                _isSpatialRecording = true;
+                _recordingSubdialogue?.SetRecordingState(true, "Press again to stop recording");
+            }
+            else
+            {
+                if (RootObject.Instance?.ImageTargetManager != null)
+                {
+                    RootObject.Instance.ImageTargetManager.enabled = true;
+                }
+                Toast.Instance?.Show("Could not start camera recording.");
+                _recordingSubdialogue?.SetRecordingState(false, "Press to record");
+            }
+#else
+            _recordingSubdialogue?.Close();
+            NativeCameraController.StartRecordingVideo(_tempRecordedPath, StopRecordingVideo);
+#endif
+        }
+
+        private void OnStopSpatialVideoCapture()
+        {
+            if (!_isSpatialRecording)
+            {
+                return;
+            }
+
+            _recordingSubdialogue?.SetBusyState("Saving...");
+#if UNITY_EDITOR
+            if (_activeEditorRecorder != null)
+            {
+                _activeEditorRecorder.RequestStopAndSave();
+            }
+            else
+            {
+                OnSpatialRecordingCompleted(false, null);
+            }
+#elif UNITY_VISIONOS
+            NativeCameraController.StopVisionOSVideoRecording(OnSpatialRecordingCompleted);
+#else
+            NativeCameraController.StopRecordVideo();
+#endif
+        }
+
+        private void OnCancelSpatialVideoCapture()
+        {
+            CancelActiveSpatialRecordingIfAny();
+            if (RootObject.Instance?.ImageTargetManager != null)
+            {
+                RootObject.Instance.ImageTargetManager.enabled = true;
+            }
+            TryDeleteTempRecording();
+        }
+
+        private void CancelActiveSpatialRecordingIfAny()
+        {
+            if (!_isSpatialRecording)
+            {
+                return;
+            }
+
+            _isSpatialRecording = false;
+#if UNITY_EDITOR
+            if (_activeEditorRecorder != null)
+            {
+                var recorder = _activeEditorRecorder;
+                _activeEditorRecorder = null;
+                recorder.RequestCancel();
+            }
+#elif UNITY_VISIONOS
+            NativeCameraController.CancelVisionOSVideoRecording();
+#endif
+        }
+
+        private void OnSpatialRecordingCompleted(bool result, string filePath)
+        {
+            _isSpatialRecording = false;
+#if UNITY_EDITOR
+            _activeEditorRecorder = null;
+#endif
+            _recordingSubdialogue?.Close();
+            StopRecordingVideo(result, filePath);
+        }
+
         private void StopRecordingVideo(bool result, string filePath)
         {
             _videoWasRecorded = result;
-            RootObject.Instance.ImageTargetManager.enabled = true;
+            if (RootObject.Instance?.ImageTargetManager != null)
+            {
+                RootObject.Instance.ImageTargetManager.enabled = true;
+            }
 
             if (result && !string.IsNullOrEmpty(filePath))
             {
@@ -770,7 +904,7 @@ namespace MirageXR
 
         private void OpenGallery()
         {
-            NativeGallery.GetVideoFromGallery(path =>
+            SpatialMediaPicker.PickVideo(path =>
             {
                 if (!string.IsNullOrEmpty(path))
                 {

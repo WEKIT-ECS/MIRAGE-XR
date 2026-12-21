@@ -27,10 +27,13 @@ namespace MirageXR.View
         private const int MinRenderTextureDimension = 64;
         private const float DefaultDisplayHeight = 0.5f;
         private const float ControlsVerticalMargin = 0.06f;
-        private const float SpatialFullscreenDistance = 1.6f;
-        private const float SpatialFullscreenScale = 0.001f;
-        private const float SpatialFullscreenWidth = 1600f;
-        private const float SpatialFullscreenHeight = 1000f;
+        private const float SpatialFullscreenDistance = 1.3f;
+        private const float SpatialFullscreenScale = 0.00075f;
+        private const float SpatialFullscreenWidth = 1440f;
+        private const float SpatialFullscreenHeight = 900f;
+        private const float SpatialFullscreenVerticalOffset = -0.05f;
+        private const float SpatialFullscreenControlsHeight = 110f;
+        private const float SpatialFullscreenCaptionHeight = 76f;
         private static readonly Color BorderPurple = new Color(126f / 255f, 74f / 255f, 192f / 255f, 1f);
 
         [SerializeField] private VideoPlayer videoPlayer;
@@ -85,6 +88,10 @@ namespace MirageXR.View
         private Slider _fullscreenSlider;
         private Image _fullscreenPlayPauseIcon;
         private Image _fullscreenMuteIcon;
+        private GameObject _fullscreenCaptionBar;
+        private TextMeshProUGUI _fullscreenCaptionText;
+        private string _activeCaptionText = string.Empty;
+        private float _activeCaptionHideTime;
 
         protected override async UniTask InitializeContentAsync(Content content)
         {
@@ -689,7 +696,6 @@ namespace MirageXR.View
             }
 
             UpdatePlaybackProgressAndCaptions();
-            UpdateSpatialFullscreenPose();
             if (_fullscreenOverlay != null && _fullscreenOverlay.activeSelf && _fullscreenVideoContainer != null &&
                 _fullscreenVideoContainer.rect.size != _lastFullscreenContainerSize)
             {
@@ -722,6 +728,8 @@ namespace MirageXR.View
                 }
             }
 
+            var isFullscreenOpen = _fullscreenOverlay != null && _fullscreenOverlay.activeSelf;
+
             if (videoPlayer.isPlaying && _captionScheduler != null && _captionScheduler.Cues.Count > 0)
             {
                 var cueIdx = _captionScheduler.GetCueIndexAtTime(videoPlayer.time);
@@ -729,18 +737,68 @@ namespace MirageXR.View
                 {
                     _lastCueIndex = cueIdx;
                     var cue = _captionScheduler.Cues[cueIdx];
-                    if (CaptionManager.Instance == null)
+                    _activeCaptionText = cue.Text ?? string.Empty;
+                    _activeCaptionHideTime = Time.unscaledTime + Mathf.Max(0.5f, (float)cue.DurationSeconds);
+
+                    if (isFullscreenOpen)
                     {
-                        CaptionManager.Initialize();
+                        ShowFullscreenCaption(_activeCaptionText);
                     }
-                    CaptionManager.Instance?.ShowCaption(cue.Text, cue.DurationSeconds);
-                    _ownsActiveCaption = true;
+                    else
+                    {
+                        if (CaptionManager.Instance == null)
+                        {
+                            CaptionManager.Initialize();
+                        }
+                        CaptionManager.Instance?.ShowCaption(_activeCaptionText, cue.DurationSeconds);
+                        _ownsActiveCaption = true;
+                    }
                 }
+            }
+
+            if (isFullscreenOpen && !string.IsNullOrEmpty(_activeCaptionText) &&
+                (!videoPlayer.isPlaying || Time.unscaledTime >= _activeCaptionHideTime))
+            {
+                ClearFullscreenCaption();
+            }
+        }
+
+        private void ShowFullscreenCaption(string text)
+        {
+            if (_fullscreenCaptionBar == null || _fullscreenCaptionText == null)
+            {
+                return;
+            }
+
+            if (string.IsNullOrWhiteSpace(text))
+            {
+                _fullscreenCaptionBar.SetActive(false);
+                _fullscreenCaptionText.text = string.Empty;
+                return;
+            }
+
+            _fullscreenCaptionText.text = text;
+            _fullscreenCaptionBar.SetActive(true);
+        }
+
+        private void ClearFullscreenCaption()
+        {
+            if (_fullscreenCaptionBar != null)
+            {
+                _fullscreenCaptionBar.SetActive(false);
+            }
+            if (_fullscreenCaptionText != null)
+            {
+                _fullscreenCaptionText.text = string.Empty;
             }
         }
 
         private void HideOwnedCaption()
         {
+            _activeCaptionText = string.Empty;
+            _activeCaptionHideTime = 0f;
+            ClearFullscreenCaption();
+
             if (_ownsActiveCaption)
             {
                 _ownsActiveCaption = false;
@@ -793,6 +851,20 @@ namespace MirageXR.View
             _fullscreenRawImage.texture = _renderTexture;
             _fullscreenAspectFitter.aspectRatio = _naturalAspect;
             _fullscreenOverlay.SetActive(true);
+            if (_ownsActiveCaption)
+            {
+                _ownsActiveCaption = false;
+                CaptionManager.Instance?.HideCaption();
+            }
+            if (videoPlayer != null && videoPlayer.isPlaying &&
+                !string.IsNullOrEmpty(_activeCaptionText) && Time.unscaledTime < _activeCaptionHideTime)
+            {
+                ShowFullscreenCaption(_activeCaptionText);
+            }
+            else
+            {
+                ClearFullscreenCaption();
+            }
             if (_fullscreenVideoContainer != null)
             {
                 LayoutRebuilder.ForceRebuildLayoutImmediate(_fullscreenVideoContainer);
@@ -847,9 +919,16 @@ namespace MirageXR.View
             }
 
             var camTransform = cam.transform;
+            var flatForward = new Vector3(camTransform.forward.x, 0f, camTransform.forward.z);
+            if (flatForward.sqrMagnitude < 0.0001f)
+            {
+                flatForward = camTransform.forward;
+            }
+            flatForward.Normalize();
+
             _fullscreenOverlay.transform.SetPositionAndRotation(
-                camTransform.position + camTransform.forward * SpatialFullscreenDistance,
-                camTransform.rotation);
+                camTransform.position + flatForward * SpatialFullscreenDistance + Vector3.up * SpatialFullscreenVerticalOffset,
+                Quaternion.LookRotation(flatForward, Vector3.up));
         }
 
         public void CloseFullscreen()
@@ -857,6 +936,20 @@ namespace MirageXR.View
             if (_fullscreenOverlay != null)
             {
                 _fullscreenOverlay.SetActive(false);
+            }
+
+            ClearFullscreenCaption();
+
+            if (videoPlayer != null && videoPlayer.isPlaying &&
+                !string.IsNullOrEmpty(_activeCaptionText) && Time.unscaledTime < _activeCaptionHideTime)
+            {
+                var remaining = Mathf.Max(0.5f, _activeCaptionHideTime - Time.unscaledTime);
+                if (CaptionManager.Instance == null)
+                {
+                    CaptionManager.Initialize();
+                }
+                CaptionManager.Instance?.ShowCaption(_activeCaptionText, remaining);
+                _ownsActiveCaption = true;
             }
         }
 
@@ -905,8 +998,8 @@ namespace MirageXR.View
             _fullscreenVideoContainer = containerGo.GetComponent<RectTransform>();
             _fullscreenVideoContainer.anchorMin = Vector2.zero;
             _fullscreenVideoContainer.anchorMax = Vector2.one;
-            _fullscreenVideoContainer.offsetMin = new Vector2(0f, 160f);
-            _fullscreenVideoContainer.offsetMax = new Vector2(0f, -120f);
+            _fullscreenVideoContainer.offsetMin = new Vector2(0f, SpatialFullscreenControlsHeight + SpatialFullscreenCaptionHeight + 24f);
+            _fullscreenVideoContainer.offsetMax = new Vector2(0f, -48f);
             _fullscreenAspectFitter = containerGo.GetComponent<AspectRatioFitter>();
             _fullscreenAspectFitter.aspectMode = AspectRatioFitter.AspectMode.FitInParent;
             _fullscreenAspectFitter.aspectRatio = _naturalAspect;
@@ -922,6 +1015,38 @@ namespace MirageXR.View
             videoRect.offsetMax = Vector2.zero;
             _fullscreenRawImage = videoGo.GetComponent<RawImage>();
 
+            // Inline caption strip directly above the controls bar
+            _fullscreenCaptionBar = new GameObject("CaptionStrip", typeof(RectTransform), typeof(Image));
+            _fullscreenCaptionBar.transform.SetParent(bgGo.transform, false);
+            var captionBarRect = _fullscreenCaptionBar.GetComponent<RectTransform>();
+            captionBarRect.anchorMin = new Vector2(0f, 0f);
+            captionBarRect.anchorMax = new Vector2(1f, 0f);
+            captionBarRect.pivot = new Vector2(0.5f, 0f);
+            captionBarRect.anchoredPosition = new Vector2(0f, SpatialFullscreenControlsHeight + 8f);
+            captionBarRect.sizeDelta = new Vector2(-64f, SpatialFullscreenCaptionHeight);
+            var captionBg = _fullscreenCaptionBar.GetComponent<Image>();
+            captionBg.color = new Color(0f, 0f, 0f, 0.78f);
+            captionBg.raycastTarget = false;
+            _fullscreenCaptionBar.SetActive(false);
+
+            var captionTextGo = new GameObject("CaptionText", typeof(RectTransform), typeof(TextMeshProUGUI));
+            captionTextGo.transform.SetParent(_fullscreenCaptionBar.transform, false);
+            var captionTextRect = captionTextGo.GetComponent<RectTransform>();
+            captionTextRect.anchorMin = Vector2.zero;
+            captionTextRect.anchorMax = Vector2.one;
+            captionTextRect.offsetMin = new Vector2(24f, 8f);
+            captionTextRect.offsetMax = new Vector2(-24f, -8f);
+            _fullscreenCaptionText = captionTextGo.GetComponent<TextMeshProUGUI>();
+            _fullscreenCaptionText.text = string.Empty;
+            _fullscreenCaptionText.color = Color.white;
+            _fullscreenCaptionText.fontSize = 32f;
+            _fullscreenCaptionText.enableAutoSizing = true;
+            _fullscreenCaptionText.fontSizeMin = 20f;
+            _fullscreenCaptionText.fontSizeMax = 34f;
+            _fullscreenCaptionText.alignment = TextAlignmentOptions.Center;
+            _fullscreenCaptionText.textWrappingMode = TextWrappingModes.Normal;
+            _fullscreenCaptionText.raycastTarget = false;
+
             // Horizontal bottom control bar
             var barGo = new GameObject("ControlsBar", typeof(RectTransform), typeof(Image), typeof(HorizontalLayoutGroup));
             barGo.transform.SetParent(bgGo.transform, false);
@@ -929,12 +1054,12 @@ namespace MirageXR.View
             barRect.anchorMin = new Vector2(0f, 0f);
             barRect.anchorMax = new Vector2(1f, 0f);
             barRect.pivot = new Vector2(0.5f, 0f);
-            barRect.sizeDelta = new Vector2(0f, 130f);
+            barRect.sizeDelta = new Vector2(0f, SpatialFullscreenControlsHeight);
             barGo.GetComponent<Image>().color = new Color(0.1f, 0.1f, 0.1f, 0.85f);
             EnsureUiBorder(barRect, BorderPurple, 6f);
 
             var layout = barGo.GetComponent<HorizontalLayoutGroup>();
-            layout.padding = new RectOffset(28, 28, 16, 16);
+            layout.padding = new RectOffset(28, 28, 13, 13);
             layout.spacing = 18f;
             layout.childAlignment = TextAnchor.MiddleLeft;
             layout.childControlWidth = true;
@@ -951,7 +1076,55 @@ namespace MirageXR.View
             sliderLe.flexibleWidth = 1f;
             sliderLe.minHeight = 40f;
             sliderLe.preferredHeight = 40f;
+
+            var sliderBgGo = new GameObject("Background", typeof(RectTransform), typeof(Image));
+            sliderBgGo.transform.SetParent(sliderGo.transform, false);
+            var sliderBgRect = sliderBgGo.GetComponent<RectTransform>();
+            sliderBgRect.anchorMin = new Vector2(0f, 0.5f);
+            sliderBgRect.anchorMax = new Vector2(1f, 0.5f);
+            sliderBgRect.sizeDelta = new Vector2(0f, 12f);
+            var sliderBgImg = sliderBgGo.GetComponent<Image>();
+            sliderBgImg.color = new Color(1f, 1f, 1f, 0.35f);
+
+            var fillAreaGo = new GameObject("Fill Area", typeof(RectTransform));
+            fillAreaGo.transform.SetParent(sliderGo.transform, false);
+            var fillAreaRect = fillAreaGo.GetComponent<RectTransform>();
+            fillAreaRect.anchorMin = new Vector2(0f, 0.5f);
+            fillAreaRect.anchorMax = new Vector2(1f, 0.5f);
+            fillAreaRect.offsetMin = new Vector2(0f, -6f);
+            fillAreaRect.offsetMax = new Vector2(0f, 6f);
+
+            var fillGo = new GameObject("Fill", typeof(RectTransform), typeof(Image));
+            fillGo.transform.SetParent(fillAreaGo.transform, false);
+            var fillRect = fillGo.GetComponent<RectTransform>();
+            fillRect.anchorMin = Vector2.zero;
+            fillRect.anchorMax = Vector2.one;
+            fillRect.sizeDelta = Vector2.zero;
+            var fillImg = fillGo.GetComponent<Image>();
+            fillImg.color = new Color(65f / 255f, 228f / 255f, 254f / 255f, 1f);
+
+            var handleAreaGo = new GameObject("Handle Slide Area", typeof(RectTransform));
+            handleAreaGo.transform.SetParent(sliderGo.transform, false);
+            var handleAreaRect = handleAreaGo.GetComponent<RectTransform>();
+            handleAreaRect.anchorMin = Vector2.zero;
+            handleAreaRect.anchorMax = Vector2.one;
+            handleAreaRect.offsetMin = new Vector2(16f, 0f);
+            handleAreaRect.offsetMax = new Vector2(-16f, 0f);
+
+            var handleGo = new GameObject("Handle", typeof(RectTransform), typeof(Image));
+            handleGo.transform.SetParent(handleAreaGo.transform, false);
+            var handleRect = handleGo.GetComponent<RectTransform>();
+            handleRect.sizeDelta = new Vector2(32f, 32f);
+            var handleImg = handleGo.GetComponent<Image>();
+            handleImg.sprite = spriteCircleBackground;
+            handleImg.preserveAspect = true;
+            handleImg.color = Color.white;
+
             _fullscreenSlider = sliderGo.GetComponent<Slider>();
+            _fullscreenSlider.fillRect = fillRect;
+            _fullscreenSlider.handleRect = handleRect;
+            _fullscreenSlider.targetGraphic = handleImg;
+            _fullscreenSlider.direction = Slider.Direction.LeftToRight;
             _fullscreenSlider.minValue = 0f;
             _fullscreenSlider.maxValue = 1f;
             _fullscreenSlider.onValueChanged.AddListener(v =>
@@ -963,7 +1136,48 @@ namespace MirageXR.View
                 }
             });
 
+            if (!isMobile)
+            {
+                CreateOverlayTextButton(barGo.transform, "RecenterBtn", "⟳", UpdateSpatialFullscreenPose);
+            }
+
             CreateOverlayIconButton(barGo.transform, "ExitFullscreenBtn", spriteExitFullscreen, out _, CloseFullscreen);
+        }
+
+        private Button CreateOverlayTextButton(Transform parent, string name, string label, UnityEngine.Events.UnityAction onClick, float diameter = 84f)
+        {
+            var go = new GameObject(name, typeof(RectTransform), typeof(Image), typeof(Button), typeof(LayoutElement));
+            go.transform.SetParent(parent, false);
+            var bgImg = go.GetComponent<Image>();
+            bgImg.sprite = spriteCircleBackground;
+            bgImg.preserveAspect = true;
+            bgImg.color = new Color(0.34f, 0.34f, 0.38f, 0.95f);
+
+            var le = go.GetComponent<LayoutElement>();
+            le.minWidth = diameter;
+            le.preferredWidth = diameter;
+            le.minHeight = diameter;
+            le.preferredHeight = diameter;
+
+            var btn = go.GetComponent<Button>();
+            btn.targetGraphic = bgImg;
+            btn.onClick.AddListener(onClick);
+
+            var textGo = new GameObject("Label", typeof(RectTransform), typeof(TextMeshProUGUI));
+            textGo.transform.SetParent(go.transform, false);
+            var textRect = textGo.GetComponent<RectTransform>();
+            textRect.anchorMin = Vector2.zero;
+            textRect.anchorMax = Vector2.one;
+            textRect.offsetMin = Vector2.zero;
+            textRect.offsetMax = Vector2.zero;
+
+            var tmp = textGo.GetComponent<TextMeshProUGUI>();
+            tmp.text = label;
+            tmp.fontSize = 40f;
+            tmp.color = Color.white;
+            tmp.alignment = TextAlignmentOptions.Center;
+            tmp.raycastTarget = false;
+            return btn;
         }
 
         private Button CreateOverlayIconButton(Transform parent, string name, Sprite initialIcon, out Image iconImageOut, UnityEngine.Events.UnityAction onClick, float diameter = 84f)

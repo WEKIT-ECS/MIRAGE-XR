@@ -437,14 +437,14 @@ public class ImageEditorSpatialView : EditorSpatialView
 
     private void OpenGallery()
     {
-        NativeGallery.GetImageFromGallery(path =>
+        SpatialMediaPicker.PickImage(path =>
         {
-            if (path == null)
+            if (string.IsNullOrEmpty(path))
             {
                 return;
             }
 
-            var texture2D = NativeGallery.LoadImageAtPath(path, MaxPictureSize, false);
+            var texture2D = SpatialMediaPicker.LoadImageTexture(path, MaxPictureSize);
             if (texture2D == null)
             {
                 Debug.Log("Couldn't load texture from " + path);
