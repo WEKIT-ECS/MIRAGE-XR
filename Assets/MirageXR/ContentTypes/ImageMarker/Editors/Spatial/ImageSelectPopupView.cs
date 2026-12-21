@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using Cysharp.Threading.Tasks;
 using UnityEngine;
 using UnityEngine.UI;
@@ -18,7 +19,9 @@ namespace MirageXR
 
         private Texture2D _texture;
         private Texture2D _capturedImage;
+        private string _capturedFileName;
         private Action<Texture2D> _onApply;
+        private Action<Texture2D, string> _onApplyWithName;
 
         public override void Initialization(Action<PopupBase> onClose, params object[] args)
         {
@@ -37,6 +40,7 @@ namespace MirageXR
 
         private void OnButtonApplyClicked()
         {
+            _onApplyWithName?.Invoke(_capturedImage, _capturedFileName);
             _onApply?.Invoke(_capturedImage);
             Close();
         }
@@ -65,7 +69,14 @@ namespace MirageXR
 
             if (args is { Length: > 0 })
             {
-                _onApply = args[0] as Action<Texture2D>;
+                if (args[0] is Action<Texture2D, string> onApplyWithName)
+                {
+                    _onApplyWithName = onApplyWithName;
+                }
+                else
+                {
+                    _onApply = args[0] as Action<Texture2D>;
+                }
             }
 
             if (args is { Length: > 1 })
@@ -98,6 +109,7 @@ namespace MirageXR
                     Destroy(_capturedImage);
                 }
                 _capturedImage = texture2D;
+                _capturedFileName = Path.GetFileName(path);
 
                 SetPreviewAsync(texture2D).Forget();
             });
@@ -122,6 +134,7 @@ namespace MirageXR
                 Destroy(_capturedImage);
             }
             _capturedImage = texture2D;
+            _capturedFileName = "thumbnail.jpg";
 
             SetPreviewAsync(texture2D).Forget();
         }

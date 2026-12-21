@@ -333,15 +333,15 @@ namespace MirageXR  //TODO: add Spatial namespace
         private void OnButtonThumbnailClicked()
         {
             var prefab = MenuManager.Instance.GetImageSelectPopupViewPrefab();
-            PopupsViewer.Instance.Show(prefab, (Action<Texture2D>)OnThumbnailSelected, _texture);
+            PopupsViewer.Instance.Show(prefab, (Action<Texture2D, string>)OnThumbnailSelected, _texture);
         }
 
-        private void OnThumbnailSelected(Texture2D texture)
+        private void OnThumbnailSelected(Texture2D texture, string fileName)
         {
-            SaveThumbnailAsync(texture).Forget();
+            SaveThumbnailAsync(texture, fileName).Forget();
         }
 
-        private async UniTask SaveThumbnailAsync(Texture2D texture)
+        private async UniTask SaveThumbnailAsync(Texture2D texture, string fileName = null)
         {
             if (texture == null || _activity == null)
             {
@@ -354,6 +354,7 @@ namespace MirageXR  //TODO: add Spatial namespace
             try
             {
                 var activityId = _activity.Id;
+                var nextVersion = FileModel.GetNextVersion(_activity.Thumbnail);
 
                 // Delete existing server and local thumbnail if one exists
                 if (_activity.Thumbnail != null && _activity.Thumbnail.Id != Guid.Empty)
@@ -363,15 +364,17 @@ namespace MirageXR  //TODO: add Spatial namespace
 
                 var fileId = Guid.NewGuid();
                 await RootObject.Instance.LEE.MediaManager.SaveToMediaFileAsync(texture, activityId, fileId);
+                await RootObject.Instance.LEE.AssetsManager.UploadMediaFileAsync(activityId, fileId);
 
                 var file = new FileModel
                 {
                     Id = fileId,
                     CreationDate = DateTime.UtcNow,
+                    Name = string.IsNullOrEmpty(fileName) ? "thumbnail.jpg" : fileName,
+                    Version = nextVersion,
                     FileHash = string.Empty
                 };
                 await RootObject.Instance.LEE.ActivityManager.SetThumbnailAsync(file);
-                await RootObject.Instance.LEE.AssetsManager.UploadMediaFileAsync(activityId, fileId);
             }
             catch (Exception ex)
             {

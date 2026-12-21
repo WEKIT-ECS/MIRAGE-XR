@@ -324,6 +324,11 @@ namespace MirageXR
                 texture2D = await RootObject.Instance.LEE.MediaManager.LoadMediaFileToTexture2D(activityId, fileId);
             }
 
+            if (this == null)
+            {
+                return;
+            }
+
             if (texture2D != null)
             {
                 SetDefaultThumbnailVisible(false);

@@ -1145,7 +1145,7 @@ public class StepsListView_v2 : BaseView
         }
     }
 
-    private async UniTask SaveThumbnailAsync(Texture2D texture)
+    private async UniTask SaveThumbnailAsync(Texture2D texture, string fileName = null)
     {
         if (_activity == null || texture == null)
         {
@@ -1161,6 +1161,7 @@ public class StepsListView_v2 : BaseView
         try
         {
             var activityId = _activity.Id;
+            var nextVersion = FileModel.GetNextVersion(_activity.Thumbnail);
 
             // Delete existing server and local thumbnail if one exists
             if (_activity.Thumbnail != null && _activity.Thumbnail.Id != Guid.Empty)
@@ -1172,16 +1173,19 @@ public class StepsListView_v2 : BaseView
             // Save to local media folder
             await RootObject.Instance.LEE.MediaManager.SaveToMediaFileAsync(texture, activityId, fileId);
 
+            // Upload to server asset repository before updating activity metadata
+            await RootObject.Instance.LEE.AssetsManager.UploadMediaFileAsync(activityId, fileId);
+
             // Update activity model metadata
             var file = new FileModel
             {
                 Id = fileId,
-                CreationDate = DateTime.UtcNow
+                CreationDate = DateTime.UtcNow,
+                Name = string.IsNullOrEmpty(fileName) ? "thumbnail.jpg" : fileName,
+                Version = nextVersion,
+                FileHash = string.Empty
             };
             await activityManager.SetThumbnailAsync(file);
-
-            // Upload to server asset repository
-            await RootObject.Instance.LEE.AssetsManager.UploadMediaFileAsync(activityId, fileId);
         }
         catch (Exception ex)
         {
@@ -1364,7 +1368,7 @@ public class StepsListView_v2 : BaseView
     
     private void OpenCamera()
     {
-        Action<Texture2D> onAccept = (texture) => SaveThumbnailAsync(texture).Forget();
+        Action<Texture2D> onAccept = (texture) => SaveThumbnailAsync(texture, "thumbnail.jpg").Forget();
         PopupsViewer.Instance.Show(_thumbnailEditorPrefab, onAccept);
     }
 
@@ -1417,7 +1421,7 @@ public class StepsListView_v2 : BaseView
                 Texture2D croppedTexture = CropTextureToFitWidth(texture2D, targetAspect, true);
                 Destroy(texture2D);
 
-                SaveThumbnailAsync(croppedTexture).Forget();
+                SaveThumbnailAsync(croppedTexture, Path.GetFileName(path)).Forget();
             }
         });
     }
