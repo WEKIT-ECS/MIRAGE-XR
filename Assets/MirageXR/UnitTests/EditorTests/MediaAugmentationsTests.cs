@@ -861,7 +861,7 @@ namespace MirageXR.UnitTests
             var onboardingPrefab = File.ReadAllText("Assets/MirageXR/Design/MobileUI/Prefabs/OnboardingTutorialView.prefab");
             Assert.IsTrue(onboardingPrefab.Contains("m_Name: DontShowAgainContainer"));
             Assert.IsTrue(onboardingPrefab.Contains("m_text: Skip and never show again"));
-            Assert.IsTrue(onboardingPrefab.Contains("_toggleDontShowAgain: {fileID: 9500100000000000012}"));
+            Assert.IsTrue(onboardingPrefab.Contains("_toggleDontShowAgain: {fileID: 950010012}"));
 
             var rootViewCode = File.ReadAllText("Assets/MirageXR/Scripts/UI/NewUI/RootView_v2.cs");
             Assert.IsTrue(rootViewCode.Contains("!LearningExperienceEngine.UserSettings.dontShowOnboarding"));
