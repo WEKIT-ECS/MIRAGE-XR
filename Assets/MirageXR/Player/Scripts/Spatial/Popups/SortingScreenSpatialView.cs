@@ -9,7 +9,7 @@ namespace MirageXR
 {
     public class SortingScreenSpatialView : PopupBase
     {
-        public static event Action OnSortingSettingsChanged;
+        public static event System.Action OnSortingSettingsChanged;
 
         [SerializeField] private Button _btnClose;
         [SerializeField] private Toggle _toggleGroupByTags;
