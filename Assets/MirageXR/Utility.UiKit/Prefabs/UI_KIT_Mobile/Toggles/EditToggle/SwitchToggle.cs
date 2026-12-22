@@ -54,6 +54,7 @@ public class SwitchToggle : MonoBehaviour
     public void SetIsOnWithoutNotify(bool value)
     {
         _toggle.SetIsOnWithoutNotify(value);
+        UpdateView();
     }
 
     public void ForceUpdateView()

@@ -59,6 +59,7 @@ public class StepsListView_v2 : BaseView
     [FormerlySerializedAs("_btnSettings")]
     [SerializeField] private Button _btnCloseActivity;
     [SerializeField] private Button _btnThumbnail;
+    [SerializeField] private GameObject _thumbnailPanel;
     [SerializeField] private Button _btnDeleteThumbnail;
     [SerializeField] private Button _btnFloorLevel;
     [SerializeField] private Button _btnWithMarker;
@@ -221,6 +222,7 @@ public class StepsListView_v2 : BaseView
 
         RootObject.Instance.LEE.ActivityManager.OnEditorModeChanged += OnEditModeChanged;
         RootObject.Instance.LEE.ActivityManager.OnActivityLoaded += OnActivityUpdated;
+        RootObject.Instance.LEE.ActivityManager.OnActivityUpdated += OnActivityDataUpdated;
         RootObject.Instance.LEE.ActivityManager.OnActivityClosed += OnActivityClosed;
         RootObject.Instance.LEE.StepManager.OnStepChanged += OnStepChanged;
         RootObject.Instance.CalibrationManager.OnCalibrated += OnCalibrated;
@@ -249,6 +251,7 @@ public class StepsListView_v2 : BaseView
 
         UpdateView();
         UpdateInfoFields();
+        SetThumbnailPanelVisible(isEditor);
     }
 
     private void OnCalibrated(bool isCalibrated)
@@ -298,8 +301,25 @@ public class StepsListView_v2 : BaseView
 
         if (RootObject.Instance?.LEE?.ActivityManager != null)
         {
+            RootObject.Instance.LEE.ActivityManager.OnEditorModeChanged -= OnEditModeChanged;
+            RootObject.Instance.LEE.ActivityManager.OnActivityLoaded -= OnActivityUpdated;
+            RootObject.Instance.LEE.ActivityManager.OnActivityUpdated -= OnActivityDataUpdated;
             RootObject.Instance.LEE.ActivityManager.OnActivityClosed -= OnActivityClosed;
         }
+        if (RootObject.Instance?.LEE?.StepManager != null)
+        {
+            RootObject.Instance.LEE.StepManager.OnStepChanged -= OnStepChanged;
+        }
+    }
+
+    private void OnActivityDataUpdated(Activity activity)
+    {
+        _activity = activity;
+        if (_activity != null && _stepsList.Count != _activity.Steps.Count)
+        {
+            UpdateView();
+        }
+        UpdateInfoFields();
     }
 
     private void OnActivityClosed()
@@ -654,9 +674,7 @@ public class StepsListView_v2 : BaseView
 
             UpdateGrantsView();
 
-            if (_imgThumbnail != null) _imgThumbnail.gameObject.SetActive(isEditor);
-            if (_defaultThumbnail != null) _defaultThumbnail.SetActive(isEditor);
-            if (_btnThumbnail != null) _btnThumbnail.gameObject.SetActive(isEditor);
+            SetThumbnailPanelVisible(isEditor);
 
             if (_btnStartActivity != null)
             {
@@ -1040,15 +1058,38 @@ public class StepsListView_v2 : BaseView
         LoadThumbnailAsync().Forget();
     }
 
-    private async UniTaskVoid LoadThumbnailAsync()
+    private void SetThumbnailPanelVisible(bool isEditor)
     {
-        bool isEditor = RootObject.Instance.LEE.ActivityManager.IsEditorMode;
+        var panel = _thumbnailPanel != null
+            ? _thumbnailPanel
+            : (_btnThumbnail != null && _btnThumbnail.transform.parent != null && _btnThumbnail.transform.parent.parent != null
+                ? _btnThumbnail.transform.parent.parent.gameObject
+                : null);
+
+        if (panel != null)
+        {
+            panel.SetActive(isEditor);
+        }
+
         if (!isEditor)
         {
             if (_defaultThumbnail != null) _defaultThumbnail.SetActive(false);
             if (_imgThumbnail != null) _imgThumbnail.gameObject.SetActive(false);
             SetButtonDeleteThumbnailActive(false);
             if (_btnThumbnail != null) _btnThumbnail.gameObject.SetActive(false);
+        }
+        else if (_btnThumbnail != null)
+        {
+            _btnThumbnail.gameObject.SetActive(true);
+        }
+    }
+
+    private async UniTaskVoid LoadThumbnailAsync()
+    {
+        bool isEditor = RootObject.Instance.LEE.ActivityManager.IsEditorMode;
+        SetThumbnailPanelVisible(isEditor);
+        if (!isEditor)
+        {
             return;
         }
 
@@ -1077,6 +1118,17 @@ public class StepsListView_v2 : BaseView
             texture = await RootObject.Instance.LEE.MediaManager.LoadMediaFileToTexture2D(_activity.Id, fileId);
         }
 
+        if (this == null)
+        {
+            return;
+        }
+
+        if (!RootObject.Instance.LEE.ActivityManager.IsEditorMode)
+        {
+            SetThumbnailPanelVisible(false);
+            return;
+        }
+
         if (texture != null)
         {
             var sprite = MirageXR.Utilities.TextureToSprite(texture);
@@ -1093,7 +1145,7 @@ public class StepsListView_v2 : BaseView
         }
     }
 
-    private async UniTask SaveThumbnailAsync(Texture2D texture)
+    private async UniTask SaveThumbnailAsync(Texture2D texture, string fileName = null)
     {
         if (_activity == null || texture == null)
         {
@@ -1109,6 +1161,7 @@ public class StepsListView_v2 : BaseView
         try
         {
             var activityId = _activity.Id;
+            var nextVersion = FileModel.GetNextVersion(_activity.Thumbnail);
 
             // Delete existing server and local thumbnail if one exists
             if (_activity.Thumbnail != null && _activity.Thumbnail.Id != Guid.Empty)
@@ -1120,16 +1173,19 @@ public class StepsListView_v2 : BaseView
             // Save to local media folder
             await RootObject.Instance.LEE.MediaManager.SaveToMediaFileAsync(texture, activityId, fileId);
 
+            // Upload to server asset repository before updating activity metadata
+            await RootObject.Instance.LEE.AssetsManager.UploadMediaFileAsync(activityId, fileId);
+
             // Update activity model metadata
             var file = new FileModel
             {
                 Id = fileId,
-                CreationDate = DateTime.UtcNow
+                CreationDate = DateTime.UtcNow,
+                Name = string.IsNullOrEmpty(fileName) ? "thumbnail.jpg" : fileName,
+                Version = nextVersion,
+                FileHash = string.Empty
             };
             await activityManager.SetThumbnailAsync(file);
-
-            // Upload to server asset repository
-            await RootObject.Instance.LEE.AssetsManager.UploadMediaFileAsync(activityId, fileId);
         }
         catch (Exception ex)
         {
@@ -1175,8 +1231,13 @@ public class StepsListView_v2 : BaseView
                 "Yes", () =>
                 {
                     RootObject.Instance.LEE.StepManager.RemoveStep(step.Id);
+                    UpdateView();
                     deleteCallback?.Invoke();
                 }, "No", null);
+        }
+        else
+        {
+            Toast.Instance?.Show("Cannot delete the only step in an activity.");
         }
     }
 
@@ -1260,6 +1321,7 @@ public class StepsListView_v2 : BaseView
         }
 
         UpdateInfoFields();
+        SetThumbnailPanelVisible(value);
 
         if (_btnAssignRoomModel != null)
         {
@@ -1276,7 +1338,7 @@ public class StepsListView_v2 : BaseView
         }
         if (_panelDigitalTwinSettingsRect != null)
         {
-            _panelDigitalTwinSettingsRect.sizeDelta = new Vector2(_panelDigitalTwinSettingsRect.sizeDelta.x, value ? 315f : 175f);
+            _panelDigitalTwinSettingsRect.sizeDelta = new Vector2(_panelDigitalTwinSettingsRect.sizeDelta.x, value ? 300f : 190f);
         }
 
         _stepsList.ForEach(t => t.OnEditModeChanged(value));
@@ -1306,7 +1368,7 @@ public class StepsListView_v2 : BaseView
     
     private void OpenCamera()
     {
-        Action<Texture2D> onAccept = (texture) => SaveThumbnailAsync(texture).Forget();
+        Action<Texture2D> onAccept = (texture) => SaveThumbnailAsync(texture, "thumbnail.jpg").Forget();
         PopupsViewer.Instance.Show(_thumbnailEditorPrefab, onAccept);
     }
 
@@ -1359,7 +1421,7 @@ public class StepsListView_v2 : BaseView
                 Texture2D croppedTexture = CropTextureToFitWidth(texture2D, targetAspect, true);
                 Destroy(texture2D);
 
-                SaveThumbnailAsync(croppedTexture).Forget();
+                SaveThumbnailAsync(croppedTexture, Path.GetFileName(path)).Forget();
             }
         });
     }
@@ -1500,7 +1562,7 @@ public class StepsListView_v2 : BaseView
         _panelDigitalTwinSettingsRect = boxRect;
         if (boxRect != null)
         {
-            boxRect.sizeDelta = new Vector2(boxRect.sizeDelta.x, 315f);
+            boxRect.sizeDelta = new Vector2(boxRect.sizeDelta.x, 300f);
         }
 
         var rootBtn = _panelDigitalTwinSettings.GetComponent<Button>();
@@ -1550,6 +1612,34 @@ public class StepsListView_v2 : BaseView
             }
         }
 
+        // 0. Group Heading: "Digital Twin"
+        if (headerTemplate != null)
+        {
+            var groupHeaderObj = Instantiate(headerTemplate.gameObject, _panelDigitalTwinSettings.transform, false);
+            groupHeaderObj.name = "Header_DigitalTwin";
+            groupHeaderObj.SetActive(true);
+            var groupHeaderTxt = groupHeaderObj.GetComponent<TMP_Text>();
+            if (groupHeaderTxt != null)
+            {
+                groupHeaderTxt.text = "Digital Twin";
+                groupHeaderTxt.fontSize = 36f;
+                groupHeaderTxt.fontStyle = FontStyles.Bold;
+                groupHeaderTxt.alignment = TextAlignmentOptions.MidlineLeft;
+                groupHeaderTxt.raycastTarget = false;
+            }
+            var groupHeaderRect = groupHeaderObj.GetComponent<RectTransform>();
+            if (groupHeaderRect != null)
+            {
+                groupHeaderRect.anchorMin = new Vector2(0f, 1f);
+                groupHeaderRect.anchorMax = new Vector2(1f, 1f);
+                groupHeaderRect.pivot = new Vector2(0.5f, 0.5f);
+                groupHeaderRect.anchoredPosition = new Vector2(0f, -32f);
+                groupHeaderRect.sizeDelta = new Vector2(0f, 40f);
+                groupHeaderRect.offsetMin = new Vector2(30f, groupHeaderRect.offsetMin.y);
+                groupHeaderRect.offsetMax = new Vector2(-30f, groupHeaderRect.offsetMax.y);
+            }
+        }
+
         // 1. Top Row: "Show Digital Twin" Toggle (like Profile > Caption)
         SwitchToggle templateSwitch = null;
         if (RootView_v2.Instance != null && RootView_v2.Instance.profilePrefab != null)
@@ -1586,7 +1676,7 @@ public class StepsListView_v2 : BaseView
                 toggleRowRect.anchorMin = new Vector2(0f, 1f);
                 toggleRowRect.anchorMax = new Vector2(1f, 1f);
                 toggleRowRect.pivot = new Vector2(0.5f, 0.5f);
-                toggleRowRect.anchoredPosition = new Vector2(0f, -45f);
+                toggleRowRect.anchoredPosition = new Vector2(0f, -84f);
                 toggleRowRect.sizeDelta = new Vector2(0f, 55f);
             }
 
@@ -1654,7 +1744,7 @@ public class StepsListView_v2 : BaseView
         styleRowRect.anchorMin = new Vector2(0f, 1f);
         styleRowRect.anchorMax = new Vector2(1f, 1f);
         styleRowRect.pivot = new Vector2(0.5f, 0.5f);
-        styleRowRect.anchoredPosition = new Vector2(0f, -105f);
+        styleRowRect.anchoredPosition = new Vector2(0f, -144f);
         styleRowRect.sizeDelta = new Vector2(0f, 55f);
 
         var styleRowImg = styleRowObj.GetComponent<Image>();
@@ -1711,7 +1801,7 @@ public class StepsListView_v2 : BaseView
         repoRowRect.anchorMin = new Vector2(0f, 1f);
         repoRowRect.anchorMax = new Vector2(1f, 1f);
         repoRowRect.pivot = new Vector2(0.5f, 0.5f);
-        repoRowRect.anchoredPosition = new Vector2(0f, -165f);
+        repoRowRect.anchoredPosition = new Vector2(0f, -204f);
         repoRowRect.sizeDelta = new Vector2(0f, 55f);
 
         var repoRowImg = repoRowObj.GetComponent<Image>();
@@ -1731,7 +1821,7 @@ public class StepsListView_v2 : BaseView
             var repoHeaderTxt = repoHeaderObj.GetComponent<TMP_Text>();
             if (repoHeaderTxt != null)
             {
-                repoHeaderTxt.text = "Reposition Digital Twin";
+                repoHeaderTxt.text = "Reposition";
                 repoHeaderTxt.fontSize = 34f;
                 repoHeaderTxt.alignment = TextAlignmentOptions.MidlineLeft;
                 repoHeaderTxt.raycastTarget = false;
@@ -1777,10 +1867,10 @@ public class StepsListView_v2 : BaseView
             var linkRect = linkTransform.GetComponent<RectTransform>();
             if (linkRect != null)
             {
-                linkRect.anchorMin = new Vector2(0f, 0f);
-                linkRect.anchorMax = new Vector2(1f, 0f);
+                linkRect.anchorMin = new Vector2(0f, 1f);
+                linkRect.anchorMax = new Vector2(1f, 1f);
                 linkRect.pivot = new Vector2(0.5f, 0.5f);
-                linkRect.anchoredPosition = new Vector2(-15f, 40f);
+                linkRect.anchoredPosition = new Vector2(-15f, -260f);
                 linkRect.sizeDelta = new Vector2(-90f, 44f);
             }
 
@@ -1795,7 +1885,7 @@ public class StepsListView_v2 : BaseView
             _txtAssignRoomModelLink = linkTransform.GetComponentInChildren<TMP_Text>(true);
             if (_txtAssignRoomModelLink != null)
             {
-                _txtAssignRoomModelLink.text = "Add Digital Twin...";
+                _txtAssignRoomModelLink.text = "Add...";
             }
         }
 
@@ -1807,10 +1897,10 @@ public class StepsListView_v2 : BaseView
             var delRect = deleteObj.GetComponent<RectTransform>();
             if (delRect != null)
             {
-                delRect.anchorMin = new Vector2(1f, 0f);
-                delRect.anchorMax = new Vector2(1f, 0f);
+                delRect.anchorMin = new Vector2(1f, 1f);
+                delRect.anchorMax = new Vector2(1f, 1f);
                 delRect.pivot = new Vector2(1f, 0.5f);
-                delRect.anchoredPosition = new Vector2(-25f, 40f);
+                delRect.anchoredPosition = new Vector2(-25f, -260f);
                 delRect.sizeDelta = new Vector2(40f, 40f);
             }
 
@@ -1866,7 +1956,7 @@ public class StepsListView_v2 : BaseView
         }
         if (_panelDigitalTwinSettingsRect != null)
         {
-            _panelDigitalTwinSettingsRect.sizeDelta = new Vector2(_panelDigitalTwinSettingsRect.sizeDelta.x, isEditor ? 315f : 175f);
+            _panelDigitalTwinSettingsRect.sizeDelta = new Vector2(_panelDigitalTwinSettingsRect.sizeDelta.x, isEditor ? 300f : 190f);
         }
 
         UpdateDigitalTwinButtonsUI();
@@ -1927,7 +2017,7 @@ public class StepsListView_v2 : BaseView
 
         if (_txtAssignRoomModelLink != null)
         {
-            _txtAssignRoomModelLink.text = hasDigitalTwin ? "Change Digital Twin..." : "Add Digital Twin...";
+            _txtAssignRoomModelLink.text = hasDigitalTwin ? "Change..." : "Add...";
         }
 
         if (_btnDeleteDigitalTwin != null)

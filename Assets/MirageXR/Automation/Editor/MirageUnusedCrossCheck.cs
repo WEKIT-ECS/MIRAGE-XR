@@ -41,13 +41,13 @@ namespace MirageXR.EditorTools
         static readonly Regex GuidRx =
             new Regex(@"^guid: ([0-9a-f]{32})", RegexOptions.Multiline);
 
-        [MenuItem("MirageXR/Unused Cross-Check (fast)")]
+        [MenuItem("MirageXR/Utilities/Unused Cross-Check (fast)")]
         public static void Run()
         {
             RunCore(fullReferrerScan: false);
         }
 
-        [MenuItem("MirageXR/Unused Cross-Check (full)")]
+        [MenuItem("MirageXR/Utilities/Unused Cross-Check (full)")]
         public static void RunFull()
         {
             RunCore(fullReferrerScan: true);

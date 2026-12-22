@@ -7,10 +7,11 @@ using LearningExperienceEngine.DataModel;
 using MirageXR;
 using TMPro;
 using UnityEngine;
+using UnityEngine.Serialization;
 using UnityEngine.UI;
 using ContentType = LearningExperienceEngine.DataModel.ContentType;
 
-public class LabelEditorView : PopupEditorBase
+public class LabelEditorView : PopupEditorBase, IFontSettingsHost
 {
     public class IntHolder : ObjectHolder<int> { }
 
@@ -41,9 +42,12 @@ public class LabelEditorView : PopupEditorBase
     [SerializeField] private GameObject _clampedScrollObject;
     [SerializeField] private GameObject _templatePrefab;
     [Space]
-    [SerializeField] public TMP_Text _exampleLabel;
-    [SerializeField] public TMP_Text _examplePlaceholderLabel;
-    [SerializeField] public Image _exampleLabelBackground;
+    [FormerlySerializedAs("_exampleLabel")]
+    [SerializeField] private TMP_Text _previewText;
+    [FormerlySerializedAs("_examplePlaceholderLabel")]
+    [SerializeField] private TMP_Text _previewPlaceholder;
+    [FormerlySerializedAs("_exampleLabelBackground")]
+    [SerializeField] private Image _previewBackground;
     [SerializeField] private Button _fontSizeButton;
     [SerializeField] private Button _fontColorButton;
     [SerializeField] private Button _backgroundColorButton;
@@ -54,7 +58,8 @@ public class LabelEditorView : PopupEditorBase
     [SerializeField] private RectTransform _panel;
     [SerializeField] private GameObject _arrowDown;
     [SerializeField] private GameObject _arrowUp;
-    [SerializeField] private LabelSettings _labelSettings;
+    [FormerlySerializedAs("_labelSettings")]
+    [SerializeField] private FontSettings _fontSettings;
 
     //private Trigger _trigger;
     private float _gazeDuration;
@@ -67,8 +72,11 @@ public class LabelEditorView : PopupEditorBase
     private int _sizeFont;
     private int _gazeTime;
 
-    public enum SettingsPanel { Size, Font, Background };
-    public SettingsPanel _settingsPanelStart = SettingsPanel.Background;
+    [SerializeField] private FontSettingsPanel _settingsPanelStart = FontSettingsPanel.Background;
+
+    public TMP_Text PreviewText => _previewText;
+    public Image PreviewBackground => _previewBackground;
+    public FontSettingsPanel SettingsPanelStart => _settingsPanelStart;
 
     public override void Initialization(Action<PopupBase> onClose, params object[] args)
     {
@@ -171,11 +179,11 @@ public class LabelEditorView : PopupEditorBase
         _toggleBillboard.SetIsOnWithoutNotify(_isBillboarded);
         _fontColourButtonImage.color = _colorFont;
         _backgroundColourButtonImage.color = _colorBackground;
-        _exampleLabelBackground.color = _colorBackground;
-        _exampleLabel.color = _colorFont;
-        _exampleLabel.fontSize = _sizeFont;
-        _examplePlaceholderLabel.color = _colorFont;
-        _examplePlaceholderLabel.fontSize = _sizeFont;
+        _previewBackground.color = _colorBackground;
+        _previewText.color = _colorFont;
+        _previewText.fontSize = _sizeFont;
+        _previewPlaceholder.color = _colorFont;
+        _previewPlaceholder.fontSize = _sizeFont;
         _fontSizeText.text = _sizeFont.ToString();
         _inputField.text = _labelText;
         UpdateAcceptButtonState();
@@ -353,44 +361,49 @@ public class LabelEditorView : PopupEditorBase
 
     public void onInputChanged()
     {
-        _exampleLabel.text = _inputField.text;
+        _previewText.text = _inputField.text;
     }
 
     private void UpdateButtonColours()
     {
-        _fontColourButtonImage.color = _exampleLabel.color;
-        _backgroundColourButtonImage.color = _exampleLabelBackground.color;
-        _fontSizeText.text = _exampleLabel.fontSize.ToString(CultureInfo.InvariantCulture);
+        _fontColourButtonImage.color = _previewText.color;
+        _backgroundColourButtonImage.color = _previewBackground.color;
+        _fontSizeText.text = _previewText.fontSize.ToString(CultureInfo.InvariantCulture);
     }
 
     private void ShowFontSizePanel()
     {
-        _settingsPanelStart = SettingsPanel.Size;
+        _settingsPanelStart = FontSettingsPanel.Size;
         ShowSettings();
     }
 
     private void ShowFontColorPanel()
     {
-        _settingsPanelStart = SettingsPanel.Font;
+        _settingsPanelStart = FontSettingsPanel.Font;
         ShowSettings();
     }
 
     private void ShowBackgroundColorPanel()
     {
-        _settingsPanelStart = SettingsPanel.Background;
+        _settingsPanelStart = FontSettingsPanel.Background;
         ShowSettings();
     }
 
     private void ShowSettings()
     {
-        PopupsViewer.Instance.Show(_labelSettings, this);
+        PopupsViewer.Instance.Show(_fontSettings, this);
     }
 
-    public void LabelSettingsChanged(Color font, Color background, float size)
+    public void OnFontSettingsChanged(Color font, Color background, float size)
     {
-        _exampleLabelBackground.color = background;
-        _exampleLabel.color = font;
-        _exampleLabel.fontSize = size;
+        _previewBackground.color = background;
+        _previewText.color = font;
+        _previewText.fontSize = size;
+        if (_previewPlaceholder != null)
+        {
+            _previewPlaceholder.color = font;
+            _previewPlaceholder.fontSize = size;
+        }
 
         _colorBackground = background;
         _colorFont = font;

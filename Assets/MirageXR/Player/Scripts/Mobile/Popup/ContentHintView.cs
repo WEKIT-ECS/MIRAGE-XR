@@ -47,10 +47,14 @@ public class ContentHintView : PopupBase
         {
             case ContentType.Image:
                 return "Take a photo or choose an image and place it as an augmentation in this step.";
+            case ContentType.Video:
+                return "Record or choose a video and attach it as an augmentation in this step.";
             case ContentType.Audio:
                 return "Record audio and attach it to a step. You can make the audio spatial (3D), so it plays from a location in space, or non-spatial (2D).";
             case ContentType.Label:
                 return "Attach a floating text label to a specific location in 3D space.";
+            case ContentType.PostIt:
+                return "Attach a sticky note annotation to a specific location in 3D space.";
             case ContentType.Model:
                 return "Import 3D models from Sketchfab and place them into your step.";
             case ContentType.Instructor:

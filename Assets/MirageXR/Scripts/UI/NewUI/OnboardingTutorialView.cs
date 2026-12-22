@@ -16,6 +16,7 @@ public class OnboardingTutorialView : PopupBase
     [SerializeField] private Button _btnSkip;
     [SerializeField] private Button _btnSkipTutorials;
     [SerializeField] private Button _btnEditingTutorial;
+    [SerializeField] private Toggle _toggleDontShowAgain;
 
     private Action<bool> _onFinished;
 
@@ -39,6 +40,18 @@ public class OnboardingTutorialView : PopupBase
         _btnNext.gameObject.SetActive(true);
         _btnSkip.gameObject.SetActive(true);
         _btnSkipTutorials.gameObject.SetActive(false);
+
+        if (_toggleDontShowAgain != null)
+        {
+            _toggleDontShowAgain.SetIsOnWithoutNotify(LearningExperienceEngine.UserSettings.dontShowOnboarding);
+            _toggleDontShowAgain.GetComponent<SwitchToggle>()?.ForceUpdateView();
+            _toggleDontShowAgain.onValueChanged.AddListener(OnDontShowAgainChanged);
+        }
+    }
+
+    private void OnDontShowAgainChanged(bool value)
+    {
+        LearningExperienceEngine.UserSettings.dontShowOnboarding = value;
     }
 
     protected override bool TryToGetArguments(params object[] args)

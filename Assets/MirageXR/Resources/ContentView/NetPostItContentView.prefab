@@ -1,0 +1,100 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!1001 &400001
+PrefabInstance:
+  m_ObjectHideFlags: 0
+  serializedVersion: 2
+  m_Modification:
+    serializedVersion: 3
+    m_TransformParent: {fileID: 0}
+    m_Modifications:
+    - target: {fileID: 300001, guid: ea3ec24d1f65409c894d985e815c0968, type: 3}
+      propertyPath: m_Name
+      value: NetPostItContentView
+      objectReference: {fileID: 0}
+    - target: {fileID: 300023, guid: ea3ec24d1f65409c894d985e815c0968, type: 3}
+      propertyPath: m_isOrthographic
+      value: 1
+      objectReference: {fileID: 0}
+    - target: {fileID: 300023, guid: ea3ec24d1f65409c894d985e815c0968, type: 3}
+      propertyPath: m_sharedMaterial
+      value: 
+      objectReference: {fileID: 2180264, guid: 2ee51921491a242a0814e2e7f65ae568, type: 2}
+    - target: {fileID: 300023, guid: ea3ec24d1f65409c894d985e815c0968, type: 3}
+      propertyPath: m_ActiveFontFeatures.Array.size
+      value: 0
+      objectReference: {fileID: 0}
+    m_RemovedComponents: []
+    m_RemovedGameObjects: []
+    m_AddedGameObjects: []
+    m_AddedComponents:
+    - targetCorrespondingSourceObject: {fileID: 300001, guid: ea3ec24d1f65409c894d985e815c0968,
+        type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 400003}
+    - targetCorrespondingSourceObject: {fileID: 300001, guid: ea3ec24d1f65409c894d985e815c0968,
+        type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 400004}
+    - targetCorrespondingSourceObject: {fileID: 300001, guid: ea3ec24d1f65409c894d985e815c0968,
+        type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 400005}
+  m_SourcePrefab: {fileID: 100100000, guid: ea3ec24d1f65409c894d985e815c0968, type: 3}
+--- !u!1 &166240 stripped
+GameObject:
+  m_CorrespondingSourceObject: {fileID: 300001, guid: ea3ec24d1f65409c894d985e815c0968,
+    type: 3}
+  m_PrefabInstance: {fileID: 400001}
+  m_PrefabAsset: {fileID: 0}
+--- !u!114 &400003
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 166240}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: -1552182283, guid: e725a070cec140c4caffb81624c8c787, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  SortKey: 4142616493
+  ObjectInterest: 1
+  Flags: 262145
+  NestedObjects: []
+  NetworkedBehaviours:
+  - {fileID: 400004}
+  - {fileID: 400005}
+  ForceRemoteRenderTimeframe: 0
+--- !u!114 &400004
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 166240}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 158639473, guid: e725a070cec140c4caffb81624c8c787, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  _stateAuthorityChangeErrorCorrectionDelta: 0.0015
+  SyncScale: 1
+  SyncParent: 1
+  _autoAOIOverride: 1
+  DisableSharedModeInterpolation: 1
+--- !u!114 &400005
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 166240}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 26a3d479bf154ef4964dd82dc3fd351b, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  dataSize: 0
+  contentId: 

@@ -521,7 +521,7 @@ namespace MirageXR
             NewStartTutorial(TutorialType.MOBILE_AUGMENTATION, tutorialName);
         }
 
-        private static string GetAugmentationTutorialName(ContentType contentType)
+        public static string GetAugmentationTutorialName(ContentType contentType)
         {
             switch (contentType)
             {
@@ -533,6 +533,10 @@ namespace MirageXR
                     return "Label";
                 case ContentType.Model:
                     return "Model";
+                case ContentType.Video:
+                    return "Video";
+                case ContentType.PostIt:
+                    return "PostIt";
                 case ContentType.Instructor:
                     return "Virtual instructor";
                 default:

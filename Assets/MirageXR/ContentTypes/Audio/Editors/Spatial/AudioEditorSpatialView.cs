@@ -4,6 +4,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using Cysharp.Threading.Tasks;
 using i5.Toolkit.Core.VerboseLogging;
 using LearningExperienceEngine.DataModel;
@@ -61,12 +62,23 @@ public class AudioEditorSpatialView : EditorSpatialView
     [Space]
     [Header("Panels:")]
     [SerializeField] private GameObject _panelRecordControls;
+    [SerializeField] private SpatialRecordingSubdialogue _recordingSubdialogue;
     [SerializeField] private GameObject _topContainerPlayAudio;
+    [Header("Captions")]
+    [SerializeField] private TMP_InputField _captionInputField;
+    [SerializeField] private Button _btnGenerateCaption;
+    [SerializeField] private GameObject _AugmentationSettingsPanel;
+    [SerializeField] private Button _btnAddCaption;
+    [SerializeField] private SpatialCaptionSubdialogue _captionSubdialogue;
     [Space]
     [SerializeField] private AudioSource _audioSource;
 
     private AudioClip _audioClip;
     private string _fileName;
+    private string _caption = string.Empty;
+    private bool _audioWasChanged;
+    private bool _isSaving;
+    private bool _isGeneratingCaption;
     private Coroutine _updateSliderPlayerCoroutine;
     private Coroutine _updateRecordTimerCoroutine;
     private float _recordStartTime;
@@ -83,36 +95,70 @@ public class AudioEditorSpatialView : EditorSpatialView
 
         _audioContent = Content as Content<AudioContentData>;
         
-        _toggle3D.isOn = false;
-        _toggleLoop.isOn = false;
+        SetToggleWithoutNotify(_toggle3D, false);
+        SetToggleWithoutNotify(_toggleLoop, false);
         _currentRangeValue = DEFAULT_RANGE;
         _txtSliderRangeValue.text = DEFAULT_RANGE.ToString("0");
 
-        _panelRange.SetActive(false);
-        _topContainerPlayAudio.SetActive(false); 
-        _panelRecordControls.SetActive(false);
+        if (_panelRange != null) _panelRange.SetActive(false);
+        if (_topContainerPlayAudio != null) _topContainerPlayAudio.SetActive(false);
+        if (_panelRecordControls != null) _panelRecordControls.SetActive(false);
 
-        _btnAudioSettings.onClick.AddListener(OnOpenAudioSettings);
-        _btnMicRecording.onClick.AddListener(OnOpenRecordControlsPanel);
-        _btnMicReRecording.onClick.AddListener(OnOpenRecordControlsPanel);
-        _btnDeviceFolder.onClick.AddListener(OnOpenDeviceFolder);
+        if (_recordingSubdialogue != null)
+        {
+            _recordingSubdialogue.Configure("Mic recording", OnRecordStarted, OnRecordStopped, OnRecordCancelled);
+        }
 
-        _btnRecord.onClick.AddListener(OnRecordStarted);
-        _btnStop.onClick.AddListener(OnRecordStopped);
+        if (_btnAudioSettings != null)
+        {
+            _btnAudioSettings.onClick.AddListener(OpenSettings);
+        }
+        WireSettingsCloseButton();
+        if (_btnMicRecording != null) _btnMicRecording.onClick.AddListener(OnOpenRecordControlsPanel);
+        if (_btnMicReRecording != null && _btnMicReRecording != _btnMicRecording) _btnMicReRecording.onClick.AddListener(OnOpenRecordControlsPanel);
+        if (_btnDeviceFolder != null) _btnDeviceFolder.onClick.AddListener(OnOpenDeviceFolder);
+
+        if (_btnRecord != null) _btnRecord.onClick.AddListener(OnRecordStarted);
+        if (_btnStop != null) _btnStop.onClick.AddListener(OnRecordStopped);
         _btnPlay.onClick.AddListener(OnPlayingStarted);
         _btnPause.onClick.AddListener(OnPlayingPaused);
         _btnRewindBack.onClick.AddListener(OnRewindBack);
         _btnRewindForward.onClick.AddListener(OnRewindForward);
         _btnIncreaseRange.onClick.AddListener(OnIncreaseRange);
         _btnDecreaseRange.onClick.AddListener(OnDecreaseRange);
-        _toggleTrigger.onValueChanged.AddListener(OnToggleTriggerValueChanged);
+        if (_toggleTrigger != null)
+        {
+            _toggleTrigger.onValueChanged.AddListener(OnToggleTriggerValueChanged);
+        }
 
         _sliderPlayer.minValue = 0;
         _sliderPlayer.maxValue = 1f;
         _sliderPlayer.onValueChanged.AddListener(OnSliderPlayerValueChanged);
-        _clampedScrollJumpToStep.onItemChanged.AddListener(OnItemJumpToStepChanged);
+        if (_clampedScrollJumpToStep != null)
+        {
+            _clampedScrollJumpToStep.onItemChanged.AddListener(OnItemJumpToStepChanged);
+        }
 
         _toggle3D.onValueChanged.AddListener(On3DSelected);
+
+        if (_captionInputField != null)
+        {
+            _captionInputField.SetTextWithoutNotify(_caption);
+            _captionInputField.onValueChanged.AddListener(val => _caption = val);
+        }
+
+        if (_btnAddCaption != null)
+        {
+            _btnAddCaption.onClick.AddListener(OpenCaptionSubdialogue);
+        }
+        else if (_btnGenerateCaption != null)
+        {
+            _btnGenerateCaption.onClick.AddListener(() => GenerateCaptionAsync().Forget());
+        }
+        if (_captionSubdialogue != null)
+        {
+            _captionSubdialogue.Configure(GenerateCaptionTextAsync, updated => _caption = updated ?? string.Empty);
+        }
         
         _audioFileType = new[] { NativeFilePicker.ConvertExtensionToFileType(AUDIO_FILE_EXTENSION_WAV),
                                  NativeFilePicker.ConvertExtensionToFileType(AUDIO_FILE_EXTENSION_MP3) };
@@ -169,16 +215,32 @@ public class AudioEditorSpatialView : EditorSpatialView
 
     private void LoadContent()
     {
-        var activityId = RootObject.Instance.LEE.ActivityManager.ActivityId;
-        var folderPath = RootObject.Instance.LEE.AssetsManager.GetContentFileFolderPath(activityId, Content.Id, _audioContent.ContentData.Audio.Id);
-        var filePath = Path.Combine(folderPath, "audio.wav");
-        _audioClip = SaveLoadAudioUtilities.LoadAudioFile(filePath);
+        if (_audioContent?.ContentData == null)
+        {
+            return;
+        }
 
-        _toggle3D.isOn = _audioContent.ContentData.Is3dSound;
+        SetToggleWithoutNotify(_toggle3D, _audioContent.ContentData.Is3dSound);
         _panelRange.SetActive(_toggle3D.isOn);
-        _toggleLoop.isOn = _audioContent.ContentData.IsLooped;
-        _txtSliderRangeValue.text = _audioContent.ContentData.SoundRange.ToString("00");
-        _currentRangeValue = _audioContent.ContentData.SoundRange;
+        SetToggleWithoutNotify(_toggleLoop, _audioContent.ContentData.IsLooped);
+        _currentRangeValue = Mathf.Clamp(_audioContent.ContentData.SoundRange, MIN_RANGE, MAX_RANGE);
+        _txtSliderRangeValue.text = _currentRangeValue.ToString("0");
+        _caption = _audioContent.ContentData.Caption ?? string.Empty;
+        if (_captionInputField != null)
+        {
+            _captionInputField.SetTextWithoutNotify(_caption);
+        }
+
+        if (_audioContent.ContentData.Audio != null && _audioContent.ContentData.Audio.Id != Guid.Empty)
+        {
+            var activityId = RootObject.Instance.LEE.ActivityManager.ActivityId;
+            var folderPath = RootObject.Instance.LEE.AssetsManager.GetContentFileFolderPath(activityId, Content.Id, _audioContent.ContentData.Audio.Id);
+            var filePath = Path.Combine(folderPath, "audio.wav");
+            if (File.Exists(filePath))
+            {
+                _audioClip = SaveLoadAudioUtilities.LoadAudioFile(filePath);
+            }
+        }
     }
 
     private void OnPlayingStarted()
@@ -228,8 +290,15 @@ public class AudioEditorSpatialView : EditorSpatialView
 
         _recordStartTime = Time.unscaledTime;
         RootObject.Instance.LEE.MicrophoneManager.Start(_fileName);
-        StartUpdateRecordTimer();
-        _txtRecordingHint.text = "Press again to stop recording";
+        if (_recordingSubdialogue != null)
+        {
+            _recordingSubdialogue.SetRecordingState(true, "Press again to stop recording");
+        }
+        else
+        {
+            StartUpdateRecordTimer();
+            if (_txtRecordingHint != null) _txtRecordingHint.text = "Press again to stop recording";
+        }
     }
 
     private void OnRecordStopped()
@@ -237,17 +306,50 @@ public class AudioEditorSpatialView : EditorSpatialView
         _recordStartTime = 0;
         SetPlayerActive(true);
         _audioClip = RootObject.Instance.LEE.MicrophoneManager.Stop();
-        //_groupPlayControls.interactable = true;
-        StopCoroutine(_updateRecordTimerCoroutine);
-        
+        _audioWasChanged = _audioClip != null;
+        if (_updateRecordTimerCoroutine != null)
+        {
+            StopCoroutine(_updateRecordTimerCoroutine);
+            _updateRecordTimerCoroutine = null;
+        }
+
         OnClickRecordComplete();
-        _topContainerPlayAudio.SetActive(true);
+        if (_topContainerPlayAudio != null) _topContainerPlayAudio.SetActive(true);
+    }
+
+    private void OnRecordCancelled()
+    {
+        _recordStartTime = 0;
+        SetPlayerActive(true);
+        if (RootObject.Instance?.LEE?.MicrophoneManager != null && RootObject.Instance.LEE.MicrophoneManager.IsRecording)
+        {
+            var discarded = RootObject.Instance.LEE.MicrophoneManager.Stop();
+            if (discarded != null)
+            {
+                Destroy(discarded);
+            }
+        }
+        if (_updateRecordTimerCoroutine != null)
+        {
+            StopCoroutine(_updateRecordTimerCoroutine);
+            _updateRecordTimerCoroutine = null;
+        }
     }
 
     private void OnClickRecordComplete()
     {
-        _panelRecordControls.SetActive(false);
-        _txtTimerTo.text = ToTimeFormatMinutes(_audioClip.length);
+        if (_recordingSubdialogue != null)
+        {
+            _recordingSubdialogue.Close();
+        }
+        if (_panelRecordControls != null)
+        {
+            _panelRecordControls.SetActive(false);
+        }
+        if (_audioClip != null)
+        {
+            _txtTimerTo.text = ToTimeFormatMinutes(_audioClip.length);
+        }
         OnOpenAudioSettings();
     }
 
@@ -308,7 +410,7 @@ public class AudioEditorSpatialView : EditorSpatialView
     {
         _sliderPlayer.onValueChanged.RemoveListener(OnSliderPlayerValueChanged);
         _sliderPlayer.value = 0;
-        _txtTimer.text = ToTimeFormat(0);
+        if (_txtTimer != null) _txtTimer.text = ToTimeFormat(0);
         _sliderPlayer.onValueChanged.AddListener(OnSliderPlayerValueChanged);
     }
 
@@ -331,7 +433,7 @@ public class AudioEditorSpatialView : EditorSpatialView
 
     private void UpdateRecordTimer()
     {
-        _txtTimer.text = ToTimeFormat(Time.unscaledTime - _recordStartTime);
+        if (_txtTimer != null) _txtTimer.text = ToTimeFormat(Time.unscaledTime - _recordStartTime);
     }
 
     private static string ToTimeFormat(float time)
@@ -352,6 +454,17 @@ public class AudioEditorSpatialView : EditorSpatialView
     private void SetPlayerActive(bool value)
     {
         //_imgRecordingIcon.gameObject.SetActive(!value);
+    }
+
+    private static void SetToggleWithoutNotify(Toggle toggle, bool value)
+    {
+        if (toggle == null)
+        {
+            return;
+        }
+
+        toggle.SetIsOnWithoutNotify(value);
+        toggle.GetComponent<SwitchToggle>()?.ForceUpdateView();
     }
 
     private void On3DSelected(bool value)
@@ -396,41 +509,47 @@ public class AudioEditorSpatialView : EditorSpatialView
     private void OnOpenAudioSettings()
     {
         //_objJumpToStep.SetActive(true);
-        _clampedScrollJumpToStep.currentItemIndex = _scrollRectStep;
+        if (_clampedScrollJumpToStep != null)
+        {
+            _clampedScrollJumpToStep.currentItemIndex = _scrollRectStep;
+        }
         //_objJumpToStep.SetActive(_toggleTrigger.isOn);
     }
 
     private void OnOpenRecordControlsPanel()
     {
-        _panelRecordControls.SetActive(true);
-        _txtTimer.text = ToTimeFormat(0);
-        _txtRecordingHint.text = "Press to record";
+        CloseSettings();
+        _captionSubdialogue?.Close();
+        if (_recordingSubdialogue != null)
+        {
+            _recordingSubdialogue.Open();
+            return;
+        }
+
+        if (_panelRecordControls != null) _panelRecordControls.SetActive(true);
+        if (_txtTimer != null) _txtTimer.text = ToTimeFormat(0);
+        if (_txtRecordingHint != null) _txtRecordingHint.text = "Press to record";
     }
 
     private void OnOpenDeviceFolder()
     {
-        if (NativeFilePicker.IsFilePickerBusy())
+        SpatialMediaPicker.PickAudio(path =>
         {
-            return;
-        }
-        NativeFilePicker.PickFile(
-            (path) =>
+            if (string.IsNullOrEmpty(path))
             {
-                if (path == null)
-                {
-                    Debug.Log("Operation cancelled");
-                }
-                else
-                {
-                    Debug.Log("Picked file: " + path);
-                    StartCoroutine(LoadAudioClip(path));
-                }
-            }, _audioFileType );
+                Debug.Log("Operation cancelled");
+            }
+            else
+            {
+                Debug.Log("Picked file: " + path);
+                StartCoroutine(LoadAudioClip(path));
+            }
+        });
     }
 
-    private  IEnumerator LoadAudioClip(string path)
+    private IEnumerator LoadAudioClip(string path)
     {
-        var correctedPath = "file://" + path;
+        var correctedPath = new Uri(path).AbsoluteUri;
         var myAudioType = AudioType.WAV;
         if (Path.GetExtension(path).ToLower() == ".mp3")
         {
@@ -449,11 +568,142 @@ public class AudioEditorSpatialView : EditorSpatialView
             {
                 Debug.Log("File format: " + myAudioType);
                 _audioClip = DownloadHandlerAudioClip.GetContent(request);
+                _audioWasChanged = _audioClip != null;
                 
                 _recordStartTime = 0;
                 SetPlayerActive(true);
                 OnClickRecordComplete();
                 _topContainerPlayAudio.SetActive(true);
+            }
+        }
+    }
+
+    private void WireSettingsCloseButton()
+    {
+        if (_AugmentationSettingsPanel == null)
+        {
+            return;
+        }
+
+        var closeTransform = _AugmentationSettingsPanel.transform.Find("MainPanel/Screen/Header/Button_Round_Simple_Spatial_Close");
+        var closeButton = closeTransform != null ? closeTransform.GetComponent<Button>() : null;
+        if (closeButton != null)
+        {
+            closeButton.onClick.RemoveListener(CloseSettings);
+            closeButton.onClick.AddListener(CloseSettings);
+        }
+    }
+
+    private void OpenSettings()
+    {
+        _captionSubdialogue?.Close();
+        if (_AugmentationSettingsPanel != null)
+        {
+            _AugmentationSettingsPanel.SetActive(true);
+        }
+    }
+
+    private void CloseSettings()
+    {
+        if (_AugmentationSettingsPanel != null)
+        {
+            _AugmentationSettingsPanel.SetActive(false);
+        }
+    }
+
+    private void OpenCaptionSubdialogue()
+    {
+        CloseSettings();
+        _captionSubdialogue?.Open(_caption);
+    }
+
+    private async UniTaskVoid GenerateCaptionAsync()
+    {
+        var generated = await GenerateCaptionTextAsync();
+        if (!string.IsNullOrWhiteSpace(generated))
+        {
+            _caption = generated;
+            if (_captionInputField != null)
+            {
+                _captionInputField.text = _caption;
+            }
+        }
+    }
+
+    private async UniTask<string> GenerateCaptionTextAsync()
+    {
+        if (_isGeneratingCaption)
+        {
+            return null;
+        }
+
+        if (_audioClip == null)
+        {
+            Toast.Instance?.Show("Record or pick audio first.");
+            return null;
+        }
+
+        _isGeneratingCaption = true;
+        if (_btnGenerateCaption != null) _btnGenerateCaption.interactable = false;
+        var useGlobalLoadView = _captionSubdialogue == null || !_captionSubdialogue.gameObject.activeInHierarchy;
+        if (useGlobalLoadView)
+        {
+            LoadView.Instance?.Show();
+        }
+        var tempWavPath = Path.Combine(Path.GetTempPath(), $"MirageXR_AudioCaption_{Guid.NewGuid():N}.wav");
+        LearningExperienceEngine.NewDataModel.IArtificialIntelligenceManager aiManager = null;
+        try
+        {
+            aiManager = RootObject.Instance?.LEE?.ArtificialIntelligenceManager;
+            if (aiManager == null)
+            {
+                CaptionGenerationUiHelper.ShowError("Caption Generation Failed", "AI service is not available.", null);
+                return null;
+            }
+
+            await SaveLoadAudioUtilities.SaveAsync(tempWavPath, _audioClip);
+            if (!File.Exists(tempWavPath))
+            {
+                CaptionGenerationUiHelper.ShowError("Caption Generation Failed", "Could not export audio for caption generation.", null);
+                return null;
+            }
+
+            var bytes = await File.ReadAllBytesAsync(tempWavPath);
+            var sttModel = aiManager.GetSttModels()?.FirstOrDefault()?.ApiName ?? "openai";
+            var transcript = await aiManager.ConvertSpeechToTextAsync(bytes, "audio.wav", "audio/wav", sttModel);
+
+            if (!string.IsNullOrWhiteSpace(transcript))
+            {
+                return transcript.Trim();
+            }
+
+            CaptionGenerationUiHelper.ShowError("Caption Generation Failed", "Could not generate captions for this audio.", aiManager);
+            return null;
+        }
+        catch (Exception ex)
+        {
+            AppLog.LogError($"[AudioEditorSpatialView] Failed generating audio caption: {ex.Message}");
+            CaptionGenerationUiHelper.ShowError("Caption Generation Failed", "Failed generating audio captions.", aiManager, ex);
+            return null;
+        }
+        finally
+        {
+            if (useGlobalLoadView)
+            {
+                LoadView.Instance?.Hide();
+            }
+            _isGeneratingCaption = false;
+            if (_btnGenerateCaption != null) _btnGenerateCaption.interactable = true;
+            try
+            {
+                if (File.Exists(tempWavPath))
+                {
+                    File.Delete(tempWavPath);
+                }
+            }
+            catch
+            {
+                // Ignore temp cleanup failure
             }
         }
     }
@@ -465,35 +715,84 @@ public class AudioEditorSpatialView : EditorSpatialView
 
     private async UniTask OnAcceptAsync()
     {
-        if (!_audioClip)
+        if (_isSaving)
         {
-            //Toast.Instance.Show("The audio has not been recorded");
-            AppLog.LogWarning("The audio has not been recorded");
             return;
         }
 
-        var activityId = RootObject.Instance.LEE.ActivityManager.ActivityId;
-        var fileId = Guid.NewGuid();
+        var existingFileModel = _audioContent?.ContentData?.Audio;
+        var prevLocation = _audioContent?.Location;
+        var hasExistingAudio = IsContentUpdate && existingFileModel != null && existingFileModel.Id != Guid.Empty;
 
-        _audioContent = CreateContent<AudioContentData>(ContentType.Audio);
-        _audioContent.ContentData.Is3dSound = _toggle3D.isOn;
-        _audioContent.ContentData.IsLooped = _toggleLoop.isOn;
-        _audioContent.ContentData.SoundRange = _sliderPlayer.value;
-
-        await SaveAudioAsync(activityId, _audioContent.Id, fileId);
-        _audioContent.ContentData.Audio = await RootObject.Instance.LEE.AssetsManager.CreateFileAsync(activityId, _audioContent.Id, fileId);
-
-        if (IsContentUpdate)
+        if (!_audioClip && !hasExistingAudio)
         {
-            RootObject.Instance.LEE.ContentManager.UpdateContent(_audioContent);
+            AppLog.LogWarning("The audio has not been recorded");
+            Toast.Instance?.Show("The audio has not been recorded.");
+            return;
         }
-        else
-        {
-            RootObject.Instance.LEE.ContentManager.AddContent(_audioContent);
-        }
-        RootObject.Instance.LEE.AssetsManager.UploadFileAsync(activityId, _audioContent.Id, fileId).Forget();
 
-        Close();
+        _isSaving = true;
+        if (_btnAccept != null) _btnAccept.interactable = false;
+
+        try
+        {
+            var activityId = RootObject.Instance.LEE.ActivityManager.ActivityId;
+            var shouldUploadNewFile = _audioWasChanged || !hasExistingAudio;
+            var fileId = Guid.NewGuid();
+
+            _audioContent = CreateContent<AudioContentData>(ContentType.Audio);
+            _audioContent.ContentData.Is3dSound = _toggle3D.isOn;
+            _audioContent.ContentData.IsLooped = _toggleLoop.isOn;
+            _audioContent.ContentData.SoundRange = Mathf.Clamp(_currentRangeValue, MIN_RANGE, MAX_RANGE);
+            var caption = _captionSubdialogue != null
+                ? _caption
+                : (_captionInputField != null ? _captionInputField.text : _caption);
+            _audioContent.ContentData.Caption = string.IsNullOrWhiteSpace(caption) ? null : caption.Trim();
+
+            if (IsContentUpdate && prevLocation != null)
+            {
+                _audioContent.Location = prevLocation;
+            }
+
+            if (shouldUploadNewFile)
+            {
+                await SaveAudioAsync(activityId, _audioContent.Id, fileId);
+                _audioContent.ContentData.Audio = await RootObject.Instance.LEE.AssetsManager.CreateFileAsync(activityId, _audioContent.Id, fileId);
+            }
+            else
+            {
+                _audioContent.ContentData.Audio = existingFileModel;
+            }
+
+            if (IsContentUpdate)
+            {
+                RootObject.Instance.LEE.ContentManager.UpdateContent(_audioContent);
+            }
+            else
+            {
+                RootObject.Instance.LEE.ContentManager.AddContent(_audioContent);
+            }
+
+            if (shouldUploadNewFile)
+            {
+                try
+                {
+                    await RootObject.Instance.LEE.AssetsManager.UploadFileAsync(activityId, _audioContent.Id, fileId);
+                }
+                catch (Exception ex)
+                {
+                    AppLog.LogError($"[AudioEditorSpatialView] Failed to upload audio file: {ex.Message}");
+                    Toast.Instance?.Show("Audio saved locally, but upload failed.");
+                }
+            }
+
+            Close();
+        }
+        finally
+        {
+            _isSaving = false;
+            if (_btnAccept != null) _btnAccept.interactable = true;
+        }
     }
 
     private async UniTask SaveAudioAsync(Guid activityId, Guid contentId, Guid fileId)

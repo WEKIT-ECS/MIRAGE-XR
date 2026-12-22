@@ -113,7 +113,9 @@ public class NativeCameraController
 
     public static void StartRecordingVideo(string filePath, Action<bool, string> callback, bool showHolograms = false)
     {
-#if UNITY_WSA
+#if UNITY_EDITOR
+        MirageXR.EditorWebcamVideoRecorder.StartRecording(filePath, callback);
+#elif UNITY_WSA
         StartVideoRecordingUWPAsync(filePath, callback, showHolograms: showHolograms);
 #else
         StartVideoRecordingMobileAsync(filePath, callback);
@@ -122,7 +124,14 @@ public class NativeCameraController
 
     public static Texture2D GetVideoThumbnail(string filePath)
     {
-        return NativeCamera.GetVideoThumbnail(filePath, markTextureNonReadable: false);
+        var tex = NativeCamera.GetVideoThumbnail(filePath, markTextureNonReadable: false);
+#if UNITY_EDITOR
+        if (tex == null)
+        {
+            tex = MirageXR.EditorWebcamVideoRecorder.GetVideoThumbnail(filePath);
+        }
+#endif
+        return tex;
     }
 
     public static void StopRecordVideo()
@@ -195,6 +204,53 @@ public class NativeCameraController
 
     [DllImport("__Internal")]
     private static extern void releaseTexture();
+
+    private delegate void NativeVideoRecordingCallback(bool success, IntPtr pathPtr);
+
+    [DllImport("__Internal")]
+    private static extern int startVideoRecording(string outputPath);
+
+    [DllImport("__Internal")]
+    private static extern void stopVideoRecording(NativeVideoRecordingCallback callback);
+
+    [DllImport("__Internal")]
+    private static extern void cancelVideoRecording();
+
+    private static Action<bool, string> _pendingVideoRecordingCallback;
+
+    public static bool StartVisionOSVideoRecording(string outputPath)
+    {
+        if (string.IsNullOrEmpty(outputPath))
+        {
+            return false;
+        }
+
+        return startVideoRecording(outputPath) != 0;
+    }
+
+    public static void StopVisionOSVideoRecording(Action<bool, string> callback)
+    {
+        _pendingVideoRecordingCallback = callback;
+        stopVideoRecording(OnVisionOSVideoRecordingStopped);
+    }
+
+    public static void CancelVisionOSVideoRecording()
+    {
+        _pendingVideoRecordingCallback = null;
+        cancelVideoRecording();
+    }
+
+    [AOT.MonoPInvokeCallback(typeof(NativeVideoRecordingCallback))]
+    private static void OnVisionOSVideoRecordingStopped(bool success, IntPtr pathPtr)
+    {
+        var path = pathPtr != IntPtr.Zero ? Marshal.PtrToStringUTF8(pathPtr) : null;
+        UniTask.Post(() =>
+        {
+            var cb = _pendingVideoRecordingCallback;
+            _pendingVideoRecordingCallback = null;
+            cb?.Invoke(success, path);
+        });
+    }
 
     private static int _streamRefCount;
     private static CancellationTokenSource _keepAliveCts;

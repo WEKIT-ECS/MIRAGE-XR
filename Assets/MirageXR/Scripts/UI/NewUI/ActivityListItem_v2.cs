@@ -484,7 +484,7 @@ namespace MirageXR
 
         private async UniTaskVoid LoadThumbnailAsync()
         {
-            if (_activity == null || !_activity.HasThumbnail)
+            if (_activity == null || !_activity.TryGetThumbnailIds(out var activityId, out var fileId))
             {
                 if (_image != null)
                 {
@@ -492,9 +492,6 @@ namespace MirageXR
                 }
                 return;
             }
-
-            var activityId = _activity.Id;
-            var fileId = _activity.Thumbnail.Id;
 
             var texture = await RootObject.Instance.LEE.MediaManager.LoadMediaFileToTexture2D(activityId, fileId);
             if (texture == null)
@@ -518,38 +515,6 @@ namespace MirageXR
             {
                 _image.sprite = _defaultThumbnail;
             }
-        }
-
-        private static bool TryToGetGuids(string url, out Guid activityId, out Guid fileId)
-        {
-            activityId = Guid.Empty;
-            fileId = Guid.Empty;
-
-            if (string.IsNullOrEmpty(url))
-            {
-                return false;
-            }
-
-            try
-            {
-                var matches = Regex.Matches(url, @"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}");
-                if (matches.Count >= 2)
-                {
-                    if (Guid.TryParse(matches[0].Value, out activityId) &&
-                        Guid.TryParse(matches[1].Value, out fileId) &&
-                        activityId != Guid.Empty &&
-                        fileId != Guid.Empty)
-                    {
-                        return true;
-                    }
-                }
-            }
-            catch (Exception e)
-            {
-                UnityEngine.Debug.LogException(e);
-            }
-
-            return false;
         }
 
         public void OnInitializePotentialDrag(PointerEventData eventData)

@@ -132,7 +132,7 @@ public class RootView_v2 : BaseView
         if (!authorizationManager.LoggedIn())
         {
             var onboardingPrefab = _loginViewPrefab != null ? _loginViewPrefab.OnboardingTutorialViewPrefab : null;
-            if (onboardingPrefab != null)
+            if (onboardingPrefab != null && !LearningExperienceEngine.UserSettings.dontShowOnboarding)
             {
                 PopupsViewer.Instance.Show(onboardingPrefab, (System.Action<bool>)ShowStartupLogin);
             }
@@ -308,6 +308,7 @@ public class RootView_v2 : BaseView
         var worldPos = (baseCamera.transform.forward * 0.5f) + baseCamera.transform.position;
         var anchor = RootObject.Instance.CalibrationManager?.Anchor;
         var position = anchor != null ? anchor.InverseTransformPoint(worldPos) : worldPos;
+        RootObject.Instance?.RoomTwinManager?.UnloadDigitalTwin();
         RootObject.Instance.LEE.ActivityManager.CreateNewActivity(position);
         _pageView.currentPageIndex = 1;
         LoadView.Instance.Hide();

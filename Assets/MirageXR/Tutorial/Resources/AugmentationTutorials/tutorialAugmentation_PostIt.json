@@ -1,0 +1,49 @@
+{
+    "Name": "Post-It Guide",
+    "IntendedPlatform": "Mobile",
+    "Steps": [
+        {
+            "DelayInMilliseconds": 100.0,
+            "StepType": "UI",
+            "Id": "augmentation_postit_text",
+            "Message": "Post-It notes are sticky annotations you can place in 3D space. Tap below to enter the text for your note, then press Next.",
+            "Position": "Bottom",
+            "BtnText": "Next",
+            "CanGoNext": true,
+            "RequireInput": true
+        },
+        {
+            "StepType": "UI",
+            "Id": "augmentation_postit_turn_toggle",
+            "Message": "This setting controls whether the Post-It note always turns towards the user. You can leave it on or toggle it off, then press Next.",
+            "Position": "Top",
+            "BtnText": "Next",
+            "CanGoNext": true
+        },
+        {
+            "StepType": "UI",
+            "Id": "augmentation_postit_apply",
+            "Message": "All done! Tap Apply below to place the Post-It note into your step.",
+            "Position": "Top"
+        },
+        {
+            "StepType": "UI",
+            "Id": "ui_toggle",
+            "Message": "Let's lower the UI so we can take a look at the Post-It note we just created.",
+            "Position": "Bottom"
+        },
+        {
+            "DelayInMilliseconds": 200.0,
+            "StepType": "World",
+            "FocusObject": "<<LAST_AUGMENTATION_CREATED>>",
+            "ActualTarget": "",
+            "Message": "This is the Post-It note we just created. While in Edit Mode you can grab and reposition it in 3D space. That's it for the tutorial!",
+            "FinishEvent": "ACTION_STEP_ACTIVATED",
+            "arrowRotationOffset": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+            }
+        }
+    ]
+}

@@ -138,7 +138,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   _getIdFromName: 0
-  _id: augmentation_label_font_size
+  _id: augmentation_postit_font_size
   _interactableObject: {fileID: 267558383477010205}
   _isPartOfScrollView: 0
   _delay: 0
@@ -765,7 +765,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   _getIdFromName: 0
-  _id: augmentation_label_gaze_duration
+  _id: augmentation_postit_gaze_duration
   _interactableObject: {fileID: 6310831315824676199}
   _isPartOfScrollView: 0
   _delay: 0
@@ -954,7 +954,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   _getIdFromName: 0
-  _id: augmentation_label_turn_toggle
+  _id: augmentation_postit_turn_toggle
   _interactableObject: {fileID: 6692226092235874347}
   _isPartOfScrollView: 0
   _delay: 0
@@ -1846,7 +1846,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!224 &7621827391450494608
 RectTransform:
   m_ObjectHideFlags: 0
@@ -2922,7 +2922,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   _getIdFromName: 0
-  _id: augmentation_label_text
+  _id: augmentation_postit_text
   _interactableObject: {fileID: 4567516668716055414}
   _isPartOfScrollView: 0
   _delay: 0
@@ -3155,7 +3155,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!224 &3639514505479139399
 RectTransform:
   m_ObjectHideFlags: 0
@@ -3305,7 +3305,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   _getIdFromName: 0
-  _id: augmentation_label_gaze_toggle
+  _id: augmentation_postit_gaze_toggle
   _interactableObject: {fileID: 1067497384473715754}
   _isPartOfScrollView: 0
   _delay: 0
@@ -3620,9 +3620,9 @@ MonoBehaviour:
   _clampedScrollObject: {fileID: 4946163820521985069}
   _templatePrefab: {fileID: 7566656037405978172, guid: 7de11eceb1c4749c08cddb52d786c4e0,
     type: 3}
-  _exampleLabel: {fileID: 1604128002280578540}
-  _examplePlaceholderLabel: {fileID: 6154898261339673109}
-  _exampleLabelBackground: {fileID: 7042649715941226271}
+  _previewText: {fileID: 1604128002280578540}
+  _previewPlaceholder: {fileID: 6154898261339673109}
+  _previewBackground: {fileID: 7042649715941226271}
   _fontSizeButton: {fileID: 8107684951128920672}
   _fontColorButton: {fileID: 2549278605272730097}
   _backgroundColorButton: {fileID: 5032981408235144962}
@@ -3632,7 +3632,7 @@ MonoBehaviour:
   _panel: {fileID: 664765014074207512}
   _arrowDown: {fileID: 0}
   _arrowUp: {fileID: 0}
-  _labelSettings: {fileID: 4711511322925271123, guid: d14279797b0dc6643905be1ebe9cef67,
+  _fontSettings: {fileID: 4711511322925271123, guid: d14279797b0dc6643905be1ebe9cef67,
     type: 3}
   _settingsPanelStart: 2
 --- !u!1 &8468007350703876384
@@ -5567,7 +5567,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   _getIdFromName: 0
-  _id: augmentaion_label_apply
+  _id: augmentation_postit_apply
   _interactableObject: {fileID: 2857824600222529277}
   _isPartOfScrollView: 0
   _delay: 0
@@ -6906,7 +6906,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   _getIdFromName: 0
-  _id: augmentation_label_jump_to
+  _id: augmentation_postit_jump_to
   _interactableObject: {fileID: 2592422917297946213}
   _isPartOfScrollView: 0
   _delay: 0

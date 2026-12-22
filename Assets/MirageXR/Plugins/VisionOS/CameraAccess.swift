@@ -46,6 +46,22 @@ private var textureWidth: Int = 1920
 private var textureHeight: Int = 1080
 
 public typealias NativePermissionCallback = @convention(c) (Bool) -> Void
+public typealias NativeVideoRecordingCallback = @convention(c) (Bool, UnsafePointer<CChar>?) -> Void
+
+// MARK: - Video recording state (AVAssetWriter + optional AVAudioEngine mic)
+
+private let recordingQueue = DispatchQueue(label: "com.wekit.miragexr.visionos.videorecording")
+private var isRecordingVideo: Bool = false
+private var recordingOutputUrl: URL? = nil
+private var assetWriter: AVAssetWriter? = nil
+private var videoWriterInput: AVAssetWriterInput? = nil
+private var audioWriterInput: AVAssetWriterInput? = nil
+private var recordingSessionStarted: Bool = false
+private var recordingStartTimestamp: CMTime = .invalid
+private var audioEngine: AVAudioEngine? = nil
+private var recordingStartedCapture: Bool = false
+private var recordingAudioSampleIndex: Int64 = 0
+private var recordingAudioFormat: AVAudioFormat? = nil
 
 // MARK: - Permissions
 
@@ -199,7 +215,9 @@ public func startCapture() {
 
         for await cameraFrameUpdate in frameUpdates {
             guard isCurrent(generation), !Task.isCancelled else { break }
-            processFrame(cameraFrameUpdate.primarySample.pixelBuffer, generation: generation)
+            let sample = cameraFrameUpdate.primarySample
+            appendRecordedVideoFrame(pixelBuffer: sample.pixelBuffer, timestamp: sample.parameters.captureTimestamp)
+            processFrame(sample.pixelBuffer, generation: generation)
         }
         print("[CameraAccess] Frame update loop finished (generation \(generation))")
     }
@@ -308,6 +326,346 @@ public func releaseTexture() {
     stateLock.lock()
     lockedIndex = -1
     stateLock.unlock()
+}
+
+// MARK: - Video recording (AVAssetWriter H.264 + AAC)
+
+@_cdecl("startVideoRecording")
+public func startVideoRecording(_ outputPathPtr: UnsafePointer<CChar>?) -> Int32 {
+    guard let outputPathPtr = outputPathPtr else {
+        print("[CameraAccess] startVideoRecording called with nil path")
+        return 0
+    }
+    let outputPath = String(cString: outputPathPtr)
+    guard !outputPath.isEmpty else {
+        return 0
+    }
+
+    var shouldStartCapture = false
+    var alreadyRecording = false
+    stateLock.lock()
+    if isRecordingVideo {
+        alreadyRecording = true
+    } else {
+        let outputUrl = URL(fileURLWithPath: outputPath)
+        let dirUrl = outputUrl.deletingLastPathComponent()
+        try? FileManager.default.createDirectory(at: dirUrl, withIntermediateDirectories: true)
+        if FileManager.default.fileExists(atPath: outputPath) {
+            try? FileManager.default.removeItem(at: outputUrl)
+        }
+        recordingOutputUrl = outputUrl
+        isRecordingVideo = true
+        recordingSessionStarted = false
+        recordingStartTimestamp = .invalid
+        recordingAudioSampleIndex = 0
+        recordingStartedCapture = (captureState == .idle || captureState == .failed)
+        shouldStartCapture = recordingStartedCapture
+    }
+    stateLock.unlock()
+
+    if alreadyRecording {
+        print("[CameraAccess] Video recording is already active")
+        return 0
+    }
+
+    if shouldStartCapture {
+        prepareCapture()
+        startCapture()
+    }
+
+    recordingQueue.async {
+        setupAudioRecordingIfAuthorized()
+    }
+
+    print("[CameraAccess] Video recording armed -> \(outputPath)")
+    return 1
+}
+
+@_cdecl("stopVideoRecording")
+public func stopVideoRecording(_ callback: @escaping NativeVideoRecordingCallback) {
+    stateLock.lock()
+    guard isRecordingVideo else {
+        stateLock.unlock()
+        callback(false, nil)
+        return
+    }
+    isRecordingVideo = false
+    let shouldStopCapture = recordingStartedCapture
+    recordingStartedCapture = false
+    let outputUrl = recordingOutputUrl
+    stateLock.unlock()
+
+    recordingQueue.async {
+        stopAudioEngineInternal()
+
+        guard let writer = assetWriter, let outputUrl = outputUrl else {
+            resetWriterStateInternal()
+            if shouldStopCapture {
+                stopCapture()
+            }
+            callback(false, nil)
+            return
+        }
+
+        videoWriterInput?.markAsFinished()
+        audioWriterInput?.markAsFinished()
+
+        if writer.status == .writing {
+            writer.finishWriting {
+                let success = (writer.status == .completed) && FileManager.default.fileExists(atPath: outputUrl.path)
+                if !success {
+                    print("[CameraAccess] AVAssetWriter failed: \(String(describing: writer.error))")
+                }
+                recordingQueue.async {
+                    resetWriterStateInternal()
+                    if shouldStopCapture {
+                        stopCapture()
+                    }
+                    if success {
+                        outputUrl.path.withCString { cStr in
+                            callback(true, cStr)
+                        }
+                    } else {
+                        callback(false, nil)
+                    }
+                }
+            }
+        } else {
+            print("[CameraAccess] AVAssetWriter not in writing state (\(writer.status.rawValue)): \(String(describing: writer.error))")
+            resetWriterStateInternal()
+            if shouldStopCapture {
+                stopCapture()
+            }
+            callback(false, nil)
+        }
+    }
+}
+
+@_cdecl("cancelVideoRecording")
+public func cancelVideoRecording() {
+    stateLock.lock()
+    let wasRecording = isRecordingVideo
+    isRecordingVideo = false
+    let shouldStopCapture = recordingStartedCapture
+    recordingStartedCapture = false
+    let outputUrl = recordingOutputUrl
+    stateLock.unlock()
+
+    guard wasRecording || outputUrl != nil else { return }
+
+    recordingQueue.async {
+        stopAudioEngineInternal()
+        if let writer = assetWriter, writer.status == .writing {
+            writer.cancelWriting()
+        }
+        if let url = outputUrl {
+            try? FileManager.default.removeItem(at: url)
+        }
+        resetWriterStateInternal()
+        if shouldStopCapture {
+            stopCapture()
+        }
+    }
+}
+
+private func ensureAssetWriterConfigured(width: Int, height: Int, sourceTime: CMTime) -> Bool {
+    guard assetWriter == nil, let outputUrl = recordingOutputUrl else {
+        return assetWriter != nil
+    }
+
+    do {
+        let writer = try AVAssetWriter(outputURL: outputUrl, fileType: .mp4)
+        let videoSettings: [String: Any] = [
+            AVVideoCodecKey: AVVideoCodecType.h264,
+            AVVideoWidthKey: width,
+            AVVideoHeightKey: height,
+            AVVideoCompressionPropertiesKey: [
+                AVVideoAverageBitRateKey: max(2_000_000, width * height * 4),
+                AVVideoProfileLevelKey: AVVideoProfileLevelH264HighAutoLevel,
+            ],
+        ]
+        let vInput = AVAssetWriterInput(mediaType: .video, outputSettings: videoSettings)
+        vInput.expectsMediaDataInRealTime = true
+        guard writer.canAdd(vInput) else {
+            print("[CameraAccess] Cannot add video writer input")
+            return false
+        }
+        writer.add(vInput)
+        videoWriterInput = vInput
+
+        let audioSettings: [String: Any] = [
+            AVFormatIDKey: kAudioFormatMPEG4AAC,
+            AVSampleRateKey: 44100.0,
+            AVNumberOfChannelsKey: 1,
+            AVEncoderBitRateKey: 64000,
+        ]
+        let aInput = AVAssetWriterInput(mediaType: .audio, outputSettings: audioSettings)
+        aInput.expectsMediaDataInRealTime = true
+        if writer.canAdd(aInput) {
+            writer.add(aInput)
+            audioWriterInput = aInput
+        }
+
+        guard writer.startWriting() else {
+            print("[CameraAccess] AVAssetWriter.startWriting failed: \(String(describing: writer.error))")
+            return false
+        }
+
+        writer.startSession(atSourceTime: sourceTime)
+        assetWriter = writer
+        recordingSessionStarted = true
+        recordingStartTimestamp = sourceTime
+        return true
+    } catch {
+        print("[CameraAccess] Failed configuring AVAssetWriter: \(error)")
+        return false
+    }
+}
+
+private func appendRecordedVideoFrame(pixelBuffer: CVPixelBuffer, timestamp: TimeInterval) {
+    stateLock.lock()
+    let recording = isRecordingVideo
+    stateLock.unlock()
+    guard recording else { return }
+
+    let width = CVPixelBufferGetWidth(pixelBuffer)
+    let height = CVPixelBufferGetHeight(pixelBuffer)
+    let presentationTime = CMTime(seconds: timestamp, preferredTimescale: 600)
+
+    recordingQueue.async {
+        stateLock.lock()
+        let stillRecording = isRecordingVideo
+        stateLock.unlock()
+        guard stillRecording else { return }
+
+        if !ensureAssetWriterConfigured(width: width, height: height, sourceTime: presentationTime) {
+            return
+        }
+        guard let writer = assetWriter, writer.status == .writing,
+              let vInput = videoWriterInput, vInput.isReadyForMoreMediaData else {
+            return
+        }
+
+        var formatDesc: CMVideoFormatDescription?
+        let descStatus = CMVideoFormatDescriptionCreateForImageBuffer(
+            allocator: kCFAllocatorDefault,
+            imageBuffer: pixelBuffer,
+            formatDescriptionOut: &formatDesc)
+        guard descStatus == noErr, let format = formatDesc else { return }
+
+        var timing = CMSampleTimingInfo(
+            duration: CMTime(value: 1, timescale: 30),
+            presentationTimeStamp: presentationTime,
+            decodeTimeStamp: .invalid)
+        var sampleBuffer: CMSampleBuffer?
+        let sbStatus = CMSampleBufferCreateReadyWithImageBuffer(
+            allocator: kCFAllocatorDefault,
+            imageBuffer: pixelBuffer,
+            formatDescription: format,
+            sampleTiming: &timing,
+            sampleBufferOut: &sampleBuffer)
+        if sbStatus == noErr, let sb = sampleBuffer {
+            _ = vInput.append(sb)
+        }
+    }
+}
+
+private func setupAudioRecordingIfAuthorized() {
+    let status = AVAudioApplication.shared.recordPermission
+    guard status == .granted else {
+        return
+    }
+
+    let engine = AVAudioEngine()
+    let inputNode = engine.inputNode
+    let format = inputNode.outputFormat(forBus: 0)
+    guard format.sampleRate > 0, format.channelCount > 0 else {
+        return
+    }
+
+    recordingAudioFormat = format
+    inputNode.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
+        appendRecordedAudioBuffer(buffer)
+    }
+
+    do {
+        try engine.start()
+        audioEngine = engine
+    } catch {
+        print("[CameraAccess] Failed starting AVAudioEngine for video recording: \(error)")
+        inputNode.removeTap(onBus: 0)
+    }
+}
+
+private func appendRecordedAudioBuffer(_ buffer: AVAudioPCMBuffer) {
+    let frameLength = CMItemCount(buffer.frameLength)
+    guard frameLength > 0 else { return }
+
+    recordingQueue.async {
+        stateLock.lock()
+        let stillRecording = isRecordingVideo
+        stateLock.unlock()
+        guard stillRecording,
+              recordingSessionStarted,
+              recordingStartTimestamp.isValid,
+              let writer = assetWriter, writer.status == .writing,
+              let aInput = audioWriterInput, aInput.isReadyForMoreMediaData else {
+            return
+        }
+
+        let format = buffer.format
+        var sampleBuffer: CMSampleBuffer?
+        var timing = CMSampleTimingInfo(
+            duration: CMTime(value: 1, timescale: CMTimeScale(format.sampleRate)),
+            presentationTimeStamp: CMTimeAdd(
+                recordingStartTimestamp,
+                CMTime(value: recordingAudioSampleIndex, timescale: CMTimeScale(format.sampleRate))),
+            decodeTimeStamp: .invalid)
+        recordingAudioSampleIndex += Int64(frameLength)
+
+        let status = CMSampleBufferCreate(
+            allocator: kCFAllocatorDefault,
+            dataBuffer: nil,
+            dataReady: false,
+            makeDataReadyCallback: nil,
+            refcon: nil,
+            formatDescription: format.formatDescription,
+            sampleCount: frameLength,
+            sampleTimingEntryCount: 1,
+            sampleTimingArray: &timing,
+            sampleSizeEntryCount: 0,
+            sampleSizeArray: nil,
+            sampleBufferOut: &sampleBuffer)
+        if status == noErr, let sb = sampleBuffer {
+            if CMSampleBufferSetDataBufferFromAudioBufferList(
+                sb,
+                blockBufferAllocator: kCFAllocatorDefault,
+                blockBufferMemoryAllocator: kCFAllocatorDefault,
+                flags: 0,
+                bufferList: buffer.audioBufferList) == noErr {
+                _ = aInput.append(sb)
+            }
+        }
+    }
+}
+
+private func stopAudioEngineInternal() {
+    if let engine = audioEngine {
+        engine.inputNode.removeTap(onBus: 0)
+        engine.stop()
+        audioEngine = nil
+    }
+    recordingAudioFormat = nil
+}
+
+private func resetWriterStateInternal() {
+    assetWriter = nil
+    videoWriterInput = nil
+    audioWriterInput = nil
+    recordingOutputUrl = nil
+    recordingSessionStarted = false
+    recordingStartTimestamp = .invalid
+    recordingAudioSampleIndex = 0
 }
 
 // MARK: - Helpers

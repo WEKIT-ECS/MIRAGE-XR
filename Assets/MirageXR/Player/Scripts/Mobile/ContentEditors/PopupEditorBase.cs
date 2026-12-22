@@ -82,10 +82,26 @@ public abstract class PopupEditorBase : PopupBase
 
     protected override bool TryToGetArguments(params object[] args)
     {
-        if (args is { Length: 1 } && args[0] is Content obj)
+        if (args == null)
         {
-            Content = obj;
-            IsContentUpdate = true;
+            return true;
+        }
+
+        foreach (var arg in args)
+        {
+            switch (arg)
+            {
+                case LearningExperienceEngine.Action step:
+                    _step = step;
+                    break;
+                case LearningExperienceEngine.ToggleObject legacyContent:
+                    _content = legacyContent;
+                    break;
+                case Content obj:
+                    Content = obj;
+                    IsContentUpdate = true;
+                    break;
+            }
         }
 
         return true;

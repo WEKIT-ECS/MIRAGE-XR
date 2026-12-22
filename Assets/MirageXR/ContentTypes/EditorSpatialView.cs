@@ -8,7 +8,7 @@ namespace MirageXR
 {
     public abstract class EditorSpatialView : PopupBase
     {
-        [SerializeField] private Button _btnAccept;
+        [SerializeField] protected Button _btnAccept;
         [SerializeField] private Button _btnClose;
 
         protected Content Content;
@@ -25,10 +25,20 @@ namespace MirageXR
 
         protected override bool TryToGetArguments(params object[] args)
         {
-            if (args is { Length: 1 } && args[0] is Content obj)
+            Content = null;
+            IsContentUpdate = false;
+
+            if (args != null)
             {
-                Content = obj;
-                IsContentUpdate = true;
+                foreach (var arg in args)
+                {
+                    if (arg is Content obj)
+                    {
+                        Content = obj;
+                        IsContentUpdate = true;
+                        break;
+                    }
+                }
             }
 
             return true;

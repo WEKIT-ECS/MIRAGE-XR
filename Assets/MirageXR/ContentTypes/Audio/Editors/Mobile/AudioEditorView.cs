@@ -4,11 +4,13 @@ using MirageXR;
 using System;
 using System.Collections;
 using System.IO;
+using System.Linq;
 using Cysharp.Threading.Tasks;
 using i5.Toolkit.Core.VerboseLogging;
 using LearningExperienceEngine.DataModel;
 using TMPro;
 using UnityEngine;
+using UnityEngine.Networking;
 using UnityEngine.UI;
 using ContentType = LearningExperienceEngine.DataModel.ContentType;
 
@@ -76,6 +78,15 @@ public class AudioEditorView : PopupEditorBase
     [SerializeField] private GameObject _arrowDown;
     [SerializeField] private GameObject _arrowUp;
     [Space]
+    [Header("Captions:")]
+    [SerializeField] private Button _btnAddCaption;
+    [SerializeField] private GameObject _mainPanel;
+    [SerializeField] private GameObject _captionEditorPanel;
+    [SerializeField] private TMP_InputField _captionInputField;
+    [SerializeField] private Button _btnGenerateCaption;
+    [SerializeField] private Button _btnCaptionEditorDone;
+    [SerializeField] private Button _btnCaptionEditorBack;
+    [Space]
     [SerializeField] private AudioSource _audioSource;
 
     private AudioClip _audioClip;
@@ -86,6 +97,11 @@ public class AudioEditorView : PopupEditorBase
     private int _scrollRectStep;
     private string[] _audioFileType;
     private Content<AudioContentData> _audioContent;
+    private bool _audioRecordedOrPicked;
+    private bool _isSaving;
+    private bool _isGeneratingCaption;
+    private string _caption = string.Empty;
+    private MobileCaptionSubdialogue _captionSubdialogue;
 
     private string _inputTriggerStepNumber = string.Empty;
 
@@ -123,12 +139,31 @@ public class AudioEditorView : PopupEditorBase
         _btnRewindForward.onClick.AddListener(OnRewindForward);
         _btnIncreaseRange.onClick.AddListener(OnIncreaseRange);
         _btnDecreaseRange.onClick.AddListener(OnDecreaseRange);
-        _toggleTrigger.onValueChanged.AddListener(OnToggleTriggerValueChanged);
+        if (_toggleTrigger != null)
+        {
+            _toggleTrigger.onValueChanged.AddListener(OnToggleTriggerValueChanged);
+        }
+        if (_btnAddCaption != null) _btnAddCaption.onClick.AddListener(() => _captionSubdialogue?.OpenEditor(_caption));
+
+        _caption = _audioContent?.ContentData?.Caption ?? string.Empty;
+        _captionSubdialogue = new MobileCaptionSubdialogue(
+            _captionEditorPanel,
+            _captionInputField,
+            _btnGenerateCaption,
+            _btnCaptionEditorDone,
+            _btnCaptionEditorBack,
+            new[] { _mainPanel },
+            GenerateCaptionTextAsync,
+            updatedCaption => _caption = updatedCaption ?? string.Empty);
+        _captionSubdialogue.SetCaption(_caption);
 
         _sliderPlayer.minValue = 0;
         _sliderPlayer.maxValue = 1f;
         _sliderPlayer.onValueChanged.AddListener(OnSliderPlayerValueChanged);
-        _clampedScrollJumpToStep.onItemChanged.AddListener(OnItemJumpToStepChanged);
+        if (_clampedScrollJumpToStep != null)
+        {
+            _clampedScrollJumpToStep.onItemChanged.AddListener(OnItemJumpToStepChanged);
+        }
 
         _toggle3D.onValueChanged.AddListener(On3DSelected);
         
@@ -142,14 +177,24 @@ public class AudioEditorView : PopupEditorBase
 
         if (_audioContent != null)
         {
+            _topContainer.SetActive(false);
             _topContainerPlayAudio.SetActive(true);
             LoadContent();
+            if (_groupPlayControls != null)
+            {
+                _groupPlayControls.interactable = _audioClip != null;
+            }
 
             OnClickRecordComplete();
         }
         else
         {
+            _topContainer.SetActive(true);
             _topContainerPlayAudio.SetActive(false);
+            if (_groupPlayControls != null)
+            {
+                _groupPlayControls.interactable = false;
+            }
         }
         
         /*if (_content != null && !string.IsNullOrEmpty(_content.url))
@@ -204,6 +249,7 @@ public class AudioEditorView : PopupEditorBase
 
     private void OnDestroy()
     {
+        _captionSubdialogue = null;
         if (_audioClip)
         {
             Destroy(_audioClip);
@@ -215,16 +261,29 @@ public class AudioEditorView : PopupEditorBase
 
     private void LoadContent()
     {
-        var activityId = RootObject.Instance.LEE.ActivityManager.ActivityId;
-        var folderPath = RootObject.Instance.LEE.AssetsManager.GetContentFileFolderPath(activityId, Content.Id, _audioContent.ContentData.Audio.Id);
-        var filePath = Path.Combine(folderPath, "audio.wav");
-        _audioClip = SaveLoadAudioUtilities.LoadAudioFile(filePath);
+        if (_audioContent?.ContentData == null)
+        {
+            return;
+        }
+
+        if (_audioContent.ContentData.Audio != null && _audioContent.ContentData.Audio.Id != Guid.Empty)
+        {
+            var activityId = RootObject.Instance.LEE.ActivityManager.ActivityId;
+            var folderPath = RootObject.Instance.LEE.AssetsManager.GetContentFileFolderPath(activityId, Content.Id, _audioContent.ContentData.Audio.Id);
+            var filePath = Path.Combine(folderPath, "audio.wav");
+            if (File.Exists(filePath))
+            {
+                _audioClip = SaveLoadAudioUtilities.LoadAudioFile(filePath);
+            }
+        }
 
         _toggle3D.isOn = _audioContent.ContentData.Is3dSound;
         _panelRange.SetActive(_toggle3D.isOn);
         _toggleLoop.isOn = _audioContent.ContentData.IsLooped;
         _txtSliderRangeValue.text = _audioContent.ContentData.SoundRange.ToString("00");
         _currentRangeValue = _audioContent.ContentData.SoundRange;
+        _caption = _audioContent.ContentData.Caption ?? string.Empty;
+        _captionSubdialogue?.SetCaption(_caption);
     }
 
     /*private void LoadContent()
@@ -310,6 +369,7 @@ public class AudioEditorView : PopupEditorBase
         _recordStartTime = 0;
         SetPlayerActive(true);
         _audioClip = RootObject.Instance.LEE.MicrophoneManager.Stop();
+        _audioRecordedOrPicked = _audioClip != null;
         _groupPlayControls.interactable = true;
         StopCoroutine(_updateRecordTimerCoroutine);
         
@@ -322,7 +382,7 @@ public class AudioEditorView : PopupEditorBase
     {
         _panelRecordControls.SetActive(false);
         _panelAudioSettings.SetActive(false);
-        _txtTimerTo.text = ToTimeFormatMinutes(_audioClip.length);
+        _txtTimerTo.text = ToTimeFormatMinutes(_audioClip != null ? _audioClip.length : 0f);
         OnOpenAudioSettings();
     }
 
@@ -473,9 +533,10 @@ public class AudioEditorView : PopupEditorBase
         _panelBottomButtons.SetActive(false);
         _panelAudioSettings.SetActive(true);
 
-        _objJumpToStep.SetActive(true);
-        _clampedScrollJumpToStep.currentItemIndex = _scrollRectStep;
-        _objJumpToStep.SetActive(_toggleTrigger.isOn);
+        if (_objJumpToStep != null)
+        {
+            _objJumpToStep.SetActive(false);
+        }
 
     }
 
@@ -508,35 +569,42 @@ public class AudioEditorView : PopupEditorBase
             }, _audioFileType );
     }
     
-    private  IEnumerator LoadAudioClip(string path)
+    private IEnumerator LoadAudioClip(string path)
     {
-        var correctedPath = "file://" + path;
-        using (WWW www = new WWW(correctedPath))
+        var ext = Path.GetExtension(path)?.ToLowerInvariant();
+        var myAudioType = ext switch
         {
-            yield return www;
+            ".mp3" => AudioType.MPEG,
+            ".ogg" => AudioType.OGGVORBIS,
+            ".m4a" => AudioType.ACC,
+            ".aac" => AudioType.ACC,
+            _ => AudioType.WAV
+        };
 
-            if (www.error != null)
-            {
-                Debug.LogError("Failed to load audio: " + www.error);
-            }
-            else
-            {
-                AudioType myAudioType = AudioType.WAV;
-                if (Path.GetExtension(path).ToLower() == ".mp3")
-                {
-                    myAudioType = AudioType.MPEG;
-                }
-                Debug.Log("File format: " + myAudioType);
-                _audioClip = www.GetAudioClip(false, false, myAudioType);
-                
-                _recordStartTime = 0;
-                SetPlayerActive(true);
-                _groupPlayControls.interactable = true;
-                OnClickRecordComplete();
-                _topContainer.SetActive(false);
-                _topContainerPlayAudio.SetActive(true);
-            }
+        var correctedPath = path.StartsWith("file://", StringComparison.OrdinalIgnoreCase) ? path : "file://" + path;
+        using var request = UnityWebRequestMultimedia.GetAudioClip(correctedPath, myAudioType);
+        yield return request.SendWebRequest();
+
+        if (request.result != UnityWebRequest.Result.Success)
+        {
+            Debug.LogError("Failed to load audio: " + request.error);
+            yield break;
         }
+
+        _audioClip = DownloadHandlerAudioClip.GetContent(request);
+        if (_audioClip == null)
+        {
+            Debug.LogError("Failed to decode audio clip from: " + path);
+            yield break;
+        }
+
+        _audioRecordedOrPicked = true;
+        _recordStartTime = 0;
+        SetPlayerActive(true);
+        _groupPlayControls.interactable = true;
+        OnClickRecordComplete();
+        _topContainer.SetActive(false);
+        _topContainerPlayAudio.SetActive(true);
     }
 
     // protected override void OnAccept()
@@ -607,7 +675,10 @@ public class AudioEditorView : PopupEditorBase
 
     private void OnToggleTriggerValueChanged(bool value)
     {
-        _objJumpToStep.SetActive(value);
+        if (_objJumpToStep != null)
+        {
+            _objJumpToStep.SetActive(value);
+        }
     }
     
     protected override void OnAccept()
@@ -617,35 +688,81 @@ public class AudioEditorView : PopupEditorBase
 
     private async UniTask OnAcceptAsync()
     {
-        if (!_audioClip)
+        if (_isSaving)
         {
-            //Toast.Instance.Show("The audio has not been recorded");
-            AppLog.LogWarning("The audio has not been recorded");
             return;
         }
 
-        var activityId = RootObject.Instance.LEE.ActivityManager.ActivityId;
-        var fileId = Guid.NewGuid();
+        var existingFileModel = _audioContent?.ContentData?.Audio;
+        var prevLocation = _audioContent?.Location;
+        var hasExistingAudio = IsContentUpdate && existingFileModel != null && existingFileModel.Id != Guid.Empty;
 
-        _audioContent = CreateContent<AudioContentData>(ContentType.Audio);
-        _audioContent.ContentData.Is3dSound = _toggle3D.isOn;
-        _audioContent.ContentData.IsLooped = _toggleLoop.isOn;
-        _audioContent.ContentData.SoundRange = _sliderPlayer.value;
-
-        await SaveAudioAsync(activityId, _audioContent.Id, fileId);
-        _audioContent.ContentData.Audio = await RootObject.Instance.LEE.AssetsManager.CreateFileAsync(activityId, _audioContent.Id, fileId);
-
-        if (IsContentUpdate)
+        if (!_audioClip && !hasExistingAudio)
         {
-            RootObject.Instance.LEE.ContentManager.UpdateContent(_audioContent);
+            AppLog.LogWarning("The audio has not been recorded");
+            Toast.Instance?.Show("The audio has not been recorded.");
+            return;
         }
-        else
-        {
-            RootObject.Instance.LEE.ContentManager.AddContent(_audioContent);
-        }
-        RootObject.Instance.LEE.AssetsManager.UploadFileAsync(activityId, _audioContent.Id, fileId).Forget();
 
-        Close();
+        _isSaving = true;
+        if (_btnAccept != null) _btnAccept.interactable = false;
+
+        try
+        {
+            var activityId = RootObject.Instance.LEE.ActivityManager.ActivityId;
+            var shouldUploadNewFile = _audioRecordedOrPicked || !hasExistingAudio;
+            var fileId = Guid.NewGuid();
+
+            _audioContent = CreateContent<AudioContentData>(ContentType.Audio);
+            _audioContent.ContentData.Is3dSound = _toggle3D.isOn;
+            _audioContent.ContentData.IsLooped = _toggleLoop.isOn;
+            _audioContent.ContentData.SoundRange = Mathf.Clamp(_currentRangeValue, MIN_RANGE, MAX_RANGE);
+            _audioContent.ContentData.Caption = string.IsNullOrWhiteSpace(_caption) ? null : _caption.Trim();
+
+            if (IsContentUpdate && prevLocation != null)
+            {
+                _audioContent.Location = prevLocation;
+            }
+
+            if (shouldUploadNewFile)
+            {
+                await SaveAudioAsync(activityId, _audioContent.Id, fileId);
+                _audioContent.ContentData.Audio = await RootObject.Instance.LEE.AssetsManager.CreateFileAsync(activityId, _audioContent.Id, fileId);
+            }
+            else
+            {
+                _audioContent.ContentData.Audio = existingFileModel;
+            }
+
+            if (IsContentUpdate)
+            {
+                RootObject.Instance.LEE.ContentManager.UpdateContent(_audioContent);
+            }
+            else
+            {
+                RootObject.Instance.LEE.ContentManager.AddContent(_audioContent);
+            }
+
+            if (shouldUploadNewFile)
+            {
+                try
+                {
+                    await RootObject.Instance.LEE.AssetsManager.UploadFileAsync(activityId, _audioContent.Id, fileId);
+                }
+                catch (Exception ex)
+                {
+                    AppLog.LogError($"[AudioEditorView] Failed to upload audio file: {ex.Message}");
+                    Toast.Instance?.Show("Audio saved locally, but upload failed.");
+                }
+            }
+
+            Close();
+        }
+        finally
+        {
+            _isSaving = false;
+            if (_btnAccept != null) _btnAccept.interactable = true;
+        }
     }
 
     private async UniTask SaveAudioAsync(Guid activityId, Guid contentId, Guid fileId)
@@ -663,5 +780,74 @@ public class AudioEditorView : PopupEditorBase
             File.Delete(filePath);
         }
         await SaveLoadAudioUtilities.SaveAsync(filePath, _audioClip);
+    }
+
+    private async UniTask<string> GenerateCaptionTextAsync()
+    {
+        if (_isGeneratingCaption)
+        {
+            return null;
+        }
+
+        if (_audioClip == null)
+        {
+            Toast.Instance?.Show("Record or pick audio first.");
+            return null;
+        }
+
+        _isGeneratingCaption = true;
+        LoadView.Instance?.Show();
+        var tempWavPath = Path.Combine(Path.GetTempPath(), $"MirageXR_AudioCaption_{Guid.NewGuid():N}.wav");
+        LearningExperienceEngine.NewDataModel.IArtificialIntelligenceManager aiManager = null;
+        try
+        {
+            aiManager = RootObject.Instance?.LEE?.ArtificialIntelligenceManager;
+            if (aiManager == null)
+            {
+                CaptionGenerationUiHelper.ShowError("Caption Generation Failed", "AI service is not available.", null);
+                return null;
+            }
+
+            await SaveLoadAudioUtilities.SaveAsync(tempWavPath, _audioClip);
+            if (!File.Exists(tempWavPath))
+            {
+                CaptionGenerationUiHelper.ShowError("Caption Generation Failed", "Could not export audio for caption generation.", null);
+                return null;
+            }
+
+            var bytes = await File.ReadAllBytesAsync(tempWavPath);
+            var sttModel = aiManager.GetSttModels()?.FirstOrDefault()?.ApiName ?? "openai";
+            var transcript = await aiManager.ConvertSpeechToTextAsync(bytes, "audio.wav", "audio/wav", sttModel);
+
+            if (!string.IsNullOrWhiteSpace(transcript))
+            {
+                return transcript.Trim();
+            }
+
+            CaptionGenerationUiHelper.ShowError("Caption Generation Failed", "Could not generate captions for this audio.", aiManager);
+            return null;
+        }
+        catch (Exception ex)
+        {
+            AppLog.LogError($"[AudioEditorView] Failed generating audio caption: {ex.Message}");
+            CaptionGenerationUiHelper.ShowError("Caption Generation Failed", "Failed generating audio captions.", aiManager, ex);
+            return null;
+        }
+        finally
+        {
+            LoadView.Instance?.Hide();
+            _isGeneratingCaption = false;
+            try
+            {
+                if (File.Exists(tempWavPath))
+                {
+                    File.Delete(tempWavPath);
+                }
+            }
+            catch
+            {
+                // Ignore cleanup errors
+            }
+        }
     }
 }
