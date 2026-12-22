@@ -11,7 +11,7 @@ namespace MirageXR
 {
     public class ActivitySettingsSpatialView : PopupBase
     {
-        private const float CompactActionsHeight = 238f;
+        private const float CompactActionsHeight = 206f;
         private const float FullSettingsHeight = 650f;
 
         [Header("Window")]
@@ -218,6 +218,10 @@ namespace MirageXR
                 if (chevron != null)
                 {
                     chevron.localRotation = Quaternion.Euler(0f, 0f, nextState ? 90f : -90f);
+                }
+                if (body.transform.parent is RectTransform cardRt)
+                {
+                    LayoutRebuilder.ForceRebuildLayoutImmediate(cardRt);
                 }
                 RebuildLayout();
             });
@@ -461,6 +465,24 @@ namespace MirageXR
 
         private void RebuildLayout()
         {
+            if (_accessSectionRoot != null)
+            {
+                foreach (Transform child in _accessSectionRoot.transform)
+                {
+                    if (child is RectTransform childRt)
+                    {
+                        LayoutRebuilder.ForceRebuildLayoutImmediate(childRt);
+                    }
+                }
+                if (_accessSectionRoot.transform is RectTransform accRt)
+                {
+                    LayoutRebuilder.ForceRebuildLayoutImmediate(accRt);
+                }
+            }
+            if (_cardActions != null && _cardActions.transform is RectTransform actRt)
+            {
+                LayoutRebuilder.ForceRebuildLayoutImmediate(actRt);
+            }
             if (_scrollRect != null && _scrollRect.content != null)
             {
                 LayoutRebuilder.ForceRebuildLayoutImmediate(_scrollRect.content);
