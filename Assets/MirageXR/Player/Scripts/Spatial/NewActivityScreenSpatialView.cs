@@ -757,6 +757,7 @@ namespace MirageXR
             {
                 rowImg.sprite = sourceBg.sprite;
                 rowImg.type = sourceBg.type;
+                rowImg.pixelsPerUnitMultiplier = sourceBg.pixelsPerUnitMultiplier > 1f ? sourceBg.pixelsPerUnitMultiplier : 3.7f;
             }
             rowImg.color = new Color(0.16f, 0.153f, 0.153f, 0.96f);
             var rowLe = row.GetComponent<LayoutElement>();
@@ -801,6 +802,7 @@ namespace MirageXR
             {
                 btnImg.sprite = sourceBtnImg.sprite;
                 btnImg.type = sourceBtnImg.type;
+                btnImg.pixelsPerUnitMultiplier = sourceBtnImg.pixelsPerUnitMultiplier > 1f ? sourceBtnImg.pixelsPerUnitMultiplier : 4f;
             }
             btnImg.color = new Color(0.361f, 0.427f, 0.941f, 1f);
             var btnLe = btnObj.GetComponent<LayoutElement>();

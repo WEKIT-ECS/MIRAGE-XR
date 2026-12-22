@@ -95,11 +95,11 @@ namespace Tests
         {
             var activityId = Guid.NewGuid();
             var dt = new DateTime(2026, 12, 24, 15, 30, 0, DateTimeKind.Utc);
-            var link = ActivityInviteFormatter.BuildFolioDeepLink(activityId, "Pump Repair", "Check seals & valves");
+            var link = ActivityInviteFormatter.BuildFolioDeepLink(activityId);
 
-            StringAssert.StartsWith("https://folio.wekit-ecs.com/proxy.html?activity=" + activityId, link);
-            StringAssert.Contains("title=Pump%20Repair", link);
-            StringAssert.Contains("description=Check%20seals%20%26%20valves", link);
+            Assert.AreEqual("https://folio.wekit-ecs.com/proxy.html?activity=" + activityId, link);
+            StringAssert.DoesNotContain("title=", link);
+            StringAssert.DoesNotContain("description=", link);
 
             Assert.IsTrue(QRCodeActivityParser.TryParseActivityId(link, out var parsedId));
             Assert.AreEqual(activityId, parsedId);

@@ -19,7 +19,6 @@ namespace MirageXR
         [SerializeField] private Button _btnShareWhatsApp;
         [SerializeField] private Button _btnSendEmailInvite;
         [SerializeField] private Button _btnCopyInvite;
-        [SerializeField] private TMP_Text _txtFeedback;
 
         private Guid _activityId;
         private string _activityTitle = string.Empty;
@@ -117,7 +116,7 @@ namespace MirageXR
                 {
                     Destroy(_qrTexture);
                 }
-                var deepLink = ActivityInviteFormatter.BuildFolioDeepLink(_activityId, _activityTitle, _activityDescription);
+                var deepLink = ActivityInviteFormatter.BuildFolioDeepLink(_activityId);
                 _qrTexture = QRCodeGeneratorService.GenerateQRCodeTexture(deepLink, pixelsPerModule: 8);
                 _imgQrCode.texture = _qrTexture;
             }
@@ -184,14 +183,7 @@ namespace MirageXR
 
         private void SetFeedback(string message)
         {
-            if (_txtFeedback != null)
-            {
-                _txtFeedback.text = message;
-            }
-            if (Toast.Instance != null)
-            {
-                Toast.Instance.Show(message);
-            }
+            Toast.Instance?.Show(message);
         }
     }
 }

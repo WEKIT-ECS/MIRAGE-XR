@@ -49,9 +49,6 @@ public class StepsListView_v2 : BaseView
     [SerializeField] private Button _btnShareActivityHeader;
     private TMP_Text _txtTrainingDate;
     private Button _btnEditTrainingDate;
-    private TMP_InputField _inputInvitationCode;
-    private Button _btnCopyInviteCode;
-    private Button _btnShareActivity;
     private bool _trainingUiInitialized;
     [SerializeField] private TMP_Dropdown _dropdownGrantType;
     [SerializeField] private TMP_InputField _inputFieldGranteeId;
@@ -747,94 +744,44 @@ public class StepsListView_v2 : BaseView
         var sourceFont = _inputFieldActivityDescription?.textComponent != null ? _inputFieldActivityDescription.textComponent.font : null;
         var sourceBtnImage = _btnStartActivity != null ? _btnStartActivity.GetComponent<Image>() : null;
 
-        // Training Date row
-        var dateRow = new GameObject("TrainingDateRow", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(HorizontalLayoutGroup), typeof(LayoutElement));
+        // Training Date row (transparent, single-line date)
+        var dateRow = new GameObject("TrainingDateRow", typeof(RectTransform), typeof(HorizontalLayoutGroup), typeof(LayoutElement));
         dateRow.transform.SetParent(content, false);
         dateRow.transform.SetSiblingIndex(insertIndex++);
-        var dateRowImg = dateRow.GetComponent<Image>();
-        if (sourceInputImage != null && sourceInputImage.sprite != null)
-        {
-            dateRowImg.sprite = sourceInputImage.sprite;
-            dateRowImg.type = sourceInputImage.type;
-        }
-        dateRowImg.color = new Color(0.16f, 0.16f, 0.2f, 0.92f);
-        dateRow.GetComponent<LayoutElement>().preferredHeight = 76f;
+        var dateRowLe = dateRow.GetComponent<LayoutElement>();
+        dateRowLe.minHeight = 56f;
+        dateRowLe.preferredHeight = 56f;
         var dateHlg = dateRow.GetComponent<HorizontalLayoutGroup>();
-        dateHlg.padding = new RectOffset(20, 20, 10, 10);
+        dateHlg.padding = new RectOffset(0, 0, 4, 4);
         dateHlg.spacing = 12f;
         dateHlg.childAlignment = TextAnchor.MiddleLeft;
-        dateHlg.childControlWidth = false;
+        dateHlg.childControlWidth = true;
         dateHlg.childControlHeight = true;
         dateHlg.childForceExpandWidth = false;
         dateHlg.childForceExpandHeight = false;
 
-        var dateLabel = CreateSimpleText("TrainingDateLabel", dateRow.transform, "Training Date:", 24f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, Color.white);
+        var dateLabel = CreateSimpleText("TrainingDateLabel", dateRow.transform, "Scheduled:", 24f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, Color.white);
         if (sourceFont != null) dateLabel.font = sourceFont;
-        dateLabel.gameObject.AddComponent<LayoutElement>().preferredWidth = 190f;
+        var dateLabelLe = dateLabel.gameObject.AddComponent<LayoutElement>();
+        dateLabelLe.minWidth = 136f;
+        dateLabelLe.preferredWidth = 136f;
 
         _txtTrainingDate = CreateSimpleText("TrainingDateValue", dateRow.transform, "Not scheduled", 24f, FontStyles.Normal, TextAlignmentOptions.MidlineLeft, new Color(0.88f, 0.88f, 0.94f, 1f));
         if (sourceFont != null) _txtTrainingDate.font = sourceFont;
-        _txtTrainingDate.gameObject.AddComponent<LayoutElement>().flexibleWidth = 1f;
+        _txtTrainingDate.textWrappingMode = TextWrappingModes.NoWrap;
+        _txtTrainingDate.overflowMode = TextOverflowModes.Ellipsis;
+        var dateValLe = _txtTrainingDate.gameObject.AddComponent<LayoutElement>();
+        dateValLe.minWidth = 0f;
+        dateValLe.flexibleWidth = 1f;
 
-        _btnEditTrainingDate = CreateSimpleButton("EditTrainingDateButton", dateRow.transform, "Set", 120f, 54f, new Color(0.494f, 0.290f, 0.753f, 1f), 22f);
+        _btnEditTrainingDate = CreateSimpleButton("EditTrainingDateButton", dateRow.transform, "Set", 96f, 48f, new Color(0.494f, 0.290f, 0.753f, 1f), 22f);
+        var setBtnLe = _btnEditTrainingDate.GetComponent<LayoutElement>();
+        setBtnLe.minWidth = 96f;
+        setBtnLe.preferredWidth = 96f;
+        setBtnLe.minHeight = 48f;
+        setBtnLe.preferredHeight = 48f;
         ApplyRoundedButtonStyle(_btnEditTrainingDate, sourceBtnImage, sourceFont);
         _btnEditTrainingDate.onClick.AddListener(OnTrainingDateButtonPressed);
-
-        // Invitation Code row
-        var codeRow = new GameObject("InvitationCodeRow", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(HorizontalLayoutGroup), typeof(LayoutElement));
-        codeRow.transform.SetParent(content, false);
-        codeRow.transform.SetSiblingIndex(insertIndex++);
-        var codeRowImg = codeRow.GetComponent<Image>();
-        if (sourceInputImage != null && sourceInputImage.sprite != null)
-        {
-            codeRowImg.sprite = sourceInputImage.sprite;
-            codeRowImg.type = sourceInputImage.type;
-        }
-        codeRowImg.color = new Color(0.16f, 0.16f, 0.2f, 0.92f);
-        codeRow.GetComponent<LayoutElement>().preferredHeight = 76f;
-        var codeHlg = codeRow.GetComponent<HorizontalLayoutGroup>();
-        codeHlg.padding = new RectOffset(20, 20, 10, 10);
-        codeHlg.spacing = 12f;
-        codeHlg.childAlignment = TextAnchor.MiddleLeft;
-        codeHlg.childControlWidth = false;
-        codeHlg.childControlHeight = true;
-        codeHlg.childForceExpandWidth = false;
-        codeHlg.childForceExpandHeight = false;
-
-        var codeLabel = CreateSimpleText("InviteCodeLabel", codeRow.transform, "Invite Code:", 24f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, Color.white);
-        if (sourceFont != null) codeLabel.font = sourceFont;
-        codeLabel.gameObject.AddComponent<LayoutElement>().preferredWidth = 190f;
-
-        _inputInvitationCode = CreateSimpleInputField("InviteCodeInput", codeRow.transform, "6-CHAR", 26f);
-        if (sourceInputImage != null && sourceInputImage.sprite != null)
-        {
-            var inpImg = _inputInvitationCode.GetComponent<Image>();
-            inpImg.sprite = sourceInputImage.sprite;
-            inpImg.type = sourceInputImage.type;
-        }
-        if (sourceFont != null)
-        {
-            if (_inputInvitationCode.textComponent != null) _inputInvitationCode.textComponent.font = sourceFont;
-            if (_inputInvitationCode.placeholder is TMP_Text phTmp) phTmp.font = sourceFont;
-        }
-        _inputInvitationCode.characterLimit = 6;
-        _inputInvitationCode.gameObject.AddComponent<LayoutElement>().flexibleWidth = 1f;
-        _inputInvitationCode.onEndEdit.AddListener(OnInvitationCodeEndEdit);
-
-        _btnCopyInviteCode = CreateSimpleButton("CopyInviteCodeButton", codeRow.transform, "Copy", 110f, 54f, new Color(0.30f, 0.30f, 0.36f, 1f), 22f);
-        ApplyRoundedButtonStyle(_btnCopyInviteCode, sourceBtnImage, sourceFont);
-        _btnCopyInviteCode.onClick.AddListener(() =>
-        {
-            var code = activityManager?.EnsureInvitationCode() ?? string.Empty;
-            GUIUtility.systemCopyBuffer = code;
-            Toast.Instance?.Show($"Copied invite code: {code}");
-        });
-
-        // Share Activity Invite button row
-        _btnShareActivity = CreateSimpleButton("ShareActivityButton", content, "Share Invite (WhatsApp / Email Calendar)", 0f, 72f, new Color(0.494f, 0.290f, 0.753f, 1f), 24f);
-        ApplyRoundedButtonStyle(_btnShareActivity, sourceBtnImage, sourceFont);
-        _btnShareActivity.transform.SetSiblingIndex(insertIndex);
-        _btnShareActivity.onClick.AddListener(OnShareActivityButtonPressed);
     }
 
     private static void ApplyRoundedButtonStyle(Button button, Image sourceImage, TMP_FontAsset sourceFont)
@@ -844,7 +791,12 @@ public class StepsListView_v2 : BaseView
         if (img != null && sourceImage != null && sourceImage.sprite != null)
         {
             img.sprite = sourceImage.sprite;
-            img.type = sourceImage.type;
+            img.type = Image.Type.Sliced;
+            var b = sourceImage.sprite.border;
+            var maxBorder = Mathf.Max(Mathf.Max(b.x, b.y), Mathf.Max(b.z, b.w));
+            img.pixelsPerUnitMultiplier = maxBorder >= 20f
+                ? Mathf.Max(sourceImage.pixelsPerUnitMultiplier, 2.5f)
+                : (sourceImage.pixelsPerUnitMultiplier > 0f ? sourceImage.pixelsPerUnitMultiplier : 1f);
         }
         var label = button.GetComponentInChildren<TMP_Text>(true);
         if (label != null && sourceFont != null)
@@ -872,13 +824,6 @@ public class StepsListView_v2 : BaseView
             _btnEditTrainingDate.gameObject.SetActive(isEditor && canUpdate);
             _btnEditTrainingDate.interactable = isEditor && canUpdate;
         }
-
-        if (_inputInvitationCode != null)
-        {
-            var code = activityManager.EnsureInvitationCode();
-            _inputInvitationCode.SetTextWithoutNotify(code ?? string.Empty);
-            _inputInvitationCode.interactable = isEditor && canUpdate;
-        }
     }
 
     private void OnTrainingDateButtonPressed()
@@ -903,13 +848,6 @@ public class StepsListView_v2 : BaseView
             }),
             _activity.TrainingDate,
             _activity.Id);
-    }
-
-    private void OnInvitationCodeEndEdit(string rawCode)
-    {
-        var normalized = string.IsNullOrWhiteSpace(rawCode) ? string.Empty : rawCode.Trim().ToUpperInvariant();
-        _inputInvitationCode?.SetTextWithoutNotify(normalized);
-        activityManager?.SetActivityInvitationCode(normalized);
     }
 
     private void OnShareActivityButtonPressed()
@@ -967,39 +905,6 @@ public class StepsListView_v2 : BaseView
         rt.offsetMin = new Vector2(8f, 4f);
         rt.offsetMax = new Vector2(-8f, -4f);
         return btn;
-    }
-
-    private static TMP_InputField CreateSimpleInputField(string name, Transform parent, string placeholderText, float fontSize)
-    {
-        var go = new GameObject(name, typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(TMP_InputField));
-        go.transform.SetParent(parent, false);
-        go.GetComponent<Image>().color = new Color(0.11f, 0.11f, 0.14f, 1f);
-
-        var textArea = new GameObject("TextArea", typeof(RectTransform), typeof(RectMask2D));
-        textArea.transform.SetParent(go.transform, false);
-        var taRt = textArea.GetComponent<RectTransform>();
-        taRt.anchorMin = Vector2.zero;
-        taRt.anchorMax = Vector2.one;
-        taRt.offsetMin = new Vector2(12f, 4f);
-        taRt.offsetMax = new Vector2(-12f, -4f);
-
-        var ph = CreateSimpleText("Placeholder", textArea.transform, placeholderText, fontSize, FontStyles.Italic, TextAlignmentOptions.MidlineLeft, new Color(0.55f, 0.55f, 0.62f, 1f));
-        ph.rectTransform.anchorMin = Vector2.zero;
-        ph.rectTransform.anchorMax = Vector2.one;
-        ph.rectTransform.offsetMin = Vector2.zero;
-        ph.rectTransform.offsetMax = Vector2.zero;
-
-        var txt = CreateSimpleText("Text", textArea.transform, "", fontSize, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, Color.white);
-        txt.rectTransform.anchorMin = Vector2.zero;
-        txt.rectTransform.anchorMax = Vector2.one;
-        txt.rectTransform.offsetMin = Vector2.zero;
-        txt.rectTransform.offsetMax = Vector2.zero;
-
-        var input = go.GetComponent<TMP_InputField>();
-        input.textViewport = taRt;
-        input.textComponent = txt;
-        input.placeholder = ph;
-        return input;
     }
 
     private void OnActivityTagsEndEdit(string text)

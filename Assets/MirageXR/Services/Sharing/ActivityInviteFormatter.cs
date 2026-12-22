@@ -10,11 +10,9 @@ namespace MirageXR
         public const string FolioProxyBaseUrl = "https://folio.wekit-ecs.com/proxy.html";
         public static readonly TimeSpan DefaultEventDuration = TimeSpan.FromHours(1);
 
-        public static string BuildFolioDeepLink(Guid activityId, string title, string description)
+        public static string BuildFolioDeepLink(Guid activityId)
         {
-            var escapedTitle = Uri.EscapeDataString(title ?? string.Empty);
-            var escapedDescription = Uri.EscapeDataString(description ?? string.Empty);
-            return $"{FolioProxyBaseUrl}?activity={activityId}&title={escapedTitle}&description={escapedDescription}";
+            return $"{FolioProxyBaseUrl}?activity={activityId}";
         }
 
         public static string BuildEventTitle(string title)
@@ -30,7 +28,7 @@ namespace MirageXR
             string inviteCode,
             DateTime? trainingDate = null)
         {
-            var deepLink = BuildFolioDeepLink(activityId, title, description);
+            var deepLink = BuildFolioDeepLink(activityId);
             var cleanDescription = (description ?? string.Empty).Trim();
             var cleanCode = string.IsNullOrWhiteSpace(inviteCode) ? string.Empty : inviteCode.Trim().ToUpperInvariant();
 
@@ -69,7 +67,7 @@ namespace MirageXR
                 : CalendarDateHelper.RoundUpToNextQuarterHour(DateTime.Now.AddHours(1)).ToUniversalTime();
             var endUtc = startUtc.Add(duration ?? DefaultEventDuration);
 
-            var deepLink = BuildFolioDeepLink(activityId, title, description);
+            var deepLink = BuildFolioDeepLink(activityId);
             var summary = EscapeIcsText(BuildEventTitle(title));
             var plainBody = BuildInviteMessage(activityId, title, description, inviteCode, trainingDate);
             var escapedBody = EscapeIcsText(plainBody);
@@ -113,7 +111,7 @@ namespace MirageXR
             var icsContent = BuildIcsCalendarContent(activityId, title, description, inviteCode, trainingDate);
             File.WriteAllText(icsPath, icsContent, new UTF8Encoding(false));
 
-            var deepLink = BuildFolioDeepLink(activityId, title, description);
+            var deepLink = BuildFolioDeepLink(activityId);
             var qrBytes = QRCodeGeneratorService.GenerateQRCodeBytes(deepLink);
             File.WriteAllBytes(qrPngPath, qrBytes);
 
