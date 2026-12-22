@@ -47,6 +47,7 @@ public class StepsListView_v2 : BaseView
     [SerializeField] private DateTimePickerView _dateTimePickerPrefab;
     [SerializeField] private ActivitySharePopupView _activitySharePopupPrefab;
     [SerializeField] private Button _btnShareActivityHeader;
+    private Transform _trainingDateRow;
     private TMP_Text _txtTrainingDate;
     private Button _btnEditTrainingDate;
     private bool _trainingUiInitialized;
@@ -699,9 +700,17 @@ public class StepsListView_v2 : BaseView
                     {
                         descItem = descItem.parent;
                     }
-                    if (descItem != null)
+                    Transform anchor = _trainingDateRow != null && _trainingDateRow.parent == _btnStartActivity.transform.parent
+                        ? _trainingDateRow
+                        : descItem;
+                    if (anchor != null)
                     {
-                        _btnStartActivity.transform.SetSiblingIndex(descItem.GetSiblingIndex() + 1);
+                        int targetIndex = anchor.GetSiblingIndex();
+                        if (_btnStartActivity.transform.GetSiblingIndex() > targetIndex)
+                        {
+                            targetIndex += 1;
+                        }
+                        _btnStartActivity.transform.SetSiblingIndex(targetIndex);
                     }
                 }
                 else if (isEditor)
@@ -742,10 +751,13 @@ public class StepsListView_v2 : BaseView
 
         var sourceInputImage = _inputFieldActivityDescription != null ? _inputFieldActivityDescription.GetComponent<Image>() : null;
         var sourceFont = _inputFieldActivityDescription?.textComponent != null ? _inputFieldActivityDescription.textComponent.font : null;
-        var sourceBtnImage = _btnStartActivity != null ? _btnStartActivity.GetComponent<Image>() : null;
+        var sourceBtnImage = _btnDuplicate != null
+            ? _btnDuplicate.GetComponent<Image>()
+            : (_btnStartActivity != null ? _btnStartActivity.GetComponent<Image>() : null);
 
         // Training Date row (transparent, single-line date)
         var dateRow = new GameObject("TrainingDateRow", typeof(RectTransform), typeof(HorizontalLayoutGroup), typeof(LayoutElement));
+        _trainingDateRow = dateRow.transform;
         dateRow.transform.SetParent(content, false);
         dateRow.transform.SetSiblingIndex(insertIndex++);
         var dateRowLe = dateRow.GetComponent<LayoutElement>();
@@ -1054,15 +1066,24 @@ public class StepsListView_v2 : BaseView
             _panelAddGrant.SetActive(isEditor && canShare);
         }
 
+        var sourceFont = _inputFieldActivityDescription?.textComponent != null ? _inputFieldActivityDescription.textComponent.font : null;
+        var sourceInputSprite = _inputFieldActivityTags != null ? _inputFieldActivityTags.GetComponent<Image>()?.sprite : null;
+
         var grants = _activity?.Grants;
         if (grants == null || grants.Count == 0)
         {
-            var emptyObj = new GameObject("EmptyGrantsNotice", typeof(RectTransform));
+            var emptyObj = new GameObject("EmptyGrantsNotice", typeof(RectTransform), typeof(LayoutElement));
             emptyObj.transform.SetParent(_grantsContainer, false);
+            var emptyLe = emptyObj.GetComponent<LayoutElement>();
+            emptyLe.minHeight = 40f;
+            emptyLe.preferredHeight = 40f;
             var text = emptyObj.AddComponent<TextMeshProUGUI>();
             text.text = "No additional grants";
-            text.fontSize = 14;
-            text.color = new Color(0.7f, 0.7f, 0.7f, 1f);
+            if (sourceFont != null) text.font = sourceFont;
+            text.fontSize = 22f;
+            text.fontStyle = FontStyles.Italic;
+            text.alignment = TextAlignmentOptions.MidlineLeft;
+            text.color = new Color(0.65f, 0.68f, 0.76f, 0.8f);
             return;
         }
 
@@ -1070,34 +1091,76 @@ public class StepsListView_v2 : BaseView
         {
             int index = i;
             var grant = grants[i];
-            var grantItemObj = new GameObject($"GrantItem_{i}", typeof(RectTransform));
+            var grantItemObj = new GameObject($"GrantItem_{i}", typeof(RectTransform), typeof(Image), typeof(LayoutElement), typeof(HorizontalLayoutGroup));
             grantItemObj.transform.SetParent(_grantsContainer, false);
 
-            var hLayout = grantItemObj.AddComponent<HorizontalLayoutGroup>();
-            hLayout.childControlWidth = false;
-            hLayout.childForceExpandWidth = false;
-            hLayout.childControlHeight = true;
-            hLayout.childForceExpandHeight = false;
-            hLayout.spacing = 8f;
+            var bgImg = grantItemObj.GetComponent<Image>();
+            bgImg.color = new Color(0.10f, 0.12f, 0.17f, 1f);
+            if (sourceInputSprite != null)
+            {
+                bgImg.sprite = sourceInputSprite;
+                bgImg.type = Image.Type.Sliced;
+                bgImg.pixelsPerUnitMultiplier = 1f;
+            }
 
-            var textObj = new GameObject("GrantText", typeof(RectTransform));
+            var itemLe = grantItemObj.GetComponent<LayoutElement>();
+            itemLe.minHeight = 56f;
+            itemLe.preferredHeight = 56f;
+
+            var hLayout = grantItemObj.GetComponent<HorizontalLayoutGroup>();
+            hLayout.padding = new RectOffset(16, 12, 8, 8);
+            hLayout.spacing = 12f;
+            hLayout.childAlignment = TextAnchor.MiddleLeft;
+            hLayout.childControlWidth = true;
+            hLayout.childControlHeight = true;
+            hLayout.childForceExpandWidth = false;
+            hLayout.childForceExpandHeight = false;
+
+            var textObj = new GameObject("GrantText", typeof(RectTransform), typeof(LayoutElement));
             textObj.transform.SetParent(grantItemObj.transform, false);
+            var textLe = textObj.GetComponent<LayoutElement>();
+            textLe.minWidth = 0f;
+            textLe.flexibleWidth = 1f;
             var text = textObj.AddComponent<TextMeshProUGUI>();
             string typeLabel = grant.GranteeType?.ToLower() == "group" ? "[GROUP]" : "[USER]";
             string privsLabel = grant.Privileges != null ? string.Join(", ", grant.Privileges) : "read";
             text.text = $"{typeLabel} {grant.GranteeId} ({privsLabel})";
-            text.fontSize = 14;
+            if (sourceFont != null) text.font = sourceFont;
+            text.fontSize = 22f;
+            text.color = Color.white;
+            text.alignment = TextAlignmentOptions.MidlineLeft;
+            text.textWrappingMode = TextWrappingModes.NoWrap;
+            text.overflowMode = TextOverflowModes.Ellipsis;
 
             if (isEditor && canShare)
             {
-                var removeBtnObj = new GameObject("RemoveBtn", typeof(RectTransform));
+                var removeBtnObj = new GameObject("RemoveBtn", typeof(RectTransform), typeof(Image), typeof(LayoutElement));
                 removeBtnObj.transform.SetParent(grantItemObj.transform, false);
+                var removeBtnImg = removeBtnObj.GetComponent<Image>();
+                removeBtnImg.color = new Color(1f, 1f, 1f, 0.01f);
+                var removeBtnLe = removeBtnObj.GetComponent<LayoutElement>();
+                removeBtnLe.minWidth = 44f;
+                removeBtnLe.preferredWidth = 44f;
+                removeBtnLe.minHeight = 44f;
+                removeBtnLe.preferredHeight = 44f;
                 var removeBtn = removeBtnObj.AddComponent<Button>();
-                var removeBtnText = new GameObject("Text", typeof(RectTransform)).AddComponent<TextMeshProUGUI>();
-                removeBtnText.transform.SetParent(removeBtnObj.transform, false);
+                removeBtn.targetGraphic = removeBtnImg;
+
+                var removeBtnTextObj = new GameObject("Text", typeof(RectTransform));
+                removeBtnTextObj.transform.SetParent(removeBtnObj.transform, false);
+                var removeBtnTextRt = removeBtnTextObj.GetComponent<RectTransform>();
+                removeBtnTextRt.anchorMin = Vector2.zero;
+                removeBtnTextRt.anchorMax = Vector2.one;
+                removeBtnTextRt.offsetMin = Vector2.zero;
+                removeBtnTextRt.offsetMax = Vector2.zero;
+                var removeBtnText = removeBtnTextObj.AddComponent<TextMeshProUGUI>();
+                if (sourceFont != null) removeBtnText.font = sourceFont;
                 removeBtnText.text = "✕";
-                removeBtnText.fontSize = 14;
-                removeBtnText.color = Color.red;
+                removeBtnText.fontSize = 24f;
+                removeBtnText.fontStyle = FontStyles.Bold;
+                removeBtnText.alignment = TextAlignmentOptions.Center;
+                removeBtnText.color = new Color(0.95f, 0.35f, 0.35f, 1f);
+                removeBtnText.raycastTarget = false;
                 removeBtn.onClick.AddListener(() => OnRemoveGrantPressed(index));
             }
         }
