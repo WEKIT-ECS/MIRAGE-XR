@@ -1,7 +1,10 @@
 using System;
 using System.Collections;
+using System.Reflection;
 using MirageXR;
 using UnityEngine;
+using UnityEngine.XR.Interaction.Toolkit.Interactables;
+using UnityEngine.XR.Interaction.Toolkit.Transformers;
 
 public class ManipulationController : MonoBehaviour, IDisposable
 {
@@ -349,26 +352,15 @@ public class ManipulationController : MonoBehaviour, IDisposable
                 }
             }
 
-            var colliders = _copy.GetComponentsInChildren<Collider>(true);
-            foreach (var col in colliders)
-            {
-                if (col != null)
-                {
-                    col.enabled = false;
-                    Destroy(col);
-                }
-            }
-
-            var rigidbodies = _copy.GetComponentsInChildren<Rigidbody>(true);
-            foreach (var rb in rigidbodies)
-            {
-                if (rb != null) Destroy(rb);
-            }
+            StripPhysicsAndInteractionComponents(_copy);
 
             var monoBehaviour = _copy.GetComponentsInChildren<MonoBehaviour>(true);
             foreach (var behaviour in monoBehaviour)
             {
-                behaviour.enabled = false;
+                if (behaviour != null)
+                {
+                    behaviour.enabled = false;
+                }
             }
 
             var renderers = _copy.GetComponentsInChildren<MeshRenderer>(true);
@@ -412,6 +404,119 @@ public class ManipulationController : MonoBehaviour, IDisposable
         }
 
         _copy.SetActive(true);
+    }
+
+    public static void StripPhysicsAndInteractionComponents(GameObject copyRoot)
+    {
+        if (copyRoot == null)
+        {
+            return;
+        }
+
+        // 1. Remove MonoBehaviours that explicitly require XR interactables/transformers.
+        var behaviours = copyRoot.GetComponentsInChildren<MonoBehaviour>(true);
+        foreach (var behaviour in behaviours)
+        {
+            if (behaviour == null || behaviour is XRBaseInteractable || behaviour is XRBaseGrabTransformer)
+            {
+                continue;
+            }
+
+            if (RequiresAnyOf(behaviour.GetType(), typeof(XRBaseInteractable), typeof(XRBaseGrabTransformer)))
+            {
+                DestroyImmediate(behaviour);
+            }
+        }
+
+        // 2. Remove XR interactables and grab transformers synchronously before Rigidbody removal.
+        var interactables = copyRoot.GetComponentsInChildren<XRBaseInteractable>(true);
+        foreach (var interactable in interactables)
+        {
+            if (interactable != null)
+            {
+                DestroyImmediate(interactable);
+            }
+        }
+
+        var transformers = copyRoot.GetComponentsInChildren<XRBaseGrabTransformer>(true);
+        foreach (var transformer in transformers)
+        {
+            if (transformer != null)
+            {
+                DestroyImmediate(transformer);
+            }
+        }
+
+        // 3. Remove Joints and any remaining MonoBehaviours requiring Rigidbody or Collider (e.g. FakeFloor).
+        var joints = copyRoot.GetComponentsInChildren<Joint>(true);
+        foreach (var joint in joints)
+        {
+            if (joint != null)
+            {
+                DestroyImmediate(joint);
+            }
+        }
+
+        behaviours = copyRoot.GetComponentsInChildren<MonoBehaviour>(true);
+        foreach (var behaviour in behaviours)
+        {
+            if (behaviour == null)
+            {
+                continue;
+            }
+
+            if (RequiresAnyOf(behaviour.GetType(), typeof(Rigidbody), typeof(Collider)))
+            {
+                DestroyImmediate(behaviour);
+            }
+        }
+
+        // 4. Remove Rigidbodies now that all dependent components are gone.
+        var rigidbodies = copyRoot.GetComponentsInChildren<Rigidbody>(true);
+        foreach (var rb in rigidbodies)
+        {
+            if (rb != null)
+            {
+                DestroyImmediate(rb);
+            }
+        }
+
+        // 5. Disable and remove Colliders.
+        var colliders = copyRoot.GetComponentsInChildren<Collider>(true);
+        foreach (var col in colliders)
+        {
+            if (col != null)
+            {
+                col.enabled = false;
+                DestroyImmediate(col);
+            }
+        }
+    }
+
+    private static bool RequiresAnyOf(Type behaviourType, params Type[] targetTypes)
+    {
+        var attributes = behaviourType.GetCustomAttributes<RequireComponent>(inherit: true);
+        foreach (var attr in attributes)
+        {
+            Type[] requiredTypes = { attr.m_Type0, attr.m_Type1, attr.m_Type2 };
+            foreach (var req in requiredTypes)
+            {
+                if (req == null)
+                {
+                    continue;
+                }
+
+                foreach (var target in targetTypes)
+                {
+                    if (target.IsAssignableFrom(req) || req.IsAssignableFrom(target))
+                    {
+                        return true;
+                    }
+                }
+            }
+        }
+
+        return false;
     }
 
     private void ShowGridLines(GameObject source)
