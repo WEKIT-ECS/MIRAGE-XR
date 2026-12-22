@@ -41,6 +41,12 @@ namespace MirageXR
         [SerializeField] private TMP_InputField inputFieldActivityDescription;
         [Header("Toggles")]
         [SerializeField] private Toggle _toggleEditorMode;
+        [Header("Collapsible Info Card")]
+        [SerializeField] private Button _btnCollapseInfoCard;
+        [SerializeField] private RectTransform _chevronCollapseInfoCard;
+        [SerializeField] private GameObject _infoCardBody;
+        [SerializeField] private RectTransform _activityInfoCardRect;
+        [SerializeField] private GameObject _playActivityDivider;
         [Header("Play / Stop Activity")]
         [SerializeField] private GameObject _playActivityRow;
         [SerializeField] private Button _buttonStartActivity;
@@ -102,6 +108,7 @@ namespace MirageXR
 
         private GameObject _addPreviewRow;
         private TabSwitcher _tabSwitcher;
+        private bool _isInfoCardCollapsed;
         public TabSwitcher TabSwitcher => _tabSwitcher != null ? _tabSwitcher : (_tabSwitcher = GetComponentInChildren<TabSwitcher>(true));
 
         protected override void Awake()
@@ -190,9 +197,49 @@ namespace MirageXR
                 }
             }
 
+            if (_btnCollapseInfoCard != null)
+            {
+                _btnCollapseInfoCard.onClick.RemoveListener(ToggleInfoCardCollapsed);
+                _btnCollapseInfoCard.onClick.AddListener(ToggleInfoCardCollapsed);
+            }
+
             if (TabSwitcher != null)
             {
                 TabSwitcher.OnTabSwitched += OnTabSwitched;
+            }
+        }
+
+        public void ToggleInfoCardCollapsed()
+        {
+            SetInfoCardCollapsed(!_isInfoCardCollapsed);
+        }
+
+        public void SetInfoCardCollapsed(bool collapsed)
+        {
+            _isInfoCardCollapsed = collapsed;
+            if (_infoCardBody != null)
+            {
+                _infoCardBody.SetActive(!collapsed);
+            }
+            if (_chevronCollapseInfoCard != null)
+            {
+                _chevronCollapseInfoCard.localEulerAngles = new Vector3(0f, 0f, collapsed ? -90f : 90f);
+            }
+            if (_activityInfoCardRect != null)
+            {
+                LayoutRebuilder.ForceRebuildLayoutImmediate(_activityInfoCardRect);
+            }
+            if (InfoScrollRect != null && InfoScrollRect.content != null)
+            {
+                LayoutRebuilder.ForceRebuildLayoutImmediate(InfoScrollRect.content);
+            }
+        }
+
+        public void SetCollapseButtonVisible(bool visible)
+        {
+            if (_btnCollapseInfoCard != null)
+            {
+                _btnCollapseInfoCard.gameObject.SetActive(visible);
             }
         }
 
@@ -223,6 +270,10 @@ namespace MirageXR
 
         public void SetPlayStopButtonState(bool visible, bool isPlaying)
         {
+            if (_playActivityDivider != null)
+            {
+                _playActivityDivider.SetActive(visible);
+            }
             if (_playActivityRow != null)
             {
                 _playActivityRow.SetActive(visible);
@@ -363,13 +414,28 @@ namespace MirageXR
         }
 
         public void SetPanelAddNewStepActive(bool value) => _panelAddNewStep.SetActive(value);
-        public Vector2 GetImageThumbnailContainerSize() => _thumbnaiContainer != null ? _thumbnaiContainer.rect.size : new Vector2(165f, 165f);
+        public Vector2 GetImageThumbnailContainerSize()
+        {
+            if (_thumbnaiContainer != null)
+            {
+                var size = _thumbnaiContainer.rect.size;
+                if (size.x > 1f && size.y > 1f)
+                {
+                    return size;
+                }
+                if (_thumbnaiContainer.sizeDelta.x > 1f && _thumbnaiContainer.sizeDelta.y > 1f)
+                {
+                    return _thumbnaiContainer.sizeDelta;
+                }
+            }
+            return new Vector2(165f, 165f);
+        }
 
         public void SetImageThumbnailActive(bool value)
         {
             if (_imageThumbnail != null)
             {
-                _imageThumbnail.gameObject.SetActive(false);
+                _imageThumbnail.gameObject.SetActive(value && _imageThumbnail.texture != null);
             }
             if (_imageThumbnailTemp != null)
             {
@@ -379,6 +445,11 @@ namespace MirageXR
 
         public void SetImageThumbnailTexture(Sprite sprite)
         {
+            if (_imageThumbnail != null)
+            {
+                _imageThumbnail.texture = sprite != null ? sprite.texture : null;
+                _imageThumbnail.gameObject.SetActive(sprite != null);
+            }
             if (_imageThumbnailTemp != null)
             {
                 _imageThumbnailTemp.sprite = sprite;

@@ -364,12 +364,23 @@ namespace MirageXR
             View.SetPanelAddNewStepActive(value && canUpdate);
 
             bool hasThumbnail = _texture != null || (_activity?.Thumbnail != null && _activity.Thumbnail.Id != Guid.Empty);
-            Sprite thumbSprite = _texture != null ? Utilities.TextureToSprite(_texture) : null;
             View.SetThumbnailContainerActive(value);
-            View.SetImageThumbnailActive(value && hasThumbnail);
             View.SetButtonThumbnailActive(value);
             View.SetButtonDeleteThumbnailActive(value && hasThumbnail);
-            View.SetViewThumbnail(thumbSprite, !value && thumbSprite != null);
+            if (_texture != null)
+            {
+                SetThumbnailView(_texture, value);
+            }
+            else
+            {
+                View.SetImageThumbnailActive(false);
+                View.SetViewThumbnail(null, false);
+            }
+            View.SetCollapseButtonVisible(!value);
+            if (value)
+            {
+                View.SetInfoCardCollapsed(false);
+            }
             View.SetPlayStopButtonState(!value, _hasStartedActivity);
 
             RefreshMetadataFromSettings();
@@ -547,10 +558,12 @@ namespace MirageXR
             RefreshMetadataFromSettings();
 
             View.SetThumbnailContainerActive(isEditor);
-            View.SetImageThumbnailActive(isEditor);
+            View.SetImageThumbnailActive(false);
             View.SetButtonThumbnailActive(isEditor);
             View.SetButtonDeleteThumbnailActive(false);
             View.SetViewThumbnail(null, false);
+            View.SetCollapseButtonVisible(!isEditor);
+            View.SetInfoCardCollapsed(false);
             View.SetPlayStopButtonState(!isEditor, _hasStartedActivity);
 
             if (_texture != null)
@@ -568,7 +581,7 @@ namespace MirageXR
                     return;
                 }
 
-                if (_texture == null && isEditor)
+                if (_texture == null)
                 {
                     await RootObject.Instance.LEE.MediaManager.DownloadMediaFileAsync(_activity.Id, fileId);
                     if (cancellationToken.IsCancellationRequested)
@@ -601,8 +614,8 @@ namespace MirageXR
             var sprite = Utilities.TextureToSprite(texture2D);
             if (isEditor)
             {
-                View.SetImageThumbnailActive(true);
                 View.SetImageThumbnailTexture(sprite);
+                View.SetImageThumbnailActive(true);
                 var containerSize = View.GetImageThumbnailContainerSize();
                 var size = LearningExperienceEngine.Utilities.FitRectToRect(containerSize, new Vector2(texture2D.width, texture2D.height));
                 View.SetImageThumbnailSize(size);
