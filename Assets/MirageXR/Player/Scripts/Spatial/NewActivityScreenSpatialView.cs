@@ -1,5 +1,4 @@
 using System.Collections;
-using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
 using UnityEngine.Events;
@@ -10,6 +9,14 @@ namespace MirageXR
 {
     public class NewActivityScreenSpatialView : ScreenView
     {
+        private static readonly Color PlayNormalColor = new Color(0.361f, 0.427f, 0.941f, 1f);
+        private static readonly Color PlayHighlightColor = new Color(0.486f, 0.545f, 1f, 1f);
+        private static readonly Color PlayPressedColor = new Color(0.275f, 0.333f, 0.784f, 1f);
+
+        private static readonly Color StopNormalColor = new Color(0.839f, 0.271f, 0.271f, 1f);
+        private static readonly Color StopHighlightColor = new Color(0.925f, 0.392f, 0.392f, 1f);
+        private static readonly Color StopPressedColor = new Color(0.678f, 0.204f, 0.204f, 1f);
+
         [Header("Buttons")]
         [SerializeField] private Button _buttonBack;
         [SerializeField] private Button _buttonClose;
@@ -25,36 +32,33 @@ namespace MirageXR
         [Header("Images")]
         [SerializeField] private RawImage _imageThumbnail;
         [SerializeField] private Image _imageThumbnailTemp;
+        [SerializeField] private GameObject _viewThumbnailContainer;
+        [SerializeField] private Image _imageViewThumbnail;
         [Header("Text")]
         [SerializeField] private TMP_Text textTitle;
         [Header("Input Fields")]
         [SerializeField] private TMP_InputField inputFieldActivityName;
-        [SerializeField] private TMP_InputField inputFieldActivityTags;
         [SerializeField] private TMP_InputField inputFieldActivityDescription;
-        [SerializeField] private TMP_Dropdown dropdownVisibility;
-        [SerializeField] private TMP_Dropdown dropdownPublicationStatus;
-        [SerializeField] private TMP_InputField inputFieldCustomerScope;
         [Header("Toggles")]
         [SerializeField] private Toggle _toggleEditorMode;
-        [Header("Action Buttons")]
-        [SerializeField] private Button _buttonDuplicate;
+        [Header("Play / Stop Activity")]
+        [SerializeField] private GameObject _playActivityRow;
         [SerializeField] private Button _buttonStartActivity;
-        [Header("Grants")]
-        [SerializeField] private Transform _grantsContainer;
-        [SerializeField] private GameObject _panelAddGrant;
-        [SerializeField] private TMP_Dropdown _dropdownGrantType;
-        [SerializeField] private TMP_InputField _inputFieldGranteeId;
-        [SerializeField] private TMP_Dropdown _dropdownGrantPrivileges;
-        [SerializeField] private Button _buttonAddGrant;
-        [Header("License & Creator")]
+        [SerializeField] private TMP_Text _txtStartStopLabel;
+        [SerializeField] private Image _imgStartStopIcon;
+        [SerializeField] private Sprite _spritePlayIcon;
+        [SerializeField] private Sprite _spriteStopIcon;
+        [Header("Info Summary Metadata")]
+        [SerializeField] private GameObject _rowLicenseSummary;
+        [SerializeField] private TMP_Text _txtLicenseSummary;
+        [SerializeField] private GameObject _rowCreator;
         [SerializeField] private TMP_Text textCreatorAttribution;
-        [SerializeField] private Toggle toggleLicenseBY;
-        [SerializeField] private Toggle toggleLicenseSA;
-        [SerializeField] private Toggle toggleLicenseND;
-        [SerializeField] private Toggle toggleLicenseNC;
+        [SerializeField] private TMP_Text _txtTrainingDate;
+        [SerializeField] private Button _btnEditTrainingDate;
         [Header("Containers")]
         [SerializeField] private RectTransform _thumbnaiContainer;
         [SerializeField] private Transform _stepsContainer;
+        [SerializeField] private Transform _viewModeStepsContainer;
         [Header("Scroll")]
         [SerializeField] private ScrollRect _infoScrollRect;
 
@@ -96,6 +100,10 @@ namespace MirageXR
         [SerializeField] private GameObject _panelHeightNotCalibrated;
         [SerializeField] private GameObject _panelAddNewStep;
 
+        private GameObject _addPreviewRow;
+        private TabSwitcher _tabSwitcher;
+        public TabSwitcher TabSwitcher => _tabSwitcher != null ? _tabSwitcher : (_tabSwitcher = GetComponentInChildren<TabSwitcher>(true));
+
         protected override void Awake()
         {
             base.Awake();
@@ -105,8 +113,6 @@ namespace MirageXR
             {
                 blurredBg.gameObject.SetActive(false);
             }
-
-            InitializeDropdowns();
 
             if (inputFieldActivityDescription != null)
             {
@@ -123,6 +129,15 @@ namespace MirageXR
                         _buttonThumbnail = b;
                         break;
                     }
+                }
+            }
+
+            if (_buttonThumbnail != null)
+            {
+                var row = _buttonThumbnail.transform.parent;
+                if (row != null && row.name == "AddPreviewRow")
+                {
+                    _addPreviewRow = row.gameObject;
                 }
             }
 
@@ -181,43 +196,6 @@ namespace MirageXR
             }
         }
 
-        protected void Start()
-        {
-            InitializeDropdowns();
-        }
-
-        public void InitializeDropdowns()
-        {
-            if (dropdownVisibility == null || dropdownPublicationStatus == null)
-            {
-                var allDropdowns = GetComponentsInChildren<TMP_Dropdown>(true);
-                foreach (var d in allDropdowns)
-                {
-                    if (d.name == "DropdownVisibility" || d.name == "Dropdown_Visibility")
-                    {
-                        dropdownVisibility = d;
-                    }
-                    else if (d.name == "DropdownPublicationStatus" || d.name == "Dropdown_PublicationStatus")
-                    {
-                        dropdownPublicationStatus = d;
-                    }
-                    else if (d.name == "Dropdown_GrantType" || d.name == "DropdownGrantType")
-                    {
-                        _dropdownGrantType = d;
-                    }
-                    else if (d.name == "Dropdown_GrantPrivileges" || d.name == "DropdownGrantPrivileges")
-                    {
-                        _dropdownGrantPrivileges = d;
-                    }
-                }
-            }
-
-            SetupDropdown(dropdownVisibility, new System.Collections.Generic.List<string> { "Private", "Protected", "Unlisted", "Public" });
-            SetupDropdown(dropdownPublicationStatus, new System.Collections.Generic.List<string> { "Draft", "Published" });
-            SetupDropdown(_dropdownGrantType, new System.Collections.Generic.List<string> { "User", "Group" });
-            SetupDropdown(_dropdownGrantPrivileges, new System.Collections.Generic.List<string> { "Read", "Read & Update" });
-        }
-
         private void OnTabSwitched(int index)
         {
             if (index == 1)
@@ -234,230 +212,48 @@ namespace MirageXR
             }
         }
 
-        private void SetupDropdown(TMP_Dropdown dropdown, System.Collections.Generic.List<string> options)
-        {
-            if (dropdown == null) return;
-            dropdown.ClearOptions();
-            dropdown.AddOptions(options);
-        }
-
         public void SetActionOnInputFieldActivityNameEditEnd(UnityAction<string> action) => inputFieldActivityName.onEndEdit.AddListener(action);
-        public void SetActionOnInputFieldActivityTagsEditEnd(UnityAction<string> action) => inputFieldActivityTags?.onEndEdit.AddListener(action);
         public void SetActionOnInputFieldActivityDescriptionEditEnd(UnityAction<string> action) => inputFieldActivityDescription.onEndEdit.AddListener(action);
         public void SetInputFieldActivityNameText(string text) => inputFieldActivityName.text = text;
-        public void SetInputFieldActivityTagsText(string text)
-        {
-            if (inputFieldActivityTags != null) inputFieldActivityTags.text = text;
-        }
         public void SetInputFieldActivityDescriptionText(string text) => inputFieldActivityDescription.text = text;
         public void SetInputFieldActivityNameTextInteractable(bool value) => inputFieldActivityName.interactable = value;
-        public void SetInputFieldActivityTagsInteractable(bool value)
-        {
-            if (inputFieldActivityTags != null) inputFieldActivityTags.interactable = value;
-        }
         public void SetInputFieldActivityDescriptionInteractable(bool value) => inputFieldActivityDescription.interactable = value;
 
-        public void SetActionOnDropdownVisibilityChanged(UnityAction<int> action) => dropdownVisibility?.onValueChanged.AddListener(action);
-        public void SetDropdownVisibilityValue(int value)
+        public void SetActionOnButtonStartActivityClick(UnityAction action) => _buttonStartActivity?.SafeSetListener(action);
+
+        public void SetPlayStopButtonState(bool visible, bool isPlaying)
         {
-            if (dropdownVisibility != null)
+            if (_playActivityRow != null)
             {
-                dropdownVisibility.SetValueWithoutNotify(value);
-                dropdownVisibility.RefreshShownValue();
+                _playActivityRow.SetActive(visible);
             }
-        }
-        public void SetDropdownVisibilityInteractable(bool value)
-        {
-            if (dropdownVisibility != null) dropdownVisibility.interactable = value;
-        }
-        public void SetDropdownVisibilityActive(bool value)
-        {
-            if (dropdownVisibility != null) dropdownVisibility.gameObject.SetActive(value);
-        }
-
-        public void SetActionOnDropdownPublicationStatusChanged(UnityAction<int> action) => dropdownPublicationStatus?.onValueChanged.AddListener(action);
-        public void SetDropdownPublicationStatusValue(int value)
-        {
-            if (dropdownPublicationStatus != null)
+            if (_buttonStartActivity == null)
             {
-                dropdownPublicationStatus.SetValueWithoutNotify(value);
-                dropdownPublicationStatus.RefreshShownValue();
-            }
-        }
-        public void SetDropdownPublicationStatusInteractable(bool value)
-        {
-            if (dropdownPublicationStatus != null) dropdownPublicationStatus.interactable = value;
-        }
-        public void SetDropdownPublicationStatusActive(bool value)
-        {
-            if (dropdownPublicationStatus != null) dropdownPublicationStatus.gameObject.SetActive(value);
-        }
-
-        public void SetActionOnInputFieldCustomerScopeEditEnd(UnityAction<string> action) => inputFieldCustomerScope?.onEndEdit.AddListener(action);
-        public void SetInputFieldCustomerScopeText(string text)
-        {
-            if (inputFieldCustomerScope != null) inputFieldCustomerScope.text = text;
-        }
-        public void SetInputFieldCustomerScopeInteractable(bool value)
-        {
-            if (inputFieldCustomerScope != null) inputFieldCustomerScope.interactable = value;
-        }
-        public void SetInputFieldCustomerScopeActive(bool value)
-        {
-            if (inputFieldCustomerScope != null) inputFieldCustomerScope.gameObject.SetActive(value);
-        }
-
-        public void SetActionOnButtonAddGrantClick(UnityAction action) => _buttonAddGrant?.SafeSetListener(action);
-        public void SetAddGrantPanelActive(bool value)
-        {
-            if (_panelAddGrant != null) _panelAddGrant.SetActive(value);
-        }
-        public bool IsAddGrantPanelActive() => _panelAddGrant != null && _panelAddGrant.activeSelf;
-        public void ToggleAddGrantPanel()
-        {
-            if (_panelAddGrant != null)
-            {
-                _panelAddGrant.SetActive(!_panelAddGrant.activeSelf);
-                if (_panelAddGrant.activeSelf && _inputFieldGranteeId != null)
-                {
-                    _inputFieldGranteeId.ActivateInputField();
-                }
-            }
-        }
-
-        public void HighlightGranteeInputError()
-        {
-            if (_inputFieldGranteeId != null)
-            {
-                _inputFieldGranteeId.ActivateInputField();
-                if (_inputFieldGranteeId.placeholder is TMP_Text placeholderText)
-                {
-                    placeholderText.text = "Enter User or Group ID...";
-                    placeholderText.color = new Color(1f, 0.4f, 0.4f, 0.9f);
-                }
-            }
-        }
-
-        public bool TryGetNewGrantData(out LearningExperienceEngine.DataModel.Grant grant)
-        {
-            grant = null;
-            if (_inputFieldGranteeId == null || string.IsNullOrWhiteSpace(_inputFieldGranteeId.text))
-            {
-                return false;
-            }
-
-            string type = _dropdownGrantType != null && _dropdownGrantType.value == 1 ? "group" : "user";
-            string id = _inputFieldGranteeId.text.Trim();
-            var privs = new System.Collections.Generic.List<string> { "read" };
-            if (_dropdownGrantPrivileges != null && _dropdownGrantPrivileges.value == 1)
-            {
-                privs.Add("update");
-            }
-
-            grant = new LearningExperienceEngine.DataModel.Grant
-            {
-                GranteeType = type,
-                GranteeId = id,
-                Privileges = privs
-            };
-            return true;
-        }
-
-        public void ClearNewGrantInputs()
-        {
-            if (_inputFieldGranteeId != null)
-            {
-                _inputFieldGranteeId.text = string.Empty;
-                if (_inputFieldGranteeId.placeholder is TMP_Text placeholderText)
-                {
-                    placeholderText.text = "Grantee ID...";
-                    placeholderText.color = new Color(0.6f, 0.6f, 0.6f, 0.5f);
-                }
-            }
-        }
-
-        public void SetGrantsList(System.Collections.Generic.List<LearningExperienceEngine.DataModel.Grant> grants, bool isEditor, bool canShare, UnityAction<int> onRemoveGrant)
-        {
-            if (_grantsContainer == null) return;
-
-            foreach (Transform child in _grantsContainer)
-            {
-                Destroy(child.gameObject);
-            }
-
-            var headerObj = new GameObject("HeaderGrants", typeof(RectTransform));
-            headerObj.transform.SetParent(_grantsContainer, false);
-            var headerText = headerObj.AddComponent<TextMeshProUGUI>();
-            headerText.text = "Grants";
-            headerText.fontSize = 16;
-            headerText.fontStyle = FontStyles.Bold;
-            headerText.color = Color.white;
-
-            if (grants == null || grants.Count == 0)
-            {
-                var emptyObj = new GameObject("EmptyGrantsNotice", typeof(RectTransform));
-                emptyObj.transform.SetParent(_grantsContainer, false);
-                var text = emptyObj.AddComponent<TextMeshProUGUI>();
-                text.text = "No additional grants";
-                text.fontSize = 14;
-                text.color = new Color(0.7f, 0.7f, 0.7f, 1f);
                 return;
             }
 
-            for (int i = 0; i < grants.Count; i++)
+            _buttonStartActivity.gameObject.SetActive(visible);
+            if (_txtStartStopLabel != null)
             {
-                int index = i;
-                var grant = grants[i];
-                var grantItemObj = new GameObject($"GrantItem_{i}", typeof(RectTransform));
-                grantItemObj.transform.SetParent(_grantsContainer, false);
-
-                var hLayout = grantItemObj.AddComponent<HorizontalLayoutGroup>();
-                hLayout.childControlWidth = false;
-                hLayout.childForceExpandWidth = false;
-                hLayout.childControlHeight = true;
-                hLayout.childForceExpandHeight = false;
-                hLayout.spacing = 8f;
-
-                var textObj = new GameObject("GrantText", typeof(RectTransform));
-                textObj.transform.SetParent(grantItemObj.transform, false);
-                var text = textObj.AddComponent<TextMeshProUGUI>();
-                string typeLabel = grant.GranteeType?.ToLower() == "group" ? "[GROUP]" : "[USER]";
-                string privsLabel = grant.Privileges != null ? string.Join(", ", grant.Privileges) : "read";
-                text.text = $"{typeLabel} {grant.GranteeId} ({privsLabel})";
-                text.fontSize = 14;
-
-                if (canShare)
+                _txtStartStopLabel.text = isPlaying ? "Stop activity" : "Play activity";
+            }
+            if (_imgStartStopIcon != null)
+            {
+                var sprite = isPlaying ? _spriteStopIcon : _spritePlayIcon;
+                if (sprite != null)
                 {
-                    var removeBtnObj = new GameObject("RemoveBtn", typeof(RectTransform));
-                    removeBtnObj.transform.SetParent(grantItemObj.transform, false);
-                    var removeBtn = removeBtnObj.AddComponent<Button>();
-                    var removeBtnText = new GameObject("Text", typeof(RectTransform)).AddComponent<TextMeshProUGUI>();
-                    removeBtnText.transform.SetParent(removeBtnObj.transform, false);
-                    removeBtnText.text = "✕";
-                    removeBtnText.fontSize = 14;
-                    removeBtnText.color = Color.red;
-                    removeBtn.onClick.AddListener(() => onRemoveGrant?.Invoke(index));
+                    _imgStartStopIcon.sprite = sprite;
                 }
             }
 
-            LayoutRebuilder.ForceRebuildLayoutImmediate(_grantsContainer as RectTransform);
-            if (_grantsContainer.parent is RectTransform parentRt)
-            {
-                LayoutRebuilder.ForceRebuildLayoutImmediate(parentRt);
-            }
+            var colors = _buttonStartActivity.colors;
+            colors.normalColor = isPlaying ? StopNormalColor : PlayNormalColor;
+            colors.highlightedColor = isPlaying ? StopHighlightColor : PlayHighlightColor;
+            colors.pressedColor = isPlaying ? StopPressedColor : PlayPressedColor;
+            colors.selectedColor = colors.normalColor;
+            _buttonStartActivity.colors = colors;
         }
 
-        public void SetActionOnButtonDuplicateClick(UnityAction action) => _buttonDuplicate?.SafeSetListener(action);
-        public void SetButtonDuplicateActive(bool value)
-        {
-            if (_buttonDuplicate != null) _buttonDuplicate.gameObject.SetActive(value);
-        }
-
-        public void SetActionOnButtonStartActivityClick(UnityAction action) => _buttonStartActivity?.SafeSetListener(action);
-        public void SetButtonStartActivityActive(bool value)
-        {
-            if (_buttonStartActivity != null) _buttonStartActivity.gameObject.SetActive(value);
-        }
         public void SetActionOnButtonBackClick(UnityAction action) => _buttonBack.SafeSetListener(action);
         public void SetActionOnButtonCloseClick(UnityAction action) => _buttonClose.SafeSetListener(action);
         public void SetActionOnButtonSettingsClick(UnityAction action) => _buttonSettings.SafeSetListener(action);
@@ -465,6 +261,17 @@ namespace MirageXR
         public void SetActionOnButtonAddNewStepClick(UnityAction action) => _buttonAddNewStep.SafeSetListener(action);
         public void SetActionOnButtonThumbnailClick(UnityAction action) => _buttonThumbnail.SafeSetListener(action);
         public void SetActionOnButtonDeleteThumbnailClick(UnityAction action) => _buttonDeleteThumbnail?.SafeSetListener(action);
+        public void SetActionOnButtonShareClick(UnityAction action)
+        {
+            FindButtonShare();
+            _buttonShare?.SafeSetListener(action);
+        }
+
+        public void SetActionOnTrainingDateClick(UnityAction action)
+        {
+            _btnEditTrainingDate?.SafeSetListener(action);
+        }
+
         public void SetButtonDeleteThumbnailActive(bool active)
         {
             if (_buttonDeleteThumbnail != null)
@@ -483,6 +290,10 @@ namespace MirageXR
             {
                 _buttonThumbnail.gameObject.SetActive(active);
             }
+            if (_addPreviewRow != null)
+            {
+                _addPreviewRow.SetActive(active);
+            }
         }
 
         public void SetThumbnailContainerActive(bool active)
@@ -490,8 +301,27 @@ namespace MirageXR
             if (_thumbnaiContainer != null)
             {
                 _thumbnaiContainer.gameObject.SetActive(active);
+                var imageContainer = _thumbnaiContainer.parent;
+                if (imageContainer != null && imageContainer.name == "ImageContainer")
+                {
+                    imageContainer.gameObject.SetActive(active);
+                }
             }
         }
+
+        public void SetViewThumbnail(Sprite sprite, bool visible)
+        {
+            if (_viewThumbnailContainer != null)
+            {
+                _viewThumbnailContainer.SetActive(visible && sprite != null);
+            }
+            if (_imageViewThumbnail != null)
+            {
+                _imageViewThumbnail.sprite = sprite;
+                _imageViewThumbnail.enabled = visible && sprite != null;
+            }
+        }
+
         public void SetActionOnButtonNextStepClick(UnityAction action) => _nextStep.SafeSetListener(action);
         public void SetActionOnButtonPreviousStepClick(UnityAction action) => _previousStep.SafeSetListener(action);
         public void RemoveActionOnToggleEditorValueChanged(UnityAction<bool> action) => _toggleEditorMode.SafeRemoveListener(action);
@@ -502,29 +332,39 @@ namespace MirageXR
             if (_toggleEditorMode != null) _toggleEditorMode.gameObject.SetActive(active);
         }
 
-        public void SetCreatorAttributionText(string text, bool visible)
+        public void SetLicenseSummaryText(string summary)
         {
+            bool hasText = !string.IsNullOrWhiteSpace(summary);
+            if (_rowLicenseSummary != null) _rowLicenseSummary.SetActive(hasText);
+            if (_txtLicenseSummary != null) _txtLicenseSummary.text = hasText ? summary : string.Empty;
+        }
+
+        public void SetCreatorAttributionText(string creatorName, bool visible)
+        {
+            bool show = visible && !string.IsNullOrWhiteSpace(creatorName);
+            if (_rowCreator != null) _rowCreator.SetActive(show);
             if (textCreatorAttribution != null)
             {
-                textCreatorAttribution.text = text;
-                textCreatorAttribution.gameObject.SetActive(visible);
+                textCreatorAttribution.text = show ? creatorName : string.Empty;
             }
         }
 
-        public void SetLicenseToggles(bool by, bool sa, bool nd, bool nc, bool interactable)
+        public void SetTrainingDateDisplay(string formattedDate, bool editable)
         {
-            if (toggleLicenseBY != null) { toggleLicenseBY.SetIsOnWithoutNotify(by); toggleLicenseBY.interactable = interactable; }
-            if (toggleLicenseSA != null) { toggleLicenseSA.SetIsOnWithoutNotify(sa); toggleLicenseSA.interactable = interactable; }
-            if (toggleLicenseND != null) { toggleLicenseND.SetIsOnWithoutNotify(nd); toggleLicenseND.interactable = interactable; }
-            if (toggleLicenseNC != null) { toggleLicenseNC.SetIsOnWithoutNotify(nc); toggleLicenseNC.interactable = interactable; }
+            if (_txtTrainingDate != null)
+            {
+                _txtTrainingDate.text = string.IsNullOrEmpty(formattedDate) ? "Not scheduled" : formattedDate;
+            }
+            if (_btnEditTrainingDate != null)
+            {
+                _btnEditTrainingDate.gameObject.SetActive(editable);
+                _btnEditTrainingDate.interactable = editable;
+            }
         }
 
-        public void SetActionOnToggleLicenseBY(UnityAction<bool> action) => toggleLicenseBY?.SafeAddListener(action);
-        public void SetActionOnToggleLicenseSA(UnityAction<bool> action) => toggleLicenseSA?.SafeAddListener(action);
-        public void SetActionOnToggleLicenseND(UnityAction<bool> action) => toggleLicenseND?.SafeAddListener(action);
-        public void SetActionOnToggleLicenseNC(UnityAction<bool> action) => toggleLicenseNC?.SafeAddListener(action);
         public void SetPanelAddNewStepActive(bool value) => _panelAddNewStep.SetActive(value);
-        public Vector2 GetImageThumbnailContainerSize() => _thumbnaiContainer.rect.size;
+        public Vector2 GetImageThumbnailContainerSize() => _thumbnaiContainer != null ? _thumbnaiContainer.rect.size : new Vector2(165f, 165f);
+
         public void SetImageThumbnailActive(bool value)
         {
             if (_imageThumbnail != null)
@@ -536,7 +376,7 @@ namespace MirageXR
                 _imageThumbnailTemp.gameObject.SetActive(value && _imageThumbnailTemp.sprite != null);
             }
         }
-        //public void SetImageThumbnailTexture(Texture2D texture2D) => _imageThumbnailTemp.texture = texture2D;
+
         public void SetImageThumbnailTexture(Sprite sprite)
         {
             if (_imageThumbnailTemp != null)
@@ -545,7 +385,9 @@ namespace MirageXR
                 _imageThumbnailTemp.gameObject.SetActive(sprite != null);
             }
         }
+
         public void SetTitleText(string text) => textTitle.text = text;
+
         public void SetImageThumbnailSize(Vector2 size)
         {
             if (_imageThumbnail != null)
@@ -560,18 +402,24 @@ namespace MirageXR
             }
         }
 
-        public Transform GetStepsContainer()
+        public Transform GetStepsContainer() => _stepsContainer;
+        public Transform GetViewModeStepsContainer() => _viewModeStepsContainer;
+
+        public Transform GetActiveStepsContainer(bool isEditorMode)
         {
-            return _stepsContainer;
+            if (_viewModeStepsContainer != null)
+            {
+                _viewModeStepsContainer.gameObject.SetActive(!isEditorMode);
+            }
+            return isEditorMode ? _stepsContainer : (_viewModeStepsContainer != null ? _viewModeStepsContainer : _stepsContainer);
         }
 
-        public StepItemView GetStepsItemPrefab()
+        public StepItemView GetStepsItemPrefab() => _stepsItemPrefab;
+
+        public void SetStepsTabVisible(bool visible)
         {
-            return _stepsItemPrefab;
+            TabSwitcher?.SetTabVisible(0, visible);
         }
-        
-        private TabSwitcher _tabSwitcher;
-        public TabSwitcher TabSwitcher => _tabSwitcher != null ? _tabSwitcher : (_tabSwitcher = GetComponentInChildren<TabSwitcher>(true));
 
         public void SwitchToStepsTab()
         {
@@ -621,7 +469,6 @@ namespace MirageXR
             }
         }
 
-        //#region Calibration tab
         public void SetActionOnButtonWireframeVignetteClick(UnityAction action) => _buttonWireframeVignette.SafeSetListener(action);
         public void SetActionOnButtonAssignRoomModelClick(UnityAction action) => _buttonAssignRoomModel.SafeSetListener(action);
         public void SetActionOnButtonDeleteRoomScanClick(UnityAction action) => _buttonDeleteRoomScan?.SafeSetListener(action);
@@ -673,39 +520,6 @@ namespace MirageXR
             }
         }
 
-        private TMP_Text _txtTrainingDate;
-        private Button _btnEditTrainingDate;
-        private UnityAction _onTrainingDateClick;
-        private UnityAction _onShareClick;
-
-        public void SetActionOnButtonShareClick(UnityAction action)
-        {
-            _onShareClick = action;
-            FindButtonShare();
-            _buttonShare?.SafeSetListener(action);
-        }
-
-        public void SetActionOnTrainingDateClick(UnityAction action)
-        {
-            _onTrainingDateClick = action;
-            EnsureTrainingDateRow();
-            _btnEditTrainingDate?.SafeSetListener(action);
-        }
-
-        public void SetTrainingDateDisplay(string formattedDate, bool editable)
-        {
-            EnsureTrainingDateRow();
-            if (_txtTrainingDate != null)
-            {
-                _txtTrainingDate.text = string.IsNullOrEmpty(formattedDate) ? "Not scheduled" : formattedDate;
-            }
-            if (_btnEditTrainingDate != null)
-            {
-                _btnEditTrainingDate.gameObject.SetActive(editable);
-                _btnEditTrainingDate.interactable = editable;
-            }
-        }
-
         private void FindButtonShare()
         {
             if (_buttonShare != null)
@@ -721,112 +535,6 @@ namespace MirageXR
                     return;
                 }
             }
-        }
-
-        private void EnsureTrainingDateRow()
-        {
-            if (_txtTrainingDate != null || inputFieldActivityDescription == null)
-            {
-                return;
-            }
-
-            var content = InfoScrollRect != null ? InfoScrollRect.content : inputFieldActivityDescription.transform.parent;
-            if (content == null)
-            {
-                return;
-            }
-
-            Transform descSlot = inputFieldActivityDescription.transform;
-            while (descSlot != null && descSlot.parent != content)
-            {
-                descSlot = descSlot.parent;
-            }
-
-            var sourceBg = inputFieldActivityDescription.GetComponent<Image>();
-            var sourceFont = inputFieldActivityDescription.textComponent != null ? inputFieldActivityDescription.textComponent.font : null;
-            var sourceBtnImg = _buttonStartActivity != null ? _buttonStartActivity.GetComponent<Image>() : sourceBg;
-
-            var row = new GameObject("TrainingDateRow", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(HorizontalLayoutGroup), typeof(LayoutElement));
-            row.transform.SetParent(content, false);
-            if (descSlot != null)
-            {
-                row.transform.SetSiblingIndex(descSlot.GetSiblingIndex() + 1);
-            }
-            var rowImg = row.GetComponent<Image>();
-            if (sourceBg != null && sourceBg.sprite != null)
-            {
-                rowImg.sprite = sourceBg.sprite;
-                rowImg.type = sourceBg.type;
-                rowImg.pixelsPerUnitMultiplier = sourceBg.pixelsPerUnitMultiplier > 1f ? sourceBg.pixelsPerUnitMultiplier : 3.7f;
-            }
-            rowImg.color = new Color(0.16f, 0.153f, 0.153f, 0.96f);
-            var rowLe = row.GetComponent<LayoutElement>();
-            rowLe.preferredHeight = 46f;
-            var hlg = row.GetComponent<HorizontalLayoutGroup>();
-            hlg.padding = new RectOffset(14, 14, 6, 6);
-            hlg.spacing = 10f;
-            hlg.childAlignment = TextAnchor.MiddleLeft;
-            hlg.childControlWidth = false;
-            hlg.childControlHeight = false;
-            hlg.childForceExpandWidth = false;
-            hlg.childForceExpandHeight = false;
-
-            var lblObj = new GameObject("TrainingDateLabel", typeof(RectTransform), typeof(CanvasRenderer), typeof(TextMeshProUGUI), typeof(LayoutElement));
-            lblObj.transform.SetParent(row.transform, false);
-            var lbl = lblObj.GetComponent<TextMeshProUGUI>();
-            if (sourceFont != null) lbl.font = sourceFont;
-            lbl.text = "Date:";
-            lbl.fontSize = 16f;
-            lbl.fontStyle = FontStyles.Bold;
-            lbl.color = Color.white;
-            lbl.alignment = TextAlignmentOptions.MidlineLeft;
-            lblObj.GetComponent<LayoutElement>().preferredWidth = 56f;
-            lblObj.GetComponent<RectTransform>().sizeDelta = new Vector2(56f, 32f);
-
-            var valObj = new GameObject("TrainingDateValue", typeof(RectTransform), typeof(CanvasRenderer), typeof(TextMeshProUGUI), typeof(LayoutElement));
-            valObj.transform.SetParent(row.transform, false);
-            _txtTrainingDate = valObj.GetComponent<TextMeshProUGUI>();
-            if (sourceFont != null) _txtTrainingDate.font = sourceFont;
-            _txtTrainingDate.text = "Not scheduled";
-            _txtTrainingDate.fontSize = 15f;
-            _txtTrainingDate.color = new Color(0.88f, 0.88f, 0.94f, 1f);
-            _txtTrainingDate.alignment = TextAlignmentOptions.MidlineLeft;
-            var valLe = valObj.GetComponent<LayoutElement>();
-            valLe.flexibleWidth = 1f;
-            valLe.preferredHeight = 32f;
-
-            var btnObj = new GameObject("EditTrainingDateButton", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button), typeof(LayoutElement));
-            btnObj.transform.SetParent(row.transform, false);
-            var btnImg = btnObj.GetComponent<Image>();
-            if (sourceBtnImg != null && sourceBtnImg.sprite != null)
-            {
-                btnImg.sprite = sourceBtnImg.sprite;
-                btnImg.type = sourceBtnImg.type;
-                btnImg.pixelsPerUnitMultiplier = sourceBtnImg.pixelsPerUnitMultiplier > 1f ? sourceBtnImg.pixelsPerUnitMultiplier : 4f;
-            }
-            btnImg.color = new Color(0.361f, 0.427f, 0.941f, 1f);
-            var btnLe = btnObj.GetComponent<LayoutElement>();
-            btnLe.preferredWidth = 78f;
-            btnLe.preferredHeight = 32f;
-            _btnEditTrainingDate = btnObj.GetComponent<Button>();
-            _btnEditTrainingDate.targetGraphic = btnImg;
-
-            var btnTxtObj = new GameObject("Label", typeof(RectTransform), typeof(CanvasRenderer), typeof(TextMeshProUGUI));
-            btnTxtObj.transform.SetParent(btnObj.transform, false);
-            var btnTxt = btnTxtObj.GetComponent<TextMeshProUGUI>();
-            if (sourceFont != null) btnTxt.font = sourceFont;
-            btnTxt.text = "Set";
-            btnTxt.fontSize = 15f;
-            btnTxt.fontStyle = FontStyles.Bold;
-            btnTxt.alignment = TextAlignmentOptions.Center;
-            btnTxt.color = Color.white;
-            var btnTxtRt = btnTxt.rectTransform;
-            btnTxtRt.anchorMin = Vector2.zero;
-            btnTxtRt.anchorMax = Vector2.one;
-            btnTxtRt.offsetMin = Vector2.zero;
-            btnTxtRt.offsetMax = Vector2.zero;
-
-            _btnEditTrainingDate.SafeSetListener(_onTrainingDateClick);
         }
     }
 }

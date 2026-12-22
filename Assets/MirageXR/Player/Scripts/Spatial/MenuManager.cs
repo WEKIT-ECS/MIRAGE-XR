@@ -27,6 +27,8 @@ namespace MirageXR
         [SerializeField] private CollaborativeSessionSettingsView _collabSessionSettingsPanel;
         [SerializeField] private DateTimePickerSpatialView _dateTimePickerSpatialViewPrefab;
         [SerializeField] private ActivitySharePopupSpatialView _activitySharePopupSpatialViewPrefab;
+        [SerializeField] private ActivitySettingsSpatialView _activitySettingsSpatialViewPrefab;
+        [SerializeField] private GrantAccessSpatialView _grantAccessSpatialViewPrefab;
         [SerializeField] private RoomScanSettingsSpatialView _roomScanSettingsSpatialViewPrefab;
         [SerializeField] private RoomScanRepositionSpatialView _roomScanRepositionSpatialViewPrefab;
         [SerializeField] private RoomScanGallerySpatialView _roomScanGallerySpatialViewPrefab;
@@ -112,6 +114,47 @@ namespace MirageXR
             }
 
             PopupsViewer.Instance.Show(_activitySharePopupSpatialViewPrefab, activityId, title, description, inviteCode, trainingDate);
+        }
+
+        public void ShowActivitySettingsView(
+            LearningExperienceEngine.DataModel.Activity activity,
+            bool isEditor,
+            bool canUpdate,
+            bool canShare,
+            bool canDuplicate,
+            bool canDelete,
+            Action onDuplicate,
+            Action onDelete,
+            Action onMetadataChanged)
+        {
+            if (_activitySettingsSpatialViewPrefab == null)
+            {
+                Debug.LogError("[MenuManager] _activitySettingsSpatialViewPrefab is not assigned.");
+                return;
+            }
+
+            PopupsViewer.Instance.Show(
+                _activitySettingsSpatialViewPrefab,
+                activity,
+                isEditor,
+                canUpdate,
+                canShare,
+                canDuplicate,
+                canDelete,
+                onDuplicate,
+                onDelete,
+                onMetadataChanged);
+        }
+
+        public void ShowGrantAccessView(Action<LearningExperienceEngine.DataModel.Grant> onGrantSubmitted)
+        {
+            if (_grantAccessSpatialViewPrefab == null)
+            {
+                Debug.LogError("[MenuManager] _grantAccessSpatialViewPrefab is not assigned.");
+                return;
+            }
+
+            PopupsViewer.Instance.Show(_grantAccessSpatialViewPrefab, onGrantSubmitted);
         }
 
         private QRCodeScannerSpatialView _activeQRCodeScannerView;
