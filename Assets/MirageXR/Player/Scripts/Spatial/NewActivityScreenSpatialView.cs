@@ -17,6 +17,9 @@ namespace MirageXR
         private static readonly Color StopHighlightColor = new Color(0.925f, 0.392f, 0.392f, 1f);
         private static readonly Color StopPressedColor = new Color(0.678f, 0.204f, 0.204f, 1f);
 
+        private static readonly Color EditableInputBgColor = new Color(0.102f, 0.102f, 0.110f, 0.92f);
+        private static readonly Color ViewInputBgColor = new Color(0.102f, 0.102f, 0.110f, 0f);
+
         [Header("Buttons")]
         [SerializeField] private Button _buttonBack;
         [SerializeField] private Button _buttonClose;
@@ -125,6 +128,11 @@ namespace MirageXR
             {
                 inputFieldActivityDescription.lineType = TMP_InputField.LineType.MultiLineNewline;
             }
+
+            NormalizeInputFieldRootRect(inputFieldActivityName);
+            NormalizeInputFieldRootRect(inputFieldActivityDescription);
+            ApplyInputFieldEditableStyle(inputFieldActivityName, false);
+            ApplyInputFieldEditableStyle(inputFieldActivityDescription, false);
 
             if (_buttonThumbnail == null)
             {
@@ -263,8 +271,45 @@ namespace MirageXR
         public void SetActionOnInputFieldActivityDescriptionEditEnd(UnityAction<string> action) => inputFieldActivityDescription.onEndEdit.AddListener(action);
         public void SetInputFieldActivityNameText(string text) => inputFieldActivityName.text = text;
         public void SetInputFieldActivityDescriptionText(string text) => inputFieldActivityDescription.text = text;
-        public void SetInputFieldActivityNameTextInteractable(bool value) => inputFieldActivityName.interactable = value;
-        public void SetInputFieldActivityDescriptionInteractable(bool value) => inputFieldActivityDescription.interactable = value;
+        public void SetInputFieldActivityNameTextInteractable(bool value) => ApplyInputFieldEditableStyle(inputFieldActivityName, value);
+        public void SetInputFieldActivityDescriptionInteractable(bool value) => ApplyInputFieldEditableStyle(inputFieldActivityDescription, value);
+
+        private static void NormalizeInputFieldRootRect(TMP_InputField field)
+        {
+            if (field == null)
+            {
+                return;
+            }
+
+            if (field.transform.parent is RectTransform rootRt)
+            {
+                rootRt.anchorMin = Vector2.zero;
+                rootRt.anchorMax = Vector2.one;
+                rootRt.anchoredPosition = Vector2.zero;
+                rootRt.sizeDelta = Vector2.zero;
+            }
+        }
+
+        private static void ApplyInputFieldEditableStyle(TMP_InputField field, bool editable)
+        {
+            if (field == null)
+            {
+                return;
+            }
+
+            field.interactable = editable;
+
+            if (field.image != null)
+            {
+                field.image.color = editable ? EditableInputBgColor : ViewInputBgColor;
+            }
+
+            if (field.textViewport != null)
+            {
+                field.textViewport.offsetMin = editable ? new Vector2(10f, 6f) : Vector2.zero;
+                field.textViewport.offsetMax = editable ? new Vector2(-10f, -6f) : Vector2.zero;
+            }
+        }
 
         public void SetActionOnButtonStartActivityClick(UnityAction action) => _buttonStartActivity?.SafeSetListener(action);
 
