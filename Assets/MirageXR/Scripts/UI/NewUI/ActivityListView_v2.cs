@@ -185,7 +185,7 @@ public class ActivityListView_v2 : BaseView
         if (_txtSortby == null) return;
         _txtSortby.text = LearningExperienceEngine.UserSettings.currentSortby switch
         {
-            LearningExperienceEngine.UserSettings.SortBy.TRAINING_DATE => "By Training Date",
+            LearningExperienceEngine.UserSettings.SortBy.TRAINING_DATE => "By Scheduled Date",
             LearningExperienceEngine.UserSettings.SortBy.RELEVEANCE => "By Relevance",
             _ => "By Creation Date"
         };
