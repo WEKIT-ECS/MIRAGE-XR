@@ -723,7 +723,7 @@ public class StepsListView_v2 : BaseView
         }
 
         _trainingUiInitialized = true;
-        var content = _info != null ? _info.GetComponentInChildren<ScrollRect>(true)?.content : null;
+        Transform content = _info != null ? _info.GetComponentInChildren<ScrollRect>(true)?.content : null;
         if (content == null)
         {
             content = _inputFieldActivityDescription.transform.parent;
