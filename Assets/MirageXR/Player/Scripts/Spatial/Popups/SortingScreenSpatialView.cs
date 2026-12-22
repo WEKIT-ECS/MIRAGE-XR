@@ -36,6 +36,16 @@ namespace MirageXR
             ConfigureFilterSection();
             ConfigureSortBySection();
             ConfigureGroupSection();
+
+            var sortPanel = FindChildByName("Panel_SortBy");
+            if (sortPanel != null && sortPanel.parent is RectTransform contentRect)
+            {
+                LayoutRebuilder.ForceRebuildLayoutImmediate(contentRect);
+            }
+            if (transform is RectTransform rootRect)
+            {
+                LayoutRebuilder.ForceRebuildLayoutImmediate(rootRect);
+            }
         }
 
         private void ConfigureFilterSection()
@@ -53,14 +63,14 @@ namespace MirageXR
             _toggleMyAssignments = toggles[1];
             _toggleMyActivities = toggles[2];
 
+            var bottomContent = panel.Find("BottomContent");
+
             // Hide obsolete legacy Moodle placeholder filters (e.g. 4th "Not enrolled" toggle).
             for (var i = 3; i < toggles.Count; i++)
             {
                 if (toggles[i] != null)
                 {
-                    var row = toggles[i].transform.parent != null && toggles[i].transform.parent != panel
-                        ? toggles[i].transform.parent.gameObject
-                        : toggles[i].gameObject;
+                    var row = FindDirectChildRow(toggles[i].transform, bottomContent ?? panel);
                     row.SetActive(false);
                 }
             }
@@ -83,6 +93,8 @@ namespace MirageXR
                 UserSettings.currentShowby = UserSettings.ShowBy.MYACTIVITIES;
                 OnSortingSettingsChanged?.Invoke();
             });
+
+            ResizeSectionPanel(panel, 3, "Header");
         }
 
         private void ConfigureSortBySection()
@@ -96,12 +108,12 @@ namespace MirageXR
             var toggles = CollectItemToggles(panel);
             if (toggles.Count < 2) return;
 
+            var bottomContent = panel.Find("BottomContent");
+
             // Ensure a 3rd toggle exists for "By training date" (cloning the first item row).
             if (toggles.Count < 3)
             {
-                var templateRow = toggles[0].transform.parent != null && toggles[0].transform.parent != panel
-                    ? toggles[0].transform.parent.gameObject
-                    : toggles[0].gameObject;
+                var templateRow = FindDirectChildRow(toggles[0].transform, bottomContent ?? panel);
                 var clone = Instantiate(templateRow, templateRow.transform.parent);
                 clone.name = "Toggle_ByTrainingDate";
                 clone.transform.SetSiblingIndex(templateRow.transform.GetSiblingIndex());
@@ -136,6 +148,8 @@ namespace MirageXR
                 UserSettings.currentSortby = UserSettings.SortBy.RELEVEANCE;
                 OnSortingSettingsChanged?.Invoke();
             });
+
+            ResizeSectionPanel(panel, 3, "TopContent");
         }
 
         private void ConfigureGroupSection()
@@ -216,6 +230,73 @@ namespace MirageXR
             SetToggleLabel(toggle, label);
             toggle.SetIsOnWithoutNotify(isOn);
             toggle.onValueChanged.AddListener(handler);
+        }
+
+        private static GameObject FindDirectChildRow(Transform descendant, Transform container)
+        {
+            if (descendant == null) return null;
+            if (container != null)
+            {
+                var current = descendant;
+                while (current != null && current.parent != null)
+                {
+                    if (current.parent == container)
+                    {
+                        return current.gameObject;
+                    }
+                    current = current.parent;
+                }
+            }
+
+            return descendant.parent != null ? descendant.parent.gameObject : descendant.gameObject;
+        }
+
+        private static void ResizeSectionPanel(Transform panel, int activeRowCount, string headerChildName)
+        {
+            if (panel is not RectTransform panelRect) return;
+
+            var bottomContent = panel.Find("BottomContent") as RectTransform;
+            var headerRect = panel.Find(headerChildName) as RectTransform;
+            var headerHeight = headerRect != null && headerRect.sizeDelta.y > 0f ? headerRect.sizeDelta.y : 60f;
+
+            var rowHeight = 60f;
+            var paddingVertical = 0f;
+            var spacing = 0f;
+
+            if (bottomContent != null)
+            {
+                for (var i = 0; i < bottomContent.childCount; i++)
+                {
+                    var child = bottomContent.GetChild(i);
+                    if (child.gameObject.activeSelf && child is RectTransform childRect && childRect.sizeDelta.y > 0f)
+                    {
+                        rowHeight = childRect.sizeDelta.y;
+                        break;
+                    }
+                }
+
+                var vlg = bottomContent.GetComponent<VerticalLayoutGroup>();
+                if (vlg != null)
+                {
+                    paddingVertical = vlg.padding.top + vlg.padding.bottom;
+                    spacing = vlg.spacing;
+                }
+            }
+
+            var targetHeight = headerHeight + paddingVertical + (activeRowCount * rowHeight) + (Mathf.Max(0, activeRowCount - 1) * spacing);
+            panelRect.sizeDelta = new Vector2(panelRect.sizeDelta.x, targetHeight);
+
+            var layoutElement = panelRect.GetComponent<LayoutElement>();
+            if (layoutElement != null && layoutElement.preferredHeight > 0f)
+            {
+                layoutElement.preferredHeight = targetHeight;
+            }
+
+            if (bottomContent != null)
+            {
+                LayoutRebuilder.ForceRebuildLayoutImmediate(bottomContent);
+            }
+            LayoutRebuilder.ForceRebuildLayoutImmediate(panelRect);
         }
 
         private static void SetToggleLabel(Toggle toggle, string text)
