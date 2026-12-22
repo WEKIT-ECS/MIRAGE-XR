@@ -1,12 +1,13 @@
+using System;
 using UnityEngine;
 
 namespace MirageXR
 {
     public class DateTimePickerSpatialView : DateTimePickerView
     {
-        protected override void EnsureUiBuilt()
+        public override void Initialization(Action<PopupBase> onClose, params object[] args)
         {
-            base.EnsureUiBuilt();
+            base.Initialization(onClose, args);
             transform.localScale = Vector3.one;
         }
     }

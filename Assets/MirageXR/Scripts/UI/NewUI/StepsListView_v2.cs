@@ -46,14 +46,13 @@ public class StepsListView_v2 : BaseView
     [Header("Training Date, Invite & Share")]
     [SerializeField] private DateTimePickerView _dateTimePickerPrefab;
     [SerializeField] private ActivitySharePopupView _activitySharePopupPrefab;
+    [SerializeField] private Button _btnShareActivityHeader;
     private TMP_Text _txtTrainingDate;
     private Button _btnEditTrainingDate;
     private TMP_InputField _inputInvitationCode;
     private Button _btnCopyInviteCode;
     private Button _btnShareActivity;
     private bool _trainingUiInitialized;
-    private static DateTimePickerView _generatedDateTimePickerPrefab;
-    private static ActivitySharePopupView _generatedActivitySharePrefab;
     [SerializeField] private TMP_Dropdown _dropdownGrantType;
     [SerializeField] private TMP_InputField _inputFieldGranteeId;
     [SerializeField] private TMP_Dropdown _dropdownGrantPrivileges;
@@ -221,6 +220,10 @@ public class StepsListView_v2 : BaseView
         if (_btnCloseActivity != null)
         {
             _btnCloseActivity.onClick.AddListener(OnCloseActivityPressed);
+        }
+        if (_btnShareActivityHeader != null)
+        {
+            _btnShareActivityHeader.onClick.AddListener(OnShareActivityButtonPressed);
         }
 
         /*LearningExperienceEngine.EventManager.OnStartActivity += OnActivityStarted;
@@ -740,11 +743,21 @@ public class StepsListView_v2 : BaseView
         }
         var insertIndex = descSlot != null ? descSlot.GetSiblingIndex() + 1 : content.childCount;
 
+        var sourceInputImage = _inputFieldActivityDescription != null ? _inputFieldActivityDescription.GetComponent<Image>() : null;
+        var sourceFont = _inputFieldActivityDescription?.textComponent != null ? _inputFieldActivityDescription.textComponent.font : null;
+        var sourceBtnImage = _btnStartActivity != null ? _btnStartActivity.GetComponent<Image>() : null;
+
         // Training Date row
         var dateRow = new GameObject("TrainingDateRow", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(HorizontalLayoutGroup), typeof(LayoutElement));
         dateRow.transform.SetParent(content, false);
         dateRow.transform.SetSiblingIndex(insertIndex++);
-        dateRow.GetComponent<Image>().color = new Color(0.18f, 0.18f, 0.22f, 0.9f);
+        var dateRowImg = dateRow.GetComponent<Image>();
+        if (sourceInputImage != null && sourceInputImage.sprite != null)
+        {
+            dateRowImg.sprite = sourceInputImage.sprite;
+            dateRowImg.type = sourceInputImage.type;
+        }
+        dateRowImg.color = new Color(0.16f, 0.16f, 0.2f, 0.92f);
         dateRow.GetComponent<LayoutElement>().preferredHeight = 76f;
         var dateHlg = dateRow.GetComponent<HorizontalLayoutGroup>();
         dateHlg.padding = new RectOffset(20, 20, 10, 10);
@@ -756,19 +769,28 @@ public class StepsListView_v2 : BaseView
         dateHlg.childForceExpandHeight = false;
 
         var dateLabel = CreateSimpleText("TrainingDateLabel", dateRow.transform, "Training Date:", 24f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, Color.white);
+        if (sourceFont != null) dateLabel.font = sourceFont;
         dateLabel.gameObject.AddComponent<LayoutElement>().preferredWidth = 190f;
 
         _txtTrainingDate = CreateSimpleText("TrainingDateValue", dateRow.transform, "Not scheduled", 24f, FontStyles.Normal, TextAlignmentOptions.MidlineLeft, new Color(0.88f, 0.88f, 0.94f, 1f));
+        if (sourceFont != null) _txtTrainingDate.font = sourceFont;
         _txtTrainingDate.gameObject.AddComponent<LayoutElement>().flexibleWidth = 1f;
 
-        _btnEditTrainingDate = CreateSimpleButton("EditTrainingDateButton", dateRow.transform, "Set", 120f, 54f, new Color(0.41f, 0.45f, 0.96f, 1f), 22f);
+        _btnEditTrainingDate = CreateSimpleButton("EditTrainingDateButton", dateRow.transform, "Set", 120f, 54f, new Color(0.494f, 0.290f, 0.753f, 1f), 22f);
+        ApplyRoundedButtonStyle(_btnEditTrainingDate, sourceBtnImage, sourceFont);
         _btnEditTrainingDate.onClick.AddListener(OnTrainingDateButtonPressed);
 
         // Invitation Code row
         var codeRow = new GameObject("InvitationCodeRow", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(HorizontalLayoutGroup), typeof(LayoutElement));
         codeRow.transform.SetParent(content, false);
         codeRow.transform.SetSiblingIndex(insertIndex++);
-        codeRow.GetComponent<Image>().color = new Color(0.18f, 0.18f, 0.22f, 0.9f);
+        var codeRowImg = codeRow.GetComponent<Image>();
+        if (sourceInputImage != null && sourceInputImage.sprite != null)
+        {
+            codeRowImg.sprite = sourceInputImage.sprite;
+            codeRowImg.type = sourceInputImage.type;
+        }
+        codeRowImg.color = new Color(0.16f, 0.16f, 0.2f, 0.92f);
         codeRow.GetComponent<LayoutElement>().preferredHeight = 76f;
         var codeHlg = codeRow.GetComponent<HorizontalLayoutGroup>();
         codeHlg.padding = new RectOffset(20, 20, 10, 10);
@@ -780,14 +802,27 @@ public class StepsListView_v2 : BaseView
         codeHlg.childForceExpandHeight = false;
 
         var codeLabel = CreateSimpleText("InviteCodeLabel", codeRow.transform, "Invite Code:", 24f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, Color.white);
+        if (sourceFont != null) codeLabel.font = sourceFont;
         codeLabel.gameObject.AddComponent<LayoutElement>().preferredWidth = 190f;
 
         _inputInvitationCode = CreateSimpleInputField("InviteCodeInput", codeRow.transform, "6-CHAR", 26f);
+        if (sourceInputImage != null && sourceInputImage.sprite != null)
+        {
+            var inpImg = _inputInvitationCode.GetComponent<Image>();
+            inpImg.sprite = sourceInputImage.sprite;
+            inpImg.type = sourceInputImage.type;
+        }
+        if (sourceFont != null)
+        {
+            if (_inputInvitationCode.textComponent != null) _inputInvitationCode.textComponent.font = sourceFont;
+            if (_inputInvitationCode.placeholder is TMP_Text phTmp) phTmp.font = sourceFont;
+        }
         _inputInvitationCode.characterLimit = 6;
         _inputInvitationCode.gameObject.AddComponent<LayoutElement>().flexibleWidth = 1f;
         _inputInvitationCode.onEndEdit.AddListener(OnInvitationCodeEndEdit);
 
         _btnCopyInviteCode = CreateSimpleButton("CopyInviteCodeButton", codeRow.transform, "Copy", 110f, 54f, new Color(0.30f, 0.30f, 0.36f, 1f), 22f);
+        ApplyRoundedButtonStyle(_btnCopyInviteCode, sourceBtnImage, sourceFont);
         _btnCopyInviteCode.onClick.AddListener(() =>
         {
             var code = activityManager?.EnsureInvitationCode() ?? string.Empty;
@@ -797,8 +832,25 @@ public class StepsListView_v2 : BaseView
 
         // Share Activity Invite button row
         _btnShareActivity = CreateSimpleButton("ShareActivityButton", content, "Share Invite (WhatsApp / Email Calendar)", 0f, 72f, new Color(0.494f, 0.290f, 0.753f, 1f), 24f);
+        ApplyRoundedButtonStyle(_btnShareActivity, sourceBtnImage, sourceFont);
         _btnShareActivity.transform.SetSiblingIndex(insertIndex);
         _btnShareActivity.onClick.AddListener(OnShareActivityButtonPressed);
+    }
+
+    private static void ApplyRoundedButtonStyle(Button button, Image sourceImage, TMP_FontAsset sourceFont)
+    {
+        if (button == null) return;
+        var img = button.GetComponent<Image>();
+        if (img != null && sourceImage != null && sourceImage.sprite != null)
+        {
+            img.sprite = sourceImage.sprite;
+            img.type = sourceImage.type;
+        }
+        var label = button.GetComponentInChildren<TMP_Text>(true);
+        if (label != null && sourceFont != null)
+        {
+            label.font = sourceFont;
+        }
     }
 
     private void UpdateTrainingDateAndInviteFields(bool isEditor, bool canUpdate)
@@ -836,21 +888,14 @@ public class StepsListView_v2 : BaseView
             return;
         }
 
-        var prefab = _dateTimePickerPrefab;
-        if (prefab == null)
+        if (_dateTimePickerPrefab == null)
         {
-            if (_generatedDateTimePickerPrefab == null)
-            {
-                var go = new GameObject("DateTimePicker_v2", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(DateTimePickerView));
-                DontDestroyOnLoad(go);
-                go.SetActive(false);
-                _generatedDateTimePickerPrefab = go.GetComponent<DateTimePickerView>();
-            }
-            prefab = _generatedDateTimePickerPrefab;
+            Debug.LogError("[StepsListView_v2] _dateTimePickerPrefab is not assigned.");
+            return;
         }
 
         PopupsViewer.Instance.Show(
-            prefab,
+            _dateTimePickerPrefab,
             (Action<DateTime?>)(selectedUtc =>
             {
                 activityManager.SetActivityTrainingDate(selectedUtc);
@@ -874,22 +919,15 @@ public class StepsListView_v2 : BaseView
             return;
         }
 
-        var code = activityManager.EnsureInvitationCode();
-        var prefab = _activitySharePopupPrefab;
-        if (prefab == null)
+        if (_activitySharePopupPrefab == null)
         {
-            if (_generatedActivitySharePrefab == null)
-            {
-                var go = new GameObject("ActivitySharePopup_v2", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(ActivitySharePopupView));
-                DontDestroyOnLoad(go);
-                go.SetActive(false);
-                _generatedActivitySharePrefab = go.GetComponent<ActivitySharePopupView>();
-            }
-            prefab = _generatedActivitySharePrefab;
+            Debug.LogError("[StepsListView_v2] _activitySharePopupPrefab is not assigned.");
+            return;
         }
 
+        var code = activityManager.EnsureInvitationCode();
         PopupsViewer.Instance.Show(
-            prefab,
+            _activitySharePopupPrefab,
             _activity.Id,
             _activity.Name,
             _activity.Description,

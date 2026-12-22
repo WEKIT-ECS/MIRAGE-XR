@@ -681,7 +681,7 @@ namespace MirageXR
         public void SetActionOnButtonShareClick(UnityAction action)
         {
             _onShareClick = action;
-            EnsureShareButton();
+            FindButtonShare();
             _buttonShare?.SafeSetListener(action);
         }
 
@@ -706,34 +706,21 @@ namespace MirageXR
             }
         }
 
-        private void EnsureShareButton()
+        private void FindButtonShare()
         {
-            if (_buttonShare != null || _buttonCollaborativeSession == null)
+            if (_buttonShare != null)
             {
                 return;
             }
 
-            var clone = Instantiate(_buttonCollaborativeSession.gameObject, _buttonCollaborativeSession.transform.parent);
-            clone.name = "Button_Round_Simple_Spatial_Share";
-            var rt = clone.GetComponent<RectTransform>();
-            var collabRt = _buttonCollaborativeSession.GetComponent<RectTransform>();
-            if (rt != null && collabRt != null)
+            foreach (var button in GetComponentsInChildren<Button>(true))
             {
-                rt.anchorMin = collabRt.anchorMin;
-                rt.anchorMax = collabRt.anchorMax;
-                rt.pivot = collabRt.pivot;
-                rt.sizeDelta = collabRt.sizeDelta;
-                var refX = _buttonSettings != null ? _buttonSettings.GetComponent<RectTransform>().anchoredPosition.x : collabRt.anchoredPosition.x;
-                rt.anchoredPosition = new Vector2(refX - 53.4f, collabRt.anchoredPosition.y);
+                if (button.name == "Button_Round_Simple_Spatial_Share")
+                {
+                    _buttonShare = button;
+                    return;
+                }
             }
-
-            _buttonShare = clone.GetComponent<Button>();
-            var labelTmp = clone.GetComponentInChildren<TMP_Text>(true);
-            if (labelTmp != null)
-            {
-                labelTmp.text = "↗";
-            }
-            _buttonShare?.SafeSetListener(_onShareClick);
         }
 
         private void EnsureTrainingDateRow()
@@ -755,13 +742,23 @@ namespace MirageXR
                 descSlot = descSlot.parent;
             }
 
+            var sourceBg = inputFieldActivityDescription.GetComponent<Image>();
+            var sourceFont = inputFieldActivityDescription.textComponent != null ? inputFieldActivityDescription.textComponent.font : null;
+            var sourceBtnImg = _buttonStartActivity != null ? _buttonStartActivity.GetComponent<Image>() : sourceBg;
+
             var row = new GameObject("TrainingDateRow", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(HorizontalLayoutGroup), typeof(LayoutElement));
             row.transform.SetParent(content, false);
             if (descSlot != null)
             {
                 row.transform.SetSiblingIndex(descSlot.GetSiblingIndex() + 1);
             }
-            row.GetComponent<Image>().color = new Color(0.18f, 0.18f, 0.22f, 0.85f);
+            var rowImg = row.GetComponent<Image>();
+            if (sourceBg != null && sourceBg.sprite != null)
+            {
+                rowImg.sprite = sourceBg.sprite;
+                rowImg.type = sourceBg.type;
+            }
+            rowImg.color = new Color(0.16f, 0.153f, 0.153f, 0.96f);
             var rowLe = row.GetComponent<LayoutElement>();
             rowLe.preferredHeight = 46f;
             var hlg = row.GetComponent<HorizontalLayoutGroup>();
@@ -776,19 +773,21 @@ namespace MirageXR
             var lblObj = new GameObject("TrainingDateLabel", typeof(RectTransform), typeof(CanvasRenderer), typeof(TextMeshProUGUI), typeof(LayoutElement));
             lblObj.transform.SetParent(row.transform, false);
             var lbl = lblObj.GetComponent<TextMeshProUGUI>();
+            if (sourceFont != null) lbl.font = sourceFont;
             lbl.text = "Date:";
-            lbl.fontSize = 18f;
+            lbl.fontSize = 16f;
             lbl.fontStyle = FontStyles.Bold;
             lbl.color = Color.white;
             lbl.alignment = TextAlignmentOptions.MidlineLeft;
-            lblObj.GetComponent<LayoutElement>().preferredWidth = 60f;
-            lblObj.GetComponent<RectTransform>().sizeDelta = new Vector2(60f, 32f);
+            lblObj.GetComponent<LayoutElement>().preferredWidth = 56f;
+            lblObj.GetComponent<RectTransform>().sizeDelta = new Vector2(56f, 32f);
 
             var valObj = new GameObject("TrainingDateValue", typeof(RectTransform), typeof(CanvasRenderer), typeof(TextMeshProUGUI), typeof(LayoutElement));
             valObj.transform.SetParent(row.transform, false);
             _txtTrainingDate = valObj.GetComponent<TextMeshProUGUI>();
+            if (sourceFont != null) _txtTrainingDate.font = sourceFont;
             _txtTrainingDate.text = "Not scheduled";
-            _txtTrainingDate.fontSize = 17f;
+            _txtTrainingDate.fontSize = 15f;
             _txtTrainingDate.color = new Color(0.88f, 0.88f, 0.94f, 1f);
             _txtTrainingDate.alignment = TextAlignmentOptions.MidlineLeft;
             var valLe = valObj.GetComponent<LayoutElement>();
@@ -798,9 +797,14 @@ namespace MirageXR
             var btnObj = new GameObject("EditTrainingDateButton", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button), typeof(LayoutElement));
             btnObj.transform.SetParent(row.transform, false);
             var btnImg = btnObj.GetComponent<Image>();
-            btnImg.color = new Color(0.41f, 0.45f, 0.96f, 1f);
+            if (sourceBtnImg != null && sourceBtnImg.sprite != null)
+            {
+                btnImg.sprite = sourceBtnImg.sprite;
+                btnImg.type = sourceBtnImg.type;
+            }
+            btnImg.color = new Color(0.361f, 0.427f, 0.941f, 1f);
             var btnLe = btnObj.GetComponent<LayoutElement>();
-            btnLe.preferredWidth = 84f;
+            btnLe.preferredWidth = 78f;
             btnLe.preferredHeight = 32f;
             _btnEditTrainingDate = btnObj.GetComponent<Button>();
             _btnEditTrainingDate.targetGraphic = btnImg;
@@ -808,8 +812,9 @@ namespace MirageXR
             var btnTxtObj = new GameObject("Label", typeof(RectTransform), typeof(CanvasRenderer), typeof(TextMeshProUGUI));
             btnTxtObj.transform.SetParent(btnObj.transform, false);
             var btnTxt = btnTxtObj.GetComponent<TextMeshProUGUI>();
+            if (sourceFont != null) btnTxt.font = sourceFont;
             btnTxt.text = "Set";
-            btnTxt.fontSize = 16f;
+            btnTxt.fontSize = 15f;
             btnTxt.fontStyle = FontStyles.Bold;
             btnTxt.alignment = TextAlignmentOptions.Center;
             btnTxt.color = Color.white;

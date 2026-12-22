@@ -14,6 +14,13 @@ namespace MirageXR
         [SerializeField] private Button _btnNextMonth;
         [SerializeField] private TMP_Text _txtMonthYear;
         [SerializeField] private Transform _dayGridContainer;
+        [SerializeField] private Button _dayButtonTemplate;
+        [SerializeField] private Color _selectedDayColor = new Color(0.494f, 0.290f, 0.753f, 1f);
+        [SerializeField] private Color _currentMonthDayColor = new Color(0.24f, 0.24f, 0.29f, 1f);
+        [SerializeField] private Color _otherMonthDayColor = new Color(0.18f, 0.18f, 0.21f, 0.55f);
+        [SerializeField] private Color _selectedDayTextColor = Color.white;
+        [SerializeField] private Color _currentMonthTextColor = new Color(0.95f, 0.95f, 0.98f, 1f);
+        [SerializeField] private Color _otherMonthTextColor = new Color(0.55f, 0.55f, 0.62f, 1f);
         [SerializeField] private TMP_Text _txtHour;
         [SerializeField] private TMP_Text _txtMinute;
         [SerializeField] private Button _btnHourMinus;
@@ -35,7 +42,6 @@ namespace MirageXR
         private int _selectedHour;
         private int _selectedMinute;
         private readonly List<Button> _dayButtons = new();
-        private bool _builtRuntimeUi;
 
         protected override bool TryToGetArguments(params object[] args)
         {
@@ -76,7 +82,10 @@ namespace MirageXR
         {
             base.Initialization(onClose, args);
 
-            EnsureUiBuilt();
+            if (_dayButtonTemplate != null)
+            {
+                _dayButtonTemplate.gameObject.SetActive(false);
+            }
 
             _btnClose?.onClick.AddListener(Close);
             _btnPrevMonth?.onClick.AddListener(OnPrevMonth);
@@ -89,105 +98,6 @@ namespace MirageXR
             _btnApply?.onClick.AddListener(OnApplyClicked);
 
             RefreshView();
-        }
-
-        protected virtual void EnsureUiBuilt()
-        {
-            if (_builtRuntimeUi || (_dayGridContainer != null && _txtMonthYear != null && _btnApply != null))
-            {
-                return;
-            }
-
-            _builtRuntimeUi = true;
-
-            var rt = GetComponent<RectTransform>() ?? gameObject.AddComponent<RectTransform>();
-            rt.anchorMin = new Vector2(0.5f, 0.5f);
-            rt.anchorMax = new Vector2(0.5f, 0.5f);
-            rt.sizeDelta = new Vector2(760f, 940f);
-
-            var bg = GetComponent<Image>() ?? gameObject.AddComponent<Image>();
-            bg.color = new Color(0.16f, 0.16f, 0.19f, 0.98f);
-
-            var vlg = GetComponent<VerticalLayoutGroup>() ?? gameObject.AddComponent<VerticalLayoutGroup>();
-            vlg.padding = new RectOffset(28, 28, 28, 28);
-            vlg.spacing = 16f;
-            vlg.childControlWidth = true;
-            vlg.childControlHeight = false;
-            vlg.childForceExpandWidth = true;
-            vlg.childForceExpandHeight = false;
-
-            // Header
-            var header = CreateHorizontalRow("Header", transform, 64f, 12f);
-            var title = CreateText("Title", header.transform, "Training Date & Time", 30f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, Color.white);
-            title.gameObject.AddComponent<LayoutElement>().flexibleWidth = 1f;
-            _btnClose = CreateButton("CloseButton", header.transform, "X", new Vector2(60f, 60f), new Color(0.32f, 0.32f, 0.36f, 1f), 26f);
-
-            // Month navigation
-            var monthRow = CreateHorizontalRow("MonthRow", transform, 58f, 12f);
-            _btnPrevMonth = CreateButton("PrevMonth", monthRow.transform, "<", new Vector2(72f, 54f), new Color(0.28f, 0.28f, 0.34f, 1f), 28f);
-            _txtMonthYear = CreateText("MonthYear", monthRow.transform, "", 26f, FontStyles.Bold, TextAlignmentOptions.Center, Color.white);
-            _txtMonthYear.gameObject.AddComponent<LayoutElement>().flexibleWidth = 1f;
-            _btnNextMonth = CreateButton("NextMonth", monthRow.transform, ">", new Vector2(72f, 54f), new Color(0.28f, 0.28f, 0.34f, 1f), 28f);
-
-            // Weekday header
-            var weekdaysObj = new GameObject("Weekdays", typeof(RectTransform), typeof(GridLayoutGroup));
-            weekdaysObj.transform.SetParent(transform, false);
-            weekdaysObj.GetComponent<RectTransform>().sizeDelta = new Vector2(0f, 40f);
-            var wdGrid = weekdaysObj.GetComponent<GridLayoutGroup>();
-            wdGrid.constraint = GridLayoutGroup.Constraint.FixedColumnCount;
-            wdGrid.constraintCount = 7;
-            wdGrid.cellSize = new Vector2(96f, 36f);
-            wdGrid.spacing = new Vector2(4f, 4f);
-            wdGrid.childAlignment = TextAnchor.MiddleCenter;
-            foreach (var d in DayHeaders)
-            {
-                CreateText(d, weekdaysObj.transform, d, 20f, FontStyles.Bold, TextAlignmentOptions.Center, new Color(0.75f, 0.75f, 0.82f, 1f));
-            }
-
-            // Day grid
-            var gridObj = new GameObject("DayGrid", typeof(RectTransform), typeof(GridLayoutGroup));
-            gridObj.transform.SetParent(transform, false);
-            gridObj.GetComponent<RectTransform>().sizeDelta = new Vector2(0f, 420f);
-            var grid = gridObj.GetComponent<GridLayoutGroup>();
-            grid.constraint = GridLayoutGroup.Constraint.FixedColumnCount;
-            grid.constraintCount = 7;
-            grid.cellSize = new Vector2(96f, 64f);
-            grid.spacing = new Vector2(4f, 4f);
-            grid.childAlignment = TextAnchor.MiddleCenter;
-            _dayGridContainer = gridObj.transform;
-
-            // Time row
-            var timeRow = CreateHorizontalRow("TimeRow", transform, 70f, 12f);
-            var timeLabel = CreateText("TimeLabel", timeRow.transform, "Time:", 24f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, Color.white);
-            timeLabel.gameObject.AddComponent<LayoutElement>().preferredWidth = 100f;
-            _btnHourMinus = CreateButton("HourMinus", timeRow.transform, "-", new Vector2(64f, 58f), new Color(0.28f, 0.28f, 0.34f, 1f), 28f);
-            _txtHour = CreateText("HourText", timeRow.transform, "12", 28f, FontStyles.Bold, TextAlignmentOptions.Center, Color.white);
-            _txtHour.gameObject.AddComponent<LayoutElement>().preferredWidth = 72f;
-            _btnHourPlus = CreateButton("HourPlus", timeRow.transform, "+", new Vector2(64f, 58f), new Color(0.28f, 0.28f, 0.34f, 1f), 28f);
-            var colon = CreateText("Colon", timeRow.transform, ":", 28f, FontStyles.Bold, TextAlignmentOptions.Center, Color.white);
-            colon.gameObject.AddComponent<LayoutElement>().preferredWidth = 24f;
-            _btnMinuteMinus = CreateButton("MinuteMinus", timeRow.transform, "-", new Vector2(64f, 58f), new Color(0.28f, 0.28f, 0.34f, 1f), 28f);
-            _txtMinute = CreateText("MinuteText", timeRow.transform, "00", 28f, FontStyles.Bold, TextAlignmentOptions.Center, Color.white);
-            _txtMinute.gameObject.AddComponent<LayoutElement>().preferredWidth = 72f;
-            _btnMinutePlus = CreateButton("MinutePlus", timeRow.transform, "+", new Vector2(64f, 58f), new Color(0.28f, 0.28f, 0.34f, 1f), 28f);
-
-            // Warning banner (Photon CCU overlap)
-            var warnObj = new GameObject("OverlapWarning", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(LayoutElement));
-            warnObj.transform.SetParent(transform, false);
-            warnObj.GetComponent<RectTransform>().sizeDelta = new Vector2(0f, 64f);
-            warnObj.GetComponent<Image>().color = new Color(0.55f, 0.38f, 0.08f, 0.92f);
-            warnObj.GetComponent<LayoutElement>().preferredHeight = 64f;
-            _txtWarning = CreateText("WarningText", warnObj.transform, "", 20f, FontStyles.Normal, TextAlignmentOptions.Center, new Color(1f, 0.95f, 0.8f, 1f));
-            StretchFull(_txtWarning.rectTransform, 10f);
-            _warningBanner = warnObj;
-
-            // Footer
-            var footer = CreateHorizontalRow("Footer", transform, 74f, 16f);
-            _btnClear = CreateButton("ClearButton", footer.transform, "Clear", new Vector2(180f, 66f), new Color(0.45f, 0.22f, 0.24f, 1f), 24f);
-            var spacer = new GameObject("Spacer", typeof(RectTransform), typeof(LayoutElement));
-            spacer.transform.SetParent(footer.transform, false);
-            spacer.GetComponent<LayoutElement>().flexibleWidth = 1f;
-            _btnApply = CreateButton("ApplyButton", footer.transform, "Apply", new Vector2(220f, 66f), new Color(0.41f, 0.45f, 0.96f, 1f), 26f);
         }
 
         private void OnPrevMonth()
@@ -265,12 +175,14 @@ namespace MirageXR
                     .ToString("MMMM yyyy", CultureInfo.InvariantCulture);
             }
 
-            if (_dayGridContainer != null)
+            if (_dayGridContainer != null && _dayButtonTemplate != null)
             {
                 var days = CalendarDateHelper.GetMonthGridDays(_displayYear, _displayMonth);
                 while (_dayButtons.Count < days.Length)
                 {
-                    var btn = CreateButton($"Day_{_dayButtons.Count}", _dayGridContainer, "", new Vector2(96f, 64f), new Color(0.24f, 0.24f, 0.28f, 1f), 22f);
+                    var btn = Instantiate(_dayButtonTemplate, _dayGridContainer);
+                    btn.name = $"Day_{_dayButtons.Count}";
+                    btn.gameObject.SetActive(true);
                     _dayButtons.Add(btn);
                 }
 
@@ -281,21 +193,21 @@ namespace MirageXR
                     var isCurrentMonth = day.Month == _displayMonth;
                     var isSelected = day.Date == _selectedDateLocal.Date;
 
-                    var label = btn.GetComponentInChildren<TMP_Text>();
+                    var label = btn.GetComponentInChildren<TMP_Text>(true);
                     if (label != null)
                     {
                         label.text = day.Day.ToString(CultureInfo.InvariantCulture);
                         label.color = isSelected
-                            ? Color.white
-                            : (isCurrentMonth ? new Color(0.95f, 0.95f, 0.98f, 1f) : new Color(0.5f, 0.5f, 0.56f, 1f));
+                            ? _selectedDayTextColor
+                            : (isCurrentMonth ? _currentMonthTextColor : _otherMonthTextColor);
                     }
 
                     var img = btn.GetComponent<Image>();
                     if (img != null)
                     {
                         img.color = isSelected
-                            ? new Color(0.494f, 0.290f, 0.753f, 1f)
-                            : (isCurrentMonth ? new Color(0.24f, 0.24f, 0.29f, 1f) : new Color(0.18f, 0.18f, 0.21f, 0.6f));
+                            ? _selectedDayColor
+                            : (isCurrentMonth ? _currentMonthDayColor : _otherMonthDayColor);
                     }
 
                     var captured = day;
@@ -331,7 +243,15 @@ namespace MirageXR
             var overlaps = CalendarDateHelper.FindOverlappingActivities(proposedUtc, _excludeActivityId, cached);
             if (_warningBanner != null)
             {
-                _warningBanner.SetActive(overlaps.Count > 0);
+                var shouldShow = overlaps.Count > 0;
+                if (_warningBanner.activeSelf != shouldShow)
+                {
+                    _warningBanner.SetActive(shouldShow);
+                    if (transform is RectTransform rootRect)
+                    {
+                        LayoutRebuilder.ForceRebuildLayoutImmediate(rootRect);
+                    }
+                }
             }
             if (_txtWarning != null && overlaps.Count > 0)
             {
@@ -339,61 +259,6 @@ namespace MirageXR
                     ? $"Slot overlap warning: '{overlaps[0].Name}' is scheduled within ±60 min (Photon CCU)."
                     : $"Slot overlap warning: {overlaps.Count} trainings scheduled within ±60 min (Photon CCU).";
             }
-        }
-
-        private static GameObject CreateHorizontalRow(string name, Transform parent, float height, float spacing)
-        {
-            var go = new GameObject(name, typeof(RectTransform), typeof(HorizontalLayoutGroup), typeof(LayoutElement));
-            go.transform.SetParent(parent, false);
-            go.GetComponent<RectTransform>().sizeDelta = new Vector2(0f, height);
-            go.GetComponent<LayoutElement>().preferredHeight = height;
-            var hlg = go.GetComponent<HorizontalLayoutGroup>();
-            hlg.spacing = spacing;
-            hlg.childAlignment = TextAnchor.MiddleLeft;
-            hlg.childControlWidth = false;
-            hlg.childControlHeight = false;
-            hlg.childForceExpandWidth = false;
-            hlg.childForceExpandHeight = false;
-            return go;
-        }
-
-        private static TMP_Text CreateText(string name, Transform parent, string text, float size, FontStyles style, TextAlignmentOptions alignment, Color color)
-        {
-            var go = new GameObject(name, typeof(RectTransform), typeof(CanvasRenderer), typeof(TextMeshProUGUI));
-            go.transform.SetParent(parent, false);
-            var tmp = go.GetComponent<TextMeshProUGUI>();
-            tmp.text = text;
-            tmp.fontSize = size;
-            tmp.fontStyle = style;
-            tmp.alignment = alignment;
-            tmp.color = color;
-            tmp.raycastTarget = false;
-            return tmp;
-        }
-
-        private static Button CreateButton(string name, Transform parent, string label, Vector2 size, Color bgColor, float fontSize)
-        {
-            var go = new GameObject(name, typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button), typeof(LayoutElement));
-            go.transform.SetParent(parent, false);
-            go.GetComponent<RectTransform>().sizeDelta = size;
-            var le = go.GetComponent<LayoutElement>();
-            le.preferredWidth = size.x;
-            le.preferredHeight = size.y;
-            var img = go.GetComponent<Image>();
-            img.color = bgColor;
-            var btn = go.GetComponent<Button>();
-            btn.targetGraphic = img;
-            var txt = CreateText("Label", go.transform, label, fontSize, FontStyles.Bold, TextAlignmentOptions.Center, Color.white);
-            StretchFull(txt.rectTransform, 4f);
-            return btn;
-        }
-
-        private static void StretchFull(RectTransform rt, float padding)
-        {
-            rt.anchorMin = Vector2.zero;
-            rt.anchorMax = Vector2.one;
-            rt.offsetMin = new Vector2(padding, padding);
-            rt.offsetMax = new Vector2(-padding, -padding);
         }
     }
 }

@@ -140,21 +140,57 @@ namespace Tests
         [Test]
         public void PopupPrefabs_ExistAndReferenceExpectedScripts()
         {
-            var expected = new (string Path, string ScriptGuid)[]
+            var expected = new (string Path, string ScriptGuid, string[] RequiredFields)[]
             {
-                ("Assets/MirageXR/Design/MobileUI/Prefabs/DateTimePicker_v2.prefab", "389122ccb11245af8e3f296cef7d85b6"),
-                ("Assets/MirageXR/Design/MobileUI/Prefabs/ActivitySharePopup_v2.prefab", "bb3723b55c2540a6828902842a4292cf"),
-                ("Assets/MirageXR/Prefabs/SpatialScreens/Popups/DateTimePicker_Spatial.prefab", "852a2b4b832f4aaa9ee1b2e352575447"),
-                ("Assets/MirageXR/Prefabs/SpatialScreens/Popups/ActivitySharePopup_Spatial.prefab", "6b6eba83837f4236b7eb1fd2d7ff5e0b"),
+                (
+                    "Assets/MirageXR/Design/MobileUI/Prefabs/DateTimePicker_v2.prefab",
+                    "389122ccb11245af8e3f296cef7d85b6",
+                    new[] { "_btnClose", "_dayGridContainer", "_dayButtonTemplate", "_btnApply", "_btnClear" }
+                ),
+                (
+                    "Assets/MirageXR/Design/MobileUI/Prefabs/ActivitySharePopup_v2.prefab",
+                    "bb3723b55c2540a6828902842a4292cf",
+                    new[] { "_btnClose", "_imgQrCode", "_inputRecipientEmail", "_btnShareWhatsApp", "_btnSendEmailInvite", "_btnCopyInviteCode" }
+                ),
+                (
+                    "Assets/MirageXR/Prefabs/SpatialScreens/Popups/DateTimePicker_Spatial.prefab",
+                    "852a2b4b832f4aaa9ee1b2e352575447",
+                    new[] { "_btnClose", "_dayGridContainer", "_dayButtonTemplate", "_btnApply", "_btnClear" }
+                ),
+                (
+                    "Assets/MirageXR/Prefabs/SpatialScreens/Popups/ActivitySharePopup_Spatial.prefab",
+                    "6b6eba83837f4236b7eb1fd2d7ff5e0b",
+                    new[] { "_btnClose", "_imgQrCode", "_inputRecipientEmail", "_btnShareWhatsApp", "_btnSendEmailInvite", "_btnCopyInviteCode" }
+                ),
             };
 
-            foreach (var (path, scriptGuid) in expected)
+            foreach (var (path, scriptGuid, requiredFields) in expected)
             {
                 Assert.IsTrue(File.Exists(path), $"Missing prefab: {path}");
                 Assert.IsTrue(File.Exists(path + ".meta"), $"Missing prefab meta: {path}.meta");
                 var content = File.ReadAllText(path);
                 StringAssert.Contains(scriptGuid, content, $"Prefab {path} does not reference expected script GUID {scriptGuid}");
+                foreach (var field in requiredFields)
+                {
+                    StringAssert.DoesNotContain($"{field}: {{fileID: 0}}", content, $"Prefab {path} has unassigned field {field}");
+                }
             }
+
+            // Verify Icon_share.png is used on both Spatial and Mobile share header buttons.
+            StringAssert.Contains("65e93fedf2bfab8429c72d5cdb57d7c7", File.ReadAllText("Assets/MirageXR/Utility.UiKit/Prefabs/UI_KIT_Spatial/Screens/NewActivityScreen_Spatial.prefab"));
+            StringAssert.Contains("65e93fedf2bfab8429c72d5cdb57d7c7", File.ReadAllText("Assets/MirageXR/Design/MobileUI/Prefabs/Steps.prefab"));
+
+            // Verify host prefabs wire the 4 real popup prefabs.
+            var viewSpatial = File.ReadAllText("Assets/MirageXR/Prefabs/ViewSpatial.prefab");
+            StringAssert.Contains("a055387268b9465bb9e172c3ddac99f4", viewSpatial);
+            StringAssert.Contains("28d717cff03842b1b90e78e8b004e693", viewSpatial);
+            var stepsPrefab = File.ReadAllText("Assets/MirageXR/Design/MobileUI/Prefabs/Steps.prefab");
+            StringAssert.Contains("4e67e348ae08481597ce249941552b3e", stepsPrefab);
+            StringAssert.Contains("1b6a54a2eb9c43a2a54fc14f4ab62d10", stepsPrefab);
+
+            // Verify procedural fallback UI builders were removed.
+            StringAssert.DoesNotContain("EnsureUiBuilt", File.ReadAllText("Assets/MirageXR/Scripts/UI/NewUI/ActivitySharePopupView.cs"));
+            StringAssert.DoesNotContain("EnsureUiBuilt", File.ReadAllText("Assets/MirageXR/Scripts/UI/NewUI/DateTimePickerView.cs"));
         }
     }
 }
