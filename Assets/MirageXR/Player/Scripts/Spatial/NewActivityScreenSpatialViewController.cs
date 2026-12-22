@@ -28,6 +28,8 @@ namespace MirageXR  //TODO: add Spatial namespace
             View.SetActionOnButtonCloseClick(OnButtonCloseClicked);
             View.SetActionOnButtonSettingsClick(OnButtonSettingsClicked);
             View.SetActionOnButtonCollaborativeSessionClick(OnButtonCollaborativeSessionClicked);
+            View.SetActionOnButtonShareClick(OnButtonShareClicked);
+            View.SetActionOnTrainingDateClick(OnButtonTrainingDateClicked);
             View.SetActionOnButtonAddNewStepClick(OnButtonAddNewStepClicked);
             View.SetActionOnButtonNextStepClick(OnButtonNextStepClicked);
             View.SetActionOnButtonPreviousStepClick(OnButtonPreviousStepClicked);
@@ -448,6 +450,7 @@ namespace MirageXR  //TODO: add Spatial namespace
             View.SetInputFieldActivityNameTextInteractable(value && canUpdate);
             View.SetInputFieldActivityTagsInteractable(value && canUpdate);
             View.SetInputFieldActivityDescriptionInteractable(value && canUpdate);
+            View.SetTrainingDateDisplay(CalendarDateHelper.FormatTrainingDateShort(_activity?.TrainingDate), value && canUpdate);
             View.SetPanelAddNewStepActive(value && canUpdate);
             View.SetDropdownVisibilityInteractable(value && canShare);
 
@@ -636,6 +639,7 @@ namespace MirageXR  //TODO: add Spatial namespace
             View.SetInputFieldActivityNameTextInteractable(isEditor && canUpdate);
             View.SetInputFieldActivityTagsInteractable(isEditor && canUpdate);
             View.SetInputFieldActivityDescriptionInteractable(isEditor && canUpdate);
+            View.SetTrainingDateDisplay(CalendarDateHelper.FormatTrainingDateShort(_activity?.TrainingDate), isEditor && canUpdate);
             View.SetPanelAddNewStepActive(isEditor && canUpdate);
 
             int pubIndex = string.Equals(_activity.PublicationStatus, "published", StringComparison.OrdinalIgnoreCase) ? 1 : 0;
@@ -836,6 +840,39 @@ namespace MirageXR  //TODO: add Spatial namespace
 
         private void OnButtonSettingsClicked()
         {
+        }
+
+        private void OnButtonTrainingDateClicked()
+        {
+            if (_activity == null)
+            {
+                return;
+            }
+
+            MenuManager.Instance.ShowDateTimePickerView(
+                selectedUtc =>
+                {
+                    RootObject.Instance.LEE.ActivityManager.SetActivityTrainingDate(selectedUtc);
+                    View.SetTrainingDateDisplay(CalendarDateHelper.FormatTrainingDateShort(selectedUtc), CanUpdate() && RootObject.Instance.LEE.ActivityManager.IsEditorMode);
+                },
+                _activity.TrainingDate,
+                _activity.Id);
+        }
+
+        private void OnButtonShareClicked()
+        {
+            if (_activity == null)
+            {
+                return;
+            }
+
+            var code = RootObject.Instance.LEE.ActivityManager.EnsureInvitationCode();
+            MenuManager.Instance.ShowActivitySharePopupView(
+                _activity.Id,
+                _activity.Name,
+                _activity.Description,
+                code,
+                _activity.TrainingDate);
         }
 
         private void UpdateEditToggleState()

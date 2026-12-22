@@ -25,6 +25,8 @@ namespace MirageXR
 
         [SerializeField] private CollaborativeSessionPanelView _collabSessionPanel;
         [SerializeField] private CollaborativeSessionSettingsView _collabSessionSettingsPanel;
+        [SerializeField] private DateTimePickerSpatialView _dateTimePickerSpatialViewPrefab;
+        [SerializeField] private ActivitySharePopupSpatialView _activitySharePopupSpatialViewPrefab;
         [SerializeField] private RoomScanSettingsSpatialView _roomScanSettingsSpatialViewPrefab;
         [SerializeField] private RoomScanRepositionSpatialView _roomScanRepositionSpatialViewPrefab;
         [SerializeField] private RoomScanGallerySpatialView _roomScanGallerySpatialViewPrefab;
@@ -88,6 +90,47 @@ namespace MirageXR
         public void ShowCollaborativeSessionSettingsPanelView()
         {
             PopupsViewer.Instance.Show(_collabSessionSettingsPanel);
+        }
+
+        private static DateTimePickerSpatialView _generatedDateTimePickerPrefab;
+        private static ActivitySharePopupSpatialView _generatedActivitySharePrefab;
+
+        public void ShowDateTimePickerView(Action<DateTime?> onSelected, DateTime? initialUtc, Guid excludeActivityId)
+        {
+            if (_dateTimePickerSpatialViewPrefab != null)
+            {
+                PopupsViewer.Instance.Show(_dateTimePickerSpatialViewPrefab, onSelected, initialUtc, excludeActivityId);
+                return;
+            }
+
+            if (_generatedDateTimePickerPrefab == null)
+            {
+                var go = new GameObject("DateTimePicker_Spatial", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(DateTimePickerSpatialView));
+                DontDestroyOnLoad(go);
+                go.SetActive(false);
+                _generatedDateTimePickerPrefab = go.GetComponent<DateTimePickerSpatialView>();
+            }
+
+            PopupsViewer.Instance.Show(_generatedDateTimePickerPrefab, onSelected, initialUtc, excludeActivityId);
+        }
+
+        public void ShowActivitySharePopupView(Guid activityId, string title, string description, string inviteCode, DateTime? trainingDate)
+        {
+            if (_activitySharePopupSpatialViewPrefab != null)
+            {
+                PopupsViewer.Instance.Show(_activitySharePopupSpatialViewPrefab, activityId, title, description, inviteCode, trainingDate);
+                return;
+            }
+
+            if (_generatedActivitySharePrefab == null)
+            {
+                var go = new GameObject("ActivitySharePopup_Spatial", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(ActivitySharePopupSpatialView));
+                DontDestroyOnLoad(go);
+                go.SetActive(false);
+                _generatedActivitySharePrefab = go.GetComponent<ActivitySharePopupSpatialView>();
+            }
+
+            PopupsViewer.Instance.Show(_generatedActivitySharePrefab, activityId, title, description, inviteCode, trainingDate);
         }
 
         private QRCodeScannerSpatialView _activeQRCodeScannerView;

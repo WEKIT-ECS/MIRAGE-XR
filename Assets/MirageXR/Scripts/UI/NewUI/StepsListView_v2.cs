@@ -43,6 +43,17 @@ public class StepsListView_v2 : BaseView
     [Header("Grants")]
     [SerializeField] private Transform _grantsContainer;
     [SerializeField] private GameObject _panelAddGrant;
+    [Header("Training Date, Invite & Share")]
+    [SerializeField] private DateTimePickerView _dateTimePickerPrefab;
+    [SerializeField] private ActivitySharePopupView _activitySharePopupPrefab;
+    private TMP_Text _txtTrainingDate;
+    private Button _btnEditTrainingDate;
+    private TMP_InputField _inputInvitationCode;
+    private Button _btnCopyInviteCode;
+    private Button _btnShareActivity;
+    private bool _trainingUiInitialized;
+    private static DateTimePickerView _generatedDateTimePickerPrefab;
+    private static ActivitySharePopupView _generatedActivitySharePrefab;
     [SerializeField] private TMP_Dropdown _dropdownGrantType;
     [SerializeField] private TMP_InputField _inputFieldGranteeId;
     [SerializeField] private TMP_Dropdown _dropdownGrantPrivileges;
@@ -196,6 +207,7 @@ public class StepsListView_v2 : BaseView
         _btnMarkerLess.onClick.AddListener(ShowMarkerLessCalibrationView);
         _btnShareImageMarker.onClick.AddListener(ShareCalibrationImage);
         InitDigitalTwinCalibrationButtons();
+        EnsureTrainingDateInviteAndShareUi();
 
         _toggleSteps.onValueChanged.AddListener(OnToggleStepValueChanged);
         _toggleInfo.onValueChanged.AddListener(OnToggleInfoValueChanged);
@@ -673,6 +685,7 @@ public class StepsListView_v2 : BaseView
             }
 
             UpdateGrantsView();
+            UpdateTrainingDateAndInviteFields(isEditor, canUpdate);
 
             SetThumbnailPanelVisible(isEditor);
 
@@ -700,6 +713,255 @@ public class StepsListView_v2 : BaseView
 
             LoadThumbnail();
         }
+    }
+
+    private void EnsureTrainingDateInviteAndShareUi()
+    {
+        if (_trainingUiInitialized || _inputFieldActivityDescription == null)
+        {
+            return;
+        }
+
+        _trainingUiInitialized = true;
+        var content = _info != null ? _info.GetComponentInChildren<ScrollRect>(true)?.content : null;
+        if (content == null)
+        {
+            content = _inputFieldActivityDescription.transform.parent;
+        }
+        if (content == null)
+        {
+            return;
+        }
+
+        Transform descSlot = _inputFieldActivityDescription.transform;
+        while (descSlot != null && descSlot.parent != content)
+        {
+            descSlot = descSlot.parent;
+        }
+        var insertIndex = descSlot != null ? descSlot.GetSiblingIndex() + 1 : content.childCount;
+
+        // Training Date row
+        var dateRow = new GameObject("TrainingDateRow", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(HorizontalLayoutGroup), typeof(LayoutElement));
+        dateRow.transform.SetParent(content, false);
+        dateRow.transform.SetSiblingIndex(insertIndex++);
+        dateRow.GetComponent<Image>().color = new Color(0.18f, 0.18f, 0.22f, 0.9f);
+        dateRow.GetComponent<LayoutElement>().preferredHeight = 76f;
+        var dateHlg = dateRow.GetComponent<HorizontalLayoutGroup>();
+        dateHlg.padding = new RectOffset(20, 20, 10, 10);
+        dateHlg.spacing = 12f;
+        dateHlg.childAlignment = TextAnchor.MiddleLeft;
+        dateHlg.childControlWidth = false;
+        dateHlg.childControlHeight = true;
+        dateHlg.childForceExpandWidth = false;
+        dateHlg.childForceExpandHeight = false;
+
+        var dateLabel = CreateSimpleText("TrainingDateLabel", dateRow.transform, "Training Date:", 24f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, Color.white);
+        dateLabel.gameObject.AddComponent<LayoutElement>().preferredWidth = 190f;
+
+        _txtTrainingDate = CreateSimpleText("TrainingDateValue", dateRow.transform, "Not scheduled", 24f, FontStyles.Normal, TextAlignmentOptions.MidlineLeft, new Color(0.88f, 0.88f, 0.94f, 1f));
+        _txtTrainingDate.gameObject.AddComponent<LayoutElement>().flexibleWidth = 1f;
+
+        _btnEditTrainingDate = CreateSimpleButton("EditTrainingDateButton", dateRow.transform, "Set", 120f, 54f, new Color(0.41f, 0.45f, 0.96f, 1f), 22f);
+        _btnEditTrainingDate.onClick.AddListener(OnTrainingDateButtonPressed);
+
+        // Invitation Code row
+        var codeRow = new GameObject("InvitationCodeRow", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(HorizontalLayoutGroup), typeof(LayoutElement));
+        codeRow.transform.SetParent(content, false);
+        codeRow.transform.SetSiblingIndex(insertIndex++);
+        codeRow.GetComponent<Image>().color = new Color(0.18f, 0.18f, 0.22f, 0.9f);
+        codeRow.GetComponent<LayoutElement>().preferredHeight = 76f;
+        var codeHlg = codeRow.GetComponent<HorizontalLayoutGroup>();
+        codeHlg.padding = new RectOffset(20, 20, 10, 10);
+        codeHlg.spacing = 12f;
+        codeHlg.childAlignment = TextAnchor.MiddleLeft;
+        codeHlg.childControlWidth = false;
+        codeHlg.childControlHeight = true;
+        codeHlg.childForceExpandWidth = false;
+        codeHlg.childForceExpandHeight = false;
+
+        var codeLabel = CreateSimpleText("InviteCodeLabel", codeRow.transform, "Invite Code:", 24f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, Color.white);
+        codeLabel.gameObject.AddComponent<LayoutElement>().preferredWidth = 190f;
+
+        _inputInvitationCode = CreateSimpleInputField("InviteCodeInput", codeRow.transform, "6-CHAR", 26f);
+        _inputInvitationCode.characterLimit = 6;
+        _inputInvitationCode.gameObject.AddComponent<LayoutElement>().flexibleWidth = 1f;
+        _inputInvitationCode.onEndEdit.AddListener(OnInvitationCodeEndEdit);
+
+        _btnCopyInviteCode = CreateSimpleButton("CopyInviteCodeButton", codeRow.transform, "Copy", 110f, 54f, new Color(0.30f, 0.30f, 0.36f, 1f), 22f);
+        _btnCopyInviteCode.onClick.AddListener(() =>
+        {
+            var code = activityManager?.EnsureInvitationCode() ?? string.Empty;
+            GUIUtility.systemCopyBuffer = code;
+            Toast.Instance?.Show($"Copied invite code: {code}");
+        });
+
+        // Share Activity Invite button row
+        _btnShareActivity = CreateSimpleButton("ShareActivityButton", content, "Share Invite (WhatsApp / Email Calendar)", 0f, 72f, new Color(0.494f, 0.290f, 0.753f, 1f), 24f);
+        _btnShareActivity.transform.SetSiblingIndex(insertIndex);
+        _btnShareActivity.onClick.AddListener(OnShareActivityButtonPressed);
+    }
+
+    private void UpdateTrainingDateAndInviteFields(bool isEditor, bool canUpdate)
+    {
+        EnsureTrainingDateInviteAndShareUi();
+        if (_activity == null)
+        {
+            return;
+        }
+
+        if (_txtTrainingDate != null)
+        {
+            var formatted = CalendarDateHelper.FormatTrainingDateShort(_activity.TrainingDate);
+            _txtTrainingDate.text = string.IsNullOrEmpty(formatted) ? "Not scheduled" : formatted;
+        }
+
+        if (_btnEditTrainingDate != null)
+        {
+            _btnEditTrainingDate.gameObject.SetActive(isEditor && canUpdate);
+            _btnEditTrainingDate.interactable = isEditor && canUpdate;
+        }
+
+        if (_inputInvitationCode != null)
+        {
+            var code = activityManager.EnsureInvitationCode();
+            _inputInvitationCode.SetTextWithoutNotify(code ?? string.Empty);
+            _inputInvitationCode.interactable = isEditor && canUpdate;
+        }
+    }
+
+    private void OnTrainingDateButtonPressed()
+    {
+        if (_activity == null)
+        {
+            return;
+        }
+
+        var prefab = _dateTimePickerPrefab;
+        if (prefab == null)
+        {
+            if (_generatedDateTimePickerPrefab == null)
+            {
+                var go = new GameObject("DateTimePicker_v2", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(DateTimePickerView));
+                DontDestroyOnLoad(go);
+                go.SetActive(false);
+                _generatedDateTimePickerPrefab = go.GetComponent<DateTimePickerView>();
+            }
+            prefab = _generatedDateTimePickerPrefab;
+        }
+
+        PopupsViewer.Instance.Show(
+            prefab,
+            (Action<DateTime?>)(selectedUtc =>
+            {
+                activityManager.SetActivityTrainingDate(selectedUtc);
+                UpdateTrainingDateAndInviteFields(activityManager.IsEditorMode, CanUpdate());
+            }),
+            _activity.TrainingDate,
+            _activity.Id);
+    }
+
+    private void OnInvitationCodeEndEdit(string rawCode)
+    {
+        var normalized = string.IsNullOrWhiteSpace(rawCode) ? string.Empty : rawCode.Trim().ToUpperInvariant();
+        _inputInvitationCode?.SetTextWithoutNotify(normalized);
+        activityManager?.SetActivityInvitationCode(normalized);
+    }
+
+    private void OnShareActivityButtonPressed()
+    {
+        if (_activity == null)
+        {
+            return;
+        }
+
+        var code = activityManager.EnsureInvitationCode();
+        var prefab = _activitySharePopupPrefab;
+        if (prefab == null)
+        {
+            if (_generatedActivitySharePrefab == null)
+            {
+                var go = new GameObject("ActivitySharePopup_v2", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(ActivitySharePopupView));
+                DontDestroyOnLoad(go);
+                go.SetActive(false);
+                _generatedActivitySharePrefab = go.GetComponent<ActivitySharePopupView>();
+            }
+            prefab = _generatedActivitySharePrefab;
+        }
+
+        PopupsViewer.Instance.Show(
+            prefab,
+            _activity.Id,
+            _activity.Name,
+            _activity.Description,
+            code,
+            _activity.TrainingDate);
+    }
+
+    private static TMP_Text CreateSimpleText(string name, Transform parent, string text, float fontSize, FontStyles style, TextAlignmentOptions alignment, Color color)
+    {
+        var go = new GameObject(name, typeof(RectTransform), typeof(CanvasRenderer), typeof(TextMeshProUGUI));
+        go.transform.SetParent(parent, false);
+        var tmp = go.GetComponent<TextMeshProUGUI>();
+        tmp.text = text;
+        tmp.fontSize = fontSize;
+        tmp.fontStyle = style;
+        tmp.alignment = alignment;
+        tmp.color = color;
+        tmp.raycastTarget = false;
+        return tmp;
+    }
+
+    private static Button CreateSimpleButton(string name, Transform parent, string label, float width, float height, Color bgColor, float fontSize)
+    {
+        var go = new GameObject(name, typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button), typeof(LayoutElement));
+        go.transform.SetParent(parent, false);
+        var le = go.GetComponent<LayoutElement>();
+        if (width > 0f) le.preferredWidth = width;
+        le.preferredHeight = height;
+        var img = go.GetComponent<Image>();
+        img.color = bgColor;
+        var btn = go.GetComponent<Button>();
+        btn.targetGraphic = img;
+        var txt = CreateSimpleText("Label", go.transform, label, fontSize, FontStyles.Bold, TextAlignmentOptions.Center, Color.white);
+        var rt = txt.rectTransform;
+        rt.anchorMin = Vector2.zero;
+        rt.anchorMax = Vector2.one;
+        rt.offsetMin = new Vector2(8f, 4f);
+        rt.offsetMax = new Vector2(-8f, -4f);
+        return btn;
+    }
+
+    private static TMP_InputField CreateSimpleInputField(string name, Transform parent, string placeholderText, float fontSize)
+    {
+        var go = new GameObject(name, typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(TMP_InputField));
+        go.transform.SetParent(parent, false);
+        go.GetComponent<Image>().color = new Color(0.11f, 0.11f, 0.14f, 1f);
+
+        var textArea = new GameObject("TextArea", typeof(RectTransform), typeof(RectMask2D));
+        textArea.transform.SetParent(go.transform, false);
+        var taRt = textArea.GetComponent<RectTransform>();
+        taRt.anchorMin = Vector2.zero;
+        taRt.anchorMax = Vector2.one;
+        taRt.offsetMin = new Vector2(12f, 4f);
+        taRt.offsetMax = new Vector2(-12f, -4f);
+
+        var ph = CreateSimpleText("Placeholder", textArea.transform, placeholderText, fontSize, FontStyles.Italic, TextAlignmentOptions.MidlineLeft, new Color(0.55f, 0.55f, 0.62f, 1f));
+        ph.rectTransform.anchorMin = Vector2.zero;
+        ph.rectTransform.anchorMax = Vector2.one;
+        ph.rectTransform.offsetMin = Vector2.zero;
+        ph.rectTransform.offsetMax = Vector2.zero;
+
+        var txt = CreateSimpleText("Text", textArea.transform, "", fontSize, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, Color.white);
+        txt.rectTransform.anchorMin = Vector2.zero;
+        txt.rectTransform.anchorMax = Vector2.one;
+        txt.rectTransform.offsetMin = Vector2.zero;
+        txt.rectTransform.offsetMax = Vector2.zero;
+
+        var input = go.GetComponent<TMP_InputField>();
+        input.textViewport = taRt;
+        input.textComponent = txt;
+        input.placeholder = ph;
+        return input;
     }
 
     private void OnActivityTagsEndEdit(string text)
@@ -1523,7 +1785,7 @@ public class StepsListView_v2 : BaseView
 
         var filePath = Path.Combine(Application.temporaryCachePath, CALIBRATION_IMAGE_FILE_NAME);
         File.WriteAllBytes(filePath, brandManager.CalibrationMarkerPdf.bytes);
-        new NativeShare().AddFile(filePath).Share();
+        RootObject.Instance.LEE.SharingManager.ShareFileAsync(filePath).Forget();
     }
 
     private void ShowImageTargetCalibrationView()

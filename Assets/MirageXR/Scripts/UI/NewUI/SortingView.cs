@@ -17,6 +17,7 @@ public class SortingView : PopupBase
     [SerializeField] private Toggle _toggleByRelevance;
     [SerializeField] private Toggle _toggleGroupByTags;
 
+    private Toggle _toggleByTrainingDate;
     private ActivityListView_v2 _parentView;
     private int _baseBottomPadding = -1;
 
@@ -34,11 +35,18 @@ public class SortingView : PopupBase
         if (_toggleByDate != null && _toggleByRelevance != null)
         {
             var sortGroup = _toggleByDate.group ?? _toggleByRelevance.group;
+            EnsureTrainingDateToggle(sortGroup);
+            SetToggleLabel(_toggleByDate, "By creation date");
+
             if (sortGroup != null)
             {
                 sortGroup.allowSwitchOff = false;
                 _toggleByDate.group = sortGroup;
                 _toggleByRelevance.group = sortGroup;
+                if (_toggleByTrainingDate != null)
+                {
+                    _toggleByTrainingDate.group = sortGroup;
+                }
             }
         }
 
@@ -49,6 +57,10 @@ public class SortingView : PopupBase
         _toggleMyActivities.onValueChanged.AddListener(ShowMyActivities);
         _toggleByDate.onValueChanged.AddListener(SortByDate);
         _toggleByRelevance.onValueChanged.AddListener(SortByRelevance);
+        if (_toggleByTrainingDate != null)
+        {
+            _toggleByTrainingDate.onValueChanged.AddListener(SortByTrainingDate);
+        }
 
         _toggleSmallCards.onValueChanged.AddListener(ShowSmallCard);
         _toggleBigCards.onValueChanged.AddListener(ShowBigCard);
@@ -128,13 +140,20 @@ public class SortingView : PopupBase
 
         switch (LearningExperienceEngine.UserSettings.currentSortby)
         {
+            case LearningExperienceEngine.UserSettings.SortBy.TRAINING_DATE:
+                _toggleByTrainingDate?.SetIsOnWithoutNotify(true);
+                _toggleByDate.SetIsOnWithoutNotify(false);
+                _toggleByRelevance.SetIsOnWithoutNotify(false);
+                break;
             case LearningExperienceEngine.UserSettings.SortBy.DATE:
                 _toggleByDate.SetIsOnWithoutNotify(true);
                 _toggleByRelevance.SetIsOnWithoutNotify(false);
+                _toggleByTrainingDate?.SetIsOnWithoutNotify(false);
                 break;
             case LearningExperienceEngine.UserSettings.SortBy.RELEVEANCE:
                 _toggleByRelevance.SetIsOnWithoutNotify(true);
                 _toggleByDate.SetIsOnWithoutNotify(false);
+                _toggleByTrainingDate?.SetIsOnWithoutNotify(false);
                 break;
         }
 
@@ -226,6 +245,20 @@ public class SortingView : PopupBase
         {
             LearningExperienceEngine.UserSettings.currentSortby = LearningExperienceEngine.UserSettings.SortBy.DATE;
             _toggleByRelevance.SetIsOnWithoutNotify(false);
+            _toggleByTrainingDate?.SetIsOnWithoutNotify(false);
+
+            _parentView.OnSortByChanged();
+            Close();
+        }
+    }
+
+    private void SortByTrainingDate(bool value)
+    {
+        if (value)
+        {
+            LearningExperienceEngine.UserSettings.currentSortby = LearningExperienceEngine.UserSettings.SortBy.TRAINING_DATE;
+            _toggleByDate.SetIsOnWithoutNotify(false);
+            _toggleByRelevance.SetIsOnWithoutNotify(false);
 
             _parentView.OnSortByChanged();
             Close();
@@ -238,9 +271,40 @@ public class SortingView : PopupBase
         {
             LearningExperienceEngine.UserSettings.currentSortby = LearningExperienceEngine.UserSettings.SortBy.RELEVEANCE;
             _toggleByDate.SetIsOnWithoutNotify(false);
+            _toggleByTrainingDate?.SetIsOnWithoutNotify(false);
 
             _parentView.OnSortByChanged();
             Close();
+        }
+    }
+
+    private void EnsureTrainingDateToggle(ToggleGroup sortGroup)
+    {
+        if (_toggleByTrainingDate != null || _toggleByDate == null)
+        {
+            return;
+        }
+
+        var parent = _toggleByDate.transform.parent;
+        var clone = Instantiate(_toggleByDate.gameObject, parent);
+        clone.name = "ByTrainingDate";
+        clone.transform.SetSiblingIndex(_toggleByDate.transform.GetSiblingIndex());
+        _toggleByTrainingDate = clone.GetComponent<Toggle>();
+        if (_toggleByTrainingDate != null)
+        {
+            _toggleByTrainingDate.onValueChanged.RemoveAllListeners();
+            _toggleByTrainingDate.group = sortGroup;
+            SetToggleLabel(_toggleByTrainingDate, "By training date");
+        }
+    }
+
+    private static void SetToggleLabel(Toggle toggle, string text)
+    {
+        if (toggle == null) return;
+        var tmp = toggle.GetComponentInChildren<TMP_Text>(true);
+        if (tmp != null)
+        {
+            tmp.text = text;
         }
     }
 }

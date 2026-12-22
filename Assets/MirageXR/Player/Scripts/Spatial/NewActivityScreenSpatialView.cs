@@ -15,6 +15,7 @@ namespace MirageXR
         [SerializeField] private Button _buttonClose;
         [SerializeField] private Button _buttonSettings;
         [SerializeField] private Button _buttonCollaborativeSession;
+        [SerializeField] private Button _buttonShare;
         [SerializeField] private Button _buttonAddNewStep;
         [SerializeField] private Button _buttonThumbnail;
         [SerializeField] private Button _buttonDeleteThumbnail;
@@ -670,6 +671,155 @@ namespace MirageXR
             {
                 _buttonReposition.interactable = value;
             }
+        }
+
+        private TMP_Text _txtTrainingDate;
+        private Button _btnEditTrainingDate;
+        private UnityAction _onTrainingDateClick;
+        private UnityAction _onShareClick;
+
+        public void SetActionOnButtonShareClick(UnityAction action)
+        {
+            _onShareClick = action;
+            EnsureShareButton();
+            _buttonShare?.SafeSetListener(action);
+        }
+
+        public void SetActionOnTrainingDateClick(UnityAction action)
+        {
+            _onTrainingDateClick = action;
+            EnsureTrainingDateRow();
+            _btnEditTrainingDate?.SafeSetListener(action);
+        }
+
+        public void SetTrainingDateDisplay(string formattedDate, bool editable)
+        {
+            EnsureTrainingDateRow();
+            if (_txtTrainingDate != null)
+            {
+                _txtTrainingDate.text = string.IsNullOrEmpty(formattedDate) ? "Not scheduled" : formattedDate;
+            }
+            if (_btnEditTrainingDate != null)
+            {
+                _btnEditTrainingDate.gameObject.SetActive(editable);
+                _btnEditTrainingDate.interactable = editable;
+            }
+        }
+
+        private void EnsureShareButton()
+        {
+            if (_buttonShare != null || _buttonCollaborativeSession == null)
+            {
+                return;
+            }
+
+            var clone = Instantiate(_buttonCollaborativeSession.gameObject, _buttonCollaborativeSession.transform.parent);
+            clone.name = "Button_Round_Simple_Spatial_Share";
+            var rt = clone.GetComponent<RectTransform>();
+            var collabRt = _buttonCollaborativeSession.GetComponent<RectTransform>();
+            if (rt != null && collabRt != null)
+            {
+                rt.anchorMin = collabRt.anchorMin;
+                rt.anchorMax = collabRt.anchorMax;
+                rt.pivot = collabRt.pivot;
+                rt.sizeDelta = collabRt.sizeDelta;
+                var refX = _buttonSettings != null ? _buttonSettings.GetComponent<RectTransform>().anchoredPosition.x : collabRt.anchoredPosition.x;
+                rt.anchoredPosition = new Vector2(refX - 53.4f, collabRt.anchoredPosition.y);
+            }
+
+            _buttonShare = clone.GetComponent<Button>();
+            var labelTmp = clone.GetComponentInChildren<TMP_Text>(true);
+            if (labelTmp != null)
+            {
+                labelTmp.text = "↗";
+            }
+            _buttonShare?.SafeSetListener(_onShareClick);
+        }
+
+        private void EnsureTrainingDateRow()
+        {
+            if (_txtTrainingDate != null || inputFieldActivityDescription == null)
+            {
+                return;
+            }
+
+            var content = InfoScrollRect != null ? InfoScrollRect.content : inputFieldActivityDescription.transform.parent;
+            if (content == null)
+            {
+                return;
+            }
+
+            Transform descSlot = inputFieldActivityDescription.transform;
+            while (descSlot != null && descSlot.parent != content)
+            {
+                descSlot = descSlot.parent;
+            }
+
+            var row = new GameObject("TrainingDateRow", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(HorizontalLayoutGroup), typeof(LayoutElement));
+            row.transform.SetParent(content, false);
+            if (descSlot != null)
+            {
+                row.transform.SetSiblingIndex(descSlot.GetSiblingIndex() + 1);
+            }
+            row.GetComponent<Image>().color = new Color(0.18f, 0.18f, 0.22f, 0.85f);
+            var rowLe = row.GetComponent<LayoutElement>();
+            rowLe.preferredHeight = 46f;
+            var hlg = row.GetComponent<HorizontalLayoutGroup>();
+            hlg.padding = new RectOffset(14, 14, 6, 6);
+            hlg.spacing = 10f;
+            hlg.childAlignment = TextAnchor.MiddleLeft;
+            hlg.childControlWidth = false;
+            hlg.childControlHeight = false;
+            hlg.childForceExpandWidth = false;
+            hlg.childForceExpandHeight = false;
+
+            var lblObj = new GameObject("TrainingDateLabel", typeof(RectTransform), typeof(CanvasRenderer), typeof(TextMeshProUGUI), typeof(LayoutElement));
+            lblObj.transform.SetParent(row.transform, false);
+            var lbl = lblObj.GetComponent<TextMeshProUGUI>();
+            lbl.text = "Date:";
+            lbl.fontSize = 18f;
+            lbl.fontStyle = FontStyles.Bold;
+            lbl.color = Color.white;
+            lbl.alignment = TextAlignmentOptions.MidlineLeft;
+            lblObj.GetComponent<LayoutElement>().preferredWidth = 60f;
+            lblObj.GetComponent<RectTransform>().sizeDelta = new Vector2(60f, 32f);
+
+            var valObj = new GameObject("TrainingDateValue", typeof(RectTransform), typeof(CanvasRenderer), typeof(TextMeshProUGUI), typeof(LayoutElement));
+            valObj.transform.SetParent(row.transform, false);
+            _txtTrainingDate = valObj.GetComponent<TextMeshProUGUI>();
+            _txtTrainingDate.text = "Not scheduled";
+            _txtTrainingDate.fontSize = 17f;
+            _txtTrainingDate.color = new Color(0.88f, 0.88f, 0.94f, 1f);
+            _txtTrainingDate.alignment = TextAlignmentOptions.MidlineLeft;
+            var valLe = valObj.GetComponent<LayoutElement>();
+            valLe.flexibleWidth = 1f;
+            valLe.preferredHeight = 32f;
+
+            var btnObj = new GameObject("EditTrainingDateButton", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button), typeof(LayoutElement));
+            btnObj.transform.SetParent(row.transform, false);
+            var btnImg = btnObj.GetComponent<Image>();
+            btnImg.color = new Color(0.41f, 0.45f, 0.96f, 1f);
+            var btnLe = btnObj.GetComponent<LayoutElement>();
+            btnLe.preferredWidth = 84f;
+            btnLe.preferredHeight = 32f;
+            _btnEditTrainingDate = btnObj.GetComponent<Button>();
+            _btnEditTrainingDate.targetGraphic = btnImg;
+
+            var btnTxtObj = new GameObject("Label", typeof(RectTransform), typeof(CanvasRenderer), typeof(TextMeshProUGUI));
+            btnTxtObj.transform.SetParent(btnObj.transform, false);
+            var btnTxt = btnTxtObj.GetComponent<TextMeshProUGUI>();
+            btnTxt.text = "Set";
+            btnTxt.fontSize = 16f;
+            btnTxt.fontStyle = FontStyles.Bold;
+            btnTxt.alignment = TextAlignmentOptions.Center;
+            btnTxt.color = Color.white;
+            var btnTxtRt = btnTxt.rectTransform;
+            btnTxtRt.anchorMin = Vector2.zero;
+            btnTxtRt.anchorMax = Vector2.one;
+            btnTxtRt.offsetMin = Vector2.zero;
+            btnTxtRt.offsetMax = Vector2.zero;
+
+            _btnEditTrainingDate.SafeSetListener(_onTrainingDateClick);
         }
     }
 }

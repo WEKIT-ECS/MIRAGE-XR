@@ -69,6 +69,31 @@ namespace MirageXR
 			set => roomName = value;
 		}
 
+		public void SetSessionProperty(string key, string value)
+		{
+			if (string.IsNullOrEmpty(key))
+			{
+				return;
+			}
+
+			additionalSessionProperties ??= new List<StringSessionProperty>();
+			for (var i = 0; i < additionalSessionProperties.Count; i++)
+			{
+				if (additionalSessionProperties[i].propertyName == key)
+				{
+					additionalSessionProperties[i] = new StringSessionProperty { propertyName = key, value = value ?? string.Empty };
+					return;
+				}
+			}
+
+			additionalSessionProperties.Add(new StringSessionProperty { propertyName = key, value = value ?? string.Empty });
+		}
+
+		public void ClearAdditionalSessionProperties()
+		{
+			additionalSessionProperties?.Clear();
+		}
+
 		// Dictionary of spawned user prefabs, to store them on the server for host topology, and destroy them on disconnection (for shared topology, use Network Objects's "Destroy When State Authority Leaves" option)
 		private readonly Dictionary<PlayerRef, NetworkObject> _spawnedUsers = new();
 

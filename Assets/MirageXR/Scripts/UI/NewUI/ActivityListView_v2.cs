@@ -121,34 +121,39 @@ public class ActivityListView_v2 : BaseView
         }
 
         IOrderedEnumerable<Activity> ordered;
+        var sortBy = LearningExperienceEngine.UserSettings.currentSortby;
         if (LearningExperienceEngine.UserSettings.groupByTags)
         {
             ordered = activities
                 .OrderBy(a => HasPrimaryTag(a) ? 0 : 1)
                 .ThenBy(a => GetPrimaryTag(a), StringComparer.OrdinalIgnoreCase);
 
-            if (LearningExperienceEngine.UserSettings.currentSortby == LearningExperienceEngine.UserSettings.SortBy.RELEVEANCE)
+            if (sortBy == LearningExperienceEngine.UserSettings.SortBy.TRAINING_DATE)
+            {
+                ordered = ordered
+                    .ThenBy(a => a.TrainingDate.HasValue ? 0 : 1)
+                    .ThenByDescending(a => a.TrainingDate ?? DateTime.MinValue)
+                    .ThenByDescending(a => a.CreationDate);
+            }
+            else if (sortBy == LearningExperienceEngine.UserSettings.SortBy.RELEVEANCE)
             {
                 ordered = ordered
                     .ThenByDescending(ActivityListItem_v2.IsCurrentUserAssigned)
                     .ThenByDescending(ActivityListItem_v2.IsCurrentUserAuthor)
-                    .ThenByDescending(a => a.CreationDate);
+                    .ThenByDescending(a => a.TrainingDate ?? a.CreationDate);
             }
             else
             {
                 ordered = ordered.ThenByDescending(a => a.CreationDate);
             }
         }
-        else if (LearningExperienceEngine.UserSettings.currentSortby == LearningExperienceEngine.UserSettings.SortBy.RELEVEANCE)
-        {
-            ordered = activities
-                .OrderByDescending(ActivityListItem_v2.IsCurrentUserAssigned)
-                .ThenByDescending(ActivityListItem_v2.IsCurrentUserAuthor)
-                .ThenByDescending(a => a.CreationDate);
-        }
         else
         {
-            ordered = activities.OrderByDescending(a => a.CreationDate);
+            ordered = CalendarDateHelper.SortActivities(
+                activities,
+                sortBy,
+                ActivityListItem_v2.IsCurrentUserAssigned,
+                ActivityListItem_v2.IsCurrentUserAuthor);
         }
 
         var prefab = !LearningExperienceEngine.UserSettings.showBigCards ? _smallItemPrefab : _bigItemPrefab;
@@ -178,9 +183,12 @@ public class ActivityListView_v2 : BaseView
     private void UpdateSortLabel()
     {
         if (_txtSortby == null) return;
-        _txtSortby.text = LearningExperienceEngine.UserSettings.currentSortby == LearningExperienceEngine.UserSettings.SortBy.RELEVEANCE
-            ? "By Relevance"
-            : "By Date";
+        _txtSortby.text = LearningExperienceEngine.UserSettings.currentSortby switch
+        {
+            LearningExperienceEngine.UserSettings.SortBy.TRAINING_DATE => "By Training Date",
+            LearningExperienceEngine.UserSettings.SortBy.RELEVEANCE => "By Relevance",
+            _ => "By Creation Date"
+        };
     }
 
     private void OnTagClicked(string tag)
