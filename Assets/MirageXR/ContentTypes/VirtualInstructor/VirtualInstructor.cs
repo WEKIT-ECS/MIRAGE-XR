@@ -1,6 +1,7 @@
 using System;
 using System.Threading;
 using Cysharp.Threading.Tasks;
+using LearningExperienceEngine;
 using LearningExperienceEngine.DataModel;
 using LearningExperienceEngine.NewDataModel;
 using Newtonsoft.Json;
@@ -141,7 +142,19 @@ namespace MirageXR
 
         public async UniTask<AudioClip> AskVirtualInstructorAudio(AudioClip inputAudio)
         {
+            if (!AudioInputValidator.HasSpeechEnergy(inputAudio))
+            {
+                Debug.LogWarning("[VI] Recorded audio below speech energy threshold; skipping STT/LLM.");
+                return await ConvertTextToSpeech(AudioInputValidator.GetUncaughtInputFallbackMessage());
+            }
+
             var question = await ArtificialIntelligenceManager.ConvertSpeechToTextAsync(inputAudio, InstructorData.SpeechToTextModel.ApiName);
+            if (!AudioInputValidator.HasMeaningfulTranscript(question))
+            {
+                Debug.LogWarning("[VI] Speech to text returned empty or non-meaningful transcript; skipping LLM.");
+                return await ConvertTextToSpeech(AudioInputValidator.GetUncaughtInputFallbackMessage());
+            }
+
             var response = await ArtificialIntelligenceManager.SendMessageToAssistantAsync(InstructorData.LanguageModel.ApiName, question, InstructorData.Prompt, _assistantId, _threadId);
             _lastSpokenText = response;
             var clip = await ArtificialIntelligenceManager.ConvertTextToSpeechAsync(response, InstructorData.TextToSpeechModel.ApiName, InstructorData.VoiceInstruction);
