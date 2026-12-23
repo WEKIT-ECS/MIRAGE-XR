@@ -163,8 +163,46 @@ namespace MirageXR
             gameObject.name = _activity.Name;
             textLabel.text = _activity.Name;
             author.text = _activity.Creator?.Name;
+            UpdateTrainingDateView();
 
             UpdateThumbnailViewAsync().Forget();
+        }
+
+        private TMP_Text _txtTrainingDate;
+
+        private void UpdateTrainingDateView()
+        {
+            var formatted = CalendarDateHelper.FormatTrainingDateShort(_activity?.TrainingDate);
+            if (string.IsNullOrEmpty(formatted))
+            {
+                if (_txtTrainingDate != null)
+                {
+                    _txtTrainingDate.gameObject.SetActive(false);
+                }
+                return;
+            }
+
+            if (_txtTrainingDate == null && textLabel != null && textLabel.transform.parent != null)
+            {
+                var dateObj = new GameObject("TrainingDateText", typeof(RectTransform), typeof(CanvasRenderer), typeof(TextMeshProUGUI));
+                dateObj.transform.SetParent(textLabel.transform.parent, false);
+                dateObj.transform.SetSiblingIndex(textLabel.transform.GetSiblingIndex() + 1);
+                var tmp = dateObj.GetComponent<TextMeshProUGUI>();
+                if (textLabel.font != null) tmp.font = textLabel.font;
+                tmp.fontSize = Mathf.Max(10f, textLabel.fontSize * 0.72f);
+                tmp.color = new Color(0.80f, 0.80f, 0.88f, 1f);
+                tmp.textWrappingMode = TextWrappingModes.NoWrap;
+                tmp.overflowMode = TextOverflowModes.Ellipsis;
+                tmp.alignment = TextAlignmentOptions.MidlineLeft;
+                tmp.raycastTarget = false;
+                _txtTrainingDate = tmp;
+            }
+
+            if (_txtTrainingDate != null)
+            {
+                _txtTrainingDate.text = formatted;
+                _txtTrainingDate.gameObject.SetActive(true);
+            }
         }
 
         private void UpdateTagsView()

@@ -13,6 +13,7 @@ public class SortingView : PopupBase
     [SerializeField] private Toggle _toggleShowAll;
     [SerializeField] private Toggle _toggleMyAssignments;
     [SerializeField] private Toggle _toggleMyActivities;
+    [SerializeField] private Toggle _toggleByScheduledDate;
     [SerializeField] private Toggle _toggleByDate;
     [SerializeField] private Toggle _toggleByRelevance;
     [SerializeField] private Toggle _toggleGroupByTags;
@@ -33,10 +34,23 @@ public class SortingView : PopupBase
 
         if (_toggleByDate != null && _toggleByRelevance != null)
         {
-            var sortGroup = _toggleByDate.group ?? _toggleByRelevance.group;
+            var sortGroup = _toggleByScheduledDate?.group ?? _toggleByDate.group ?? _toggleByRelevance.group;
+            if (_toggleByScheduledDate == null)
+            {
+                EnsureScheduledDateToggle(sortGroup);
+            }
+
+            SetToggleLabel(_toggleByScheduledDate, "By schedule");
+            SetToggleLabel(_toggleByDate, "By creation date");
+            SetToggleLabel(_toggleByRelevance, "By relevance");
+
             if (sortGroup != null)
             {
                 sortGroup.allowSwitchOff = false;
+                if (_toggleByScheduledDate != null)
+                {
+                    _toggleByScheduledDate.group = sortGroup;
+                }
                 _toggleByDate.group = sortGroup;
                 _toggleByRelevance.group = sortGroup;
             }
@@ -47,6 +61,10 @@ public class SortingView : PopupBase
         _toggleShowAll.onValueChanged.AddListener(ShowAll);
         _toggleMyAssignments.onValueChanged.AddListener(ShowMyAssignments);
         _toggleMyActivities.onValueChanged.AddListener(ShowMyActivities);
+        if (_toggleByScheduledDate != null)
+        {
+            _toggleByScheduledDate.onValueChanged.AddListener(SortByScheduledDate);
+        }
         _toggleByDate.onValueChanged.AddListener(SortByDate);
         _toggleByRelevance.onValueChanged.AddListener(SortByRelevance);
 
@@ -128,13 +146,20 @@ public class SortingView : PopupBase
 
         switch (LearningExperienceEngine.UserSettings.currentSortby)
         {
+            case LearningExperienceEngine.UserSettings.SortBy.TRAINING_DATE:
+                _toggleByScheduledDate?.SetIsOnWithoutNotify(true);
+                _toggleByDate.SetIsOnWithoutNotify(false);
+                _toggleByRelevance.SetIsOnWithoutNotify(false);
+                break;
             case LearningExperienceEngine.UserSettings.SortBy.DATE:
                 _toggleByDate.SetIsOnWithoutNotify(true);
                 _toggleByRelevance.SetIsOnWithoutNotify(false);
+                _toggleByScheduledDate?.SetIsOnWithoutNotify(false);
                 break;
             case LearningExperienceEngine.UserSettings.SortBy.RELEVEANCE:
                 _toggleByRelevance.SetIsOnWithoutNotify(true);
                 _toggleByDate.SetIsOnWithoutNotify(false);
+                _toggleByScheduledDate?.SetIsOnWithoutNotify(false);
                 break;
         }
 
@@ -225,6 +250,22 @@ public class SortingView : PopupBase
         if (value)
         {
             LearningExperienceEngine.UserSettings.currentSortby = LearningExperienceEngine.UserSettings.SortBy.DATE;
+            PlayerPrefs.Save();
+            _toggleByRelevance.SetIsOnWithoutNotify(false);
+            _toggleByScheduledDate?.SetIsOnWithoutNotify(false);
+
+            _parentView.OnSortByChanged();
+            Close();
+        }
+    }
+
+    private void SortByScheduledDate(bool value)
+    {
+        if (value)
+        {
+            LearningExperienceEngine.UserSettings.currentSortby = LearningExperienceEngine.UserSettings.SortBy.TRAINING_DATE;
+            PlayerPrefs.Save();
+            _toggleByDate.SetIsOnWithoutNotify(false);
             _toggleByRelevance.SetIsOnWithoutNotify(false);
 
             _parentView.OnSortByChanged();
@@ -237,10 +278,45 @@ public class SortingView : PopupBase
         if (value)
         {
             LearningExperienceEngine.UserSettings.currentSortby = LearningExperienceEngine.UserSettings.SortBy.RELEVEANCE;
+            PlayerPrefs.Save();
             _toggleByDate.SetIsOnWithoutNotify(false);
+            _toggleByScheduledDate?.SetIsOnWithoutNotify(false);
 
             _parentView.OnSortByChanged();
             Close();
+        }
+    }
+
+    private void EnsureScheduledDateToggle(ToggleGroup sortGroup)
+    {
+        if (_toggleByScheduledDate != null || _toggleByDate == null)
+        {
+            return;
+        }
+
+        // RoundCheckbox prefab puts Text (TMP) and Toggle as siblings under the row root.
+        var row = _toggleByDate.transform.parent != null ? _toggleByDate.transform.parent : _toggleByDate.transform;
+        var container = row.parent;
+        var clone = Instantiate(row.gameObject, container);
+        clone.name = "ByScheduledDate";
+        clone.transform.SetSiblingIndex(row.GetSiblingIndex());
+        _toggleByScheduledDate = clone.GetComponentInChildren<Toggle>(true);
+        if (_toggleByScheduledDate != null)
+        {
+            _toggleByScheduledDate.onValueChanged.RemoveAllListeners();
+            _toggleByScheduledDate.group = sortGroup;
+            SetToggleLabel(_toggleByScheduledDate, "By schedule");
+        }
+    }
+
+    private static void SetToggleLabel(Toggle toggle, string text)
+    {
+        if (toggle == null) return;
+        var tmp = toggle.GetComponentInChildren<TMP_Text>(true)
+            ?? (toggle.transform.parent != null ? toggle.transform.parent.GetComponentInChildren<TMP_Text>(true) : null);
+        if (tmp != null)
+        {
+            tmp.text = text;
         }
     }
 }

@@ -3,6 +3,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Cysharp.Threading.Tasks;
 using i5.Toolkit.Core.VerboseLogging;
+using LearningExperienceEngine;
 using LearningExperienceEngine.DataModel;
 using LearningExperienceEngine.NewDataModel;
 using UnityEngine;
@@ -43,6 +44,18 @@ namespace MirageXR.View
         private bool _prevStartConversation;
         private bool _prevLiveVoice;
         private CancellationTokenSource _startConversationCts;
+        private CancellationTokenSource _destroyCts;
+        private bool _isInitializingRest;
+        private UniTaskCompletionSource<bool> _initRestTcs;
+
+        private CancellationToken GetDestroyToken()
+        {
+            if (_destroyCts == null)
+            {
+                _destroyCts = new CancellationTokenSource();
+            }
+            return _destroyCts.Token;
+        }
 
         public bool SupportsRealtimeVoice => InstructorRealtimeVoiceController.SupportsRealtimeVoice(_instructorContent?.ContentData);
         public bool IsRealtimeSessionActive => _realtimeController != null && _realtimeController.IsSessionActive;
@@ -461,14 +474,23 @@ namespace MirageXR.View
             SetWaitingState(true);
             try
             {
-                var message = await ArtificialIntelligenceManager.ConvertSpeechToTextAsync(inputAudio, _instructorContent.ContentData.SpeechToTextModel.ApiName);
-                if (string.IsNullOrWhiteSpace(message))
+                if (!AudioInputValidator.HasSpeechEnergy(inputAudio))
                 {
-                    AppLog.LogWarning("[Instructor] Speech to text returned empty message.");
-                    return null;
+                    AppLog.LogWarning("[Instructor] Recorded audio below speech energy threshold; skipping STT/LLM.");
+                    return await ConvertTextToSpeech(AudioInputValidator.GetUncaughtInputFallbackMessage());
+                }
+
+                var message = await ArtificialIntelligenceManager.ConvertSpeechToTextAsync(inputAudio, _instructorContent.ContentData.SpeechToTextModel.ApiName);
+                if (!AudioInputValidator.HasMeaningfulTranscript(message))
+                {
+                    AppLog.LogWarning("[Instructor] Speech to text returned empty or non-meaningful transcript; skipping LLM.");
+                    return await ConvertTextToSpeech(AudioInputValidator.GetUncaughtInputFallbackMessage());
                 }
                 AppLog.LogDebug($"AI question: '{message}'");
-                await EnsureRestInitializedAsync();
+                if (!await EnsureRestInitializedAsync(notifyUserOnFailure: true))
+                {
+                    return null;
+                }
                 var response = await ArtificialIntelligenceManager.SendMessageToAssistantAsync(_instructorContent.ContentData.LanguageModel.ApiName, message, _instructorContent.ContentData.Prompt, _assistantId, _threadId);
                 if (string.IsNullOrEmpty(response))
                 {
@@ -497,7 +519,10 @@ namespace MirageXR.View
             SetWaitingState(true);
             try
             {
-                await EnsureRestInitializedAsync();
+                if (!await EnsureRestInitializedAsync(notifyUserOnFailure: true))
+                {
+                    return null;
+                }
                 var response = await ArtificialIntelligenceManager.SendMessageToAssistantAsync(_instructorContent.ContentData.LanguageModel.ApiName, message, _instructorContent.ContentData.Prompt, _assistantId, _threadId);
                 if (string.IsNullOrEmpty(response))
                 {
@@ -677,9 +702,15 @@ namespace MirageXR.View
             InstructorRealtimeVoiceController.IsRealtimeThreadId(threadId) ||
             InstructorRealtimeVoiceController.IsRealtimeAssistantId(assistantId);
 
-        private async UniTask EnsureRestInitializedAsync()
+        private async UniTask<bool> EnsureRestInitializedAsync(bool notifyUserOnFailure = true)
         {
-            if (HasValidRestIds(_threadId, _assistantId)) return;
+            if (HasValidRestIds(_threadId, _assistantId)) return true;
+
+            if (_isInitializingRest && _initRestTcs != null)
+            {
+                return await _initRestTcs.Task;
+            }
+
             if (HasRealtimeIds(_threadId, _assistantId))
             {
                 _threadId = null;
@@ -687,27 +718,95 @@ namespace MirageXR.View
             }
 
             var data = _instructorContent?.ContentData;
-            if (data == null || data.LanguageModel == null) return;
+            if (data == null || data.LanguageModel == null) return false;
 
-            var response = await ArtificialIntelligenceManager.InitializeInstructorAsync(
-                data.CharacterName,
-                data.Prompt,
-                data.LanguageModel.ApiName);
+            _isInitializingRest = true;
+            _initRestTcs = new UniTaskCompletionSource<bool>();
+            var tcs = _initRestTcs;
 
-            if (response == null)
+            try
             {
-                Debug.LogError("Failed to initialize instructor");
-                return;
+                var destroyToken = GetDestroyToken();
+                var response = await ArtificialIntelligenceManager.InitializeInstructorAsync(
+                    data.CharacterName,
+                    data.Prompt,
+                    data.LanguageModel.ApiName,
+                    destroyToken);
+
+                if (destroyToken.IsCancellationRequested)
+                {
+                    tcs.TrySetResult(false);
+                    return false;
+                }
+
+                if (response == null)
+                {
+                    var err = !string.IsNullOrWhiteSpace(ArtificialIntelligenceManager.LastErrorMessage)
+                        ? ArtificialIntelligenceManager.LastErrorMessage
+                        : "The server did not respond in time.";
+                    AppLog.LogError($"[Instructor] Failed to initialize instructor: {err}");
+                    if (notifyUserOnFailure)
+                    {
+                        ShowInitializationError(err);
+                    }
+                    tcs.TrySetResult(false);
+                    return false;
+                }
+
+                _threadId = response.ThreadId;
+                _assistantId = response.AssistantId;
+
+                if (data.PersistentThread == true && (RootObject.Instance?.LEE?.ActivityManager?.IsEditorMode ?? false))
+                {
+                    data.ThreadId = _threadId;
+                    data.AssistantId = _assistantId;
+                    RootObject.Instance?.LEE?.ContentManager?.UpdateContent(_instructorContent);
+                }
+
+                tcs.TrySetResult(true);
+                return true;
             }
-
-            _threadId = response.ThreadId;
-            _assistantId = response.AssistantId;
-
-            if (data.PersistentThread == true && (RootObject.Instance?.LEE?.ActivityManager?.IsEditorMode ?? false))
+            catch (OperationCanceledException)
             {
-                data.ThreadId = _threadId;
-                data.AssistantId = _assistantId;
-                RootObject.Instance?.LEE?.ContentManager?.UpdateContent(_instructorContent);
+                tcs.TrySetResult(false);
+                return false;
+            }
+            catch (Exception ex)
+            {
+                AppLog.LogError($"[Instructor] Unexpected error initializing instructor: {ex}");
+                if (notifyUserOnFailure)
+                {
+                    ShowInitializationError(ex.Message);
+                }
+                tcs.TrySetResult(false);
+                return false;
+            }
+            finally
+            {
+                _isInitializingRest = false;
+                if (ReferenceEquals(_initRestTcs, tcs))
+                {
+                    _initRestTcs = null;
+                }
+            }
+        }
+
+        private static void ShowInitializationError(string errorMessage)
+        {
+            var title = "Virtual Instructor Error";
+            var message = $"Could not initialize the Virtual Instructor. {errorMessage}";
+
+            if (DialogWindow.Instance != null)
+            {
+                DialogWindow.Instance.Show(title, message, new DialogButtonContent("OK"));
+            }
+            else if (MenuManager.Instance?.Dialog != null)
+            {
+                MenuManager.Instance.Dialog.ShowMiddle(title, message, "OK", () => { });
+            }
+            else if (Toast.Instance != null)
+            {
+                Toast.Instance.Show(message);
             }
         }
 
@@ -725,6 +824,12 @@ namespace MirageXR.View
 
         private void OnDestroy()
         {
+            if (_destroyCts != null)
+            {
+                _destroyCts.Cancel();
+                _destroyCts.Dispose();
+                _destroyCts = null;
+            }
             CancelPendingAutoStart();
             _realtimeController?.Dispose();
             if (_controlPanelInstance != null)
@@ -748,7 +853,10 @@ namespace MirageXR.View
             SetWaitingState(true);
             try
             {
-                await EnsureRestInitializedAsync();
+                if (!await EnsureRestInitializedAsync(notifyUserOnFailure: true))
+                {
+                    return null;
+                }
                 var response = await ArtificialIntelligenceManager.SendMessageToAssistantAsync(_instructorContent.ContentData.LanguageModel.ApiName, message, _instructorContent.ContentData.Prompt, _assistantId, _threadId);
                 if (string.IsNullOrEmpty(response))
                 {

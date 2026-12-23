@@ -25,6 +25,10 @@ namespace MirageXR
 
         [SerializeField] private CollaborativeSessionPanelView _collabSessionPanel;
         [SerializeField] private CollaborativeSessionSettingsView _collabSessionSettingsPanel;
+        [SerializeField] private DateTimePickerSpatialView _dateTimePickerSpatialViewPrefab;
+        [SerializeField] private ActivitySharePopupSpatialView _activitySharePopupSpatialViewPrefab;
+        [SerializeField] private ActivitySettingsSpatialView _activitySettingsSpatialViewPrefab;
+        [SerializeField] private GrantAccessSpatialView _grantAccessSpatialViewPrefab;
         [SerializeField] private RoomScanSettingsSpatialView _roomScanSettingsSpatialViewPrefab;
         [SerializeField] private RoomScanRepositionSpatialView _roomScanRepositionSpatialViewPrefab;
         [SerializeField] private RoomScanGallerySpatialView _roomScanGallerySpatialViewPrefab;
@@ -88,6 +92,69 @@ namespace MirageXR
         public void ShowCollaborativeSessionSettingsPanelView()
         {
             PopupsViewer.Instance.Show(_collabSessionSettingsPanel);
+        }
+
+        public void ShowDateTimePickerView(Action<DateTime?> onSelected, DateTime? initialUtc, Guid excludeActivityId)
+        {
+            if (_dateTimePickerSpatialViewPrefab == null)
+            {
+                Debug.LogError("[MenuManager] _dateTimePickerSpatialViewPrefab is not assigned.");
+                return;
+            }
+
+            PopupsViewer.Instance.Show(_dateTimePickerSpatialViewPrefab, onSelected, initialUtc, excludeActivityId);
+        }
+
+        public void ShowActivitySharePopupView(Guid activityId, string title, string description, string inviteCode, DateTime? trainingDate)
+        {
+            if (_activitySharePopupSpatialViewPrefab == null)
+            {
+                Debug.LogError("[MenuManager] _activitySharePopupSpatialViewPrefab is not assigned.");
+                return;
+            }
+
+            PopupsViewer.Instance.Show(_activitySharePopupSpatialViewPrefab, activityId, title, description, inviteCode, trainingDate);
+        }
+
+        public void ShowActivitySettingsView(
+            LearningExperienceEngine.DataModel.Activity activity,
+            bool isEditor,
+            bool canUpdate,
+            bool canShare,
+            bool canDuplicate,
+            bool canDelete,
+            Action onDuplicate,
+            Action onDelete,
+            Action onMetadataChanged)
+        {
+            if (_activitySettingsSpatialViewPrefab == null)
+            {
+                Debug.LogError("[MenuManager] _activitySettingsSpatialViewPrefab is not assigned.");
+                return;
+            }
+
+            PopupsViewer.Instance.Show(
+                _activitySettingsSpatialViewPrefab,
+                activity,
+                isEditor,
+                canUpdate,
+                canShare,
+                canDuplicate,
+                canDelete,
+                onDuplicate,
+                onDelete,
+                onMetadataChanged);
+        }
+
+        public void ShowGrantAccessView(Action<LearningExperienceEngine.DataModel.Grant> onGrantSubmitted)
+        {
+            if (_grantAccessSpatialViewPrefab == null)
+            {
+                Debug.LogError("[MenuManager] _grantAccessSpatialViewPrefab is not assigned.");
+                return;
+            }
+
+            PopupsViewer.Instance.Show(_grantAccessSpatialViewPrefab, onGrantSubmitted);
         }
 
         private QRCodeScannerSpatialView _activeQRCodeScannerView;

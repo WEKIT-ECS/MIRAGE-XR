@@ -43,6 +43,14 @@ public class StepsListView_v2 : BaseView
     [Header("Grants")]
     [SerializeField] private Transform _grantsContainer;
     [SerializeField] private GameObject _panelAddGrant;
+    [Header("Training Date, Invite & Share")]
+    [SerializeField] private DateTimePickerView _dateTimePickerPrefab;
+    [SerializeField] private ActivitySharePopupView _activitySharePopupPrefab;
+    [SerializeField] private Button _btnShareActivityHeader;
+    private Transform _trainingDateRow;
+    private TMP_Text _txtTrainingDate;
+    private Button _btnEditTrainingDate;
+    private bool _trainingUiInitialized;
     [SerializeField] private TMP_Dropdown _dropdownGrantType;
     [SerializeField] private TMP_InputField _inputFieldGranteeId;
     [SerializeField] private TMP_Dropdown _dropdownGrantPrivileges;
@@ -196,6 +204,7 @@ public class StepsListView_v2 : BaseView
         _btnMarkerLess.onClick.AddListener(ShowMarkerLessCalibrationView);
         _btnShareImageMarker.onClick.AddListener(ShareCalibrationImage);
         InitDigitalTwinCalibrationButtons();
+        EnsureTrainingDateInviteAndShareUi();
 
         _toggleSteps.onValueChanged.AddListener(OnToggleStepValueChanged);
         _toggleInfo.onValueChanged.AddListener(OnToggleInfoValueChanged);
@@ -209,6 +218,10 @@ public class StepsListView_v2 : BaseView
         if (_btnCloseActivity != null)
         {
             _btnCloseActivity.onClick.AddListener(OnCloseActivityPressed);
+        }
+        if (_btnShareActivityHeader != null)
+        {
+            _btnShareActivityHeader.onClick.AddListener(OnShareActivityButtonPressed);
         }
 
         /*LearningExperienceEngine.EventManager.OnStartActivity += OnActivityStarted;
@@ -673,6 +686,7 @@ public class StepsListView_v2 : BaseView
             }
 
             UpdateGrantsView();
+            UpdateTrainingDateAndInviteFields(isEditor, canUpdate);
 
             SetThumbnailPanelVisible(isEditor);
 
@@ -686,9 +700,17 @@ public class StepsListView_v2 : BaseView
                     {
                         descItem = descItem.parent;
                     }
-                    if (descItem != null)
+                    Transform anchor = _trainingDateRow != null && _trainingDateRow.parent == _btnStartActivity.transform.parent
+                        ? _trainingDateRow
+                        : descItem;
+                    if (anchor != null)
                     {
-                        _btnStartActivity.transform.SetSiblingIndex(descItem.GetSiblingIndex() + 1);
+                        int targetIndex = anchor.GetSiblingIndex();
+                        if (_btnStartActivity.transform.GetSiblingIndex() > targetIndex)
+                        {
+                            targetIndex += 1;
+                        }
+                        _btnStartActivity.transform.SetSiblingIndex(targetIndex);
                     }
                 }
                 else if (isEditor)
@@ -700,6 +722,201 @@ public class StepsListView_v2 : BaseView
 
             LoadThumbnail();
         }
+    }
+
+    private void EnsureTrainingDateInviteAndShareUi()
+    {
+        if (_trainingUiInitialized || _inputFieldActivityDescription == null)
+        {
+            return;
+        }
+
+        _trainingUiInitialized = true;
+        Transform content = _info != null ? _info.GetComponentInChildren<ScrollRect>(true)?.content : null;
+        if (content == null)
+        {
+            content = _inputFieldActivityDescription.transform.parent;
+        }
+        if (content == null)
+        {
+            return;
+        }
+
+        Transform descSlot = _inputFieldActivityDescription.transform;
+        while (descSlot != null && descSlot.parent != content)
+        {
+            descSlot = descSlot.parent;
+        }
+        var insertIndex = descSlot != null ? descSlot.GetSiblingIndex() + 1 : content.childCount;
+
+        var sourceInputImage = _inputFieldActivityDescription != null ? _inputFieldActivityDescription.GetComponent<Image>() : null;
+        var sourceFont = _inputFieldActivityDescription?.textComponent != null ? _inputFieldActivityDescription.textComponent.font : null;
+        var sourceBtnImage = _btnDuplicate != null
+            ? _btnDuplicate.GetComponent<Image>()
+            : (_btnStartActivity != null ? _btnStartActivity.GetComponent<Image>() : null);
+
+        // Training Date row (transparent, single-line date)
+        var dateRow = new GameObject("TrainingDateRow", typeof(RectTransform), typeof(HorizontalLayoutGroup), typeof(LayoutElement));
+        _trainingDateRow = dateRow.transform;
+        dateRow.transform.SetParent(content, false);
+        dateRow.transform.SetSiblingIndex(insertIndex++);
+        var dateRowLe = dateRow.GetComponent<LayoutElement>();
+        dateRowLe.minHeight = 56f;
+        dateRowLe.preferredHeight = 56f;
+        var dateHlg = dateRow.GetComponent<HorizontalLayoutGroup>();
+        dateHlg.padding = new RectOffset(0, 0, 4, 4);
+        dateHlg.spacing = 12f;
+        dateHlg.childAlignment = TextAnchor.MiddleLeft;
+        dateHlg.childControlWidth = true;
+        dateHlg.childControlHeight = true;
+        dateHlg.childForceExpandWidth = false;
+        dateHlg.childForceExpandHeight = false;
+
+        var dateLabel = CreateSimpleText("TrainingDateLabel", dateRow.transform, "Scheduled:", 24f, FontStyles.Bold, TextAlignmentOptions.MidlineLeft, Color.white);
+        if (sourceFont != null) dateLabel.font = sourceFont;
+        var dateLabelLe = dateLabel.gameObject.AddComponent<LayoutElement>();
+        dateLabelLe.minWidth = 136f;
+        dateLabelLe.preferredWidth = 136f;
+
+        _txtTrainingDate = CreateSimpleText("TrainingDateValue", dateRow.transform, "Not scheduled", 24f, FontStyles.Normal, TextAlignmentOptions.MidlineLeft, new Color(0.88f, 0.88f, 0.94f, 1f));
+        if (sourceFont != null) _txtTrainingDate.font = sourceFont;
+        _txtTrainingDate.textWrappingMode = TextWrappingModes.NoWrap;
+        _txtTrainingDate.overflowMode = TextOverflowModes.Ellipsis;
+        var dateValLe = _txtTrainingDate.gameObject.AddComponent<LayoutElement>();
+        dateValLe.minWidth = 0f;
+        dateValLe.flexibleWidth = 1f;
+
+        _btnEditTrainingDate = CreateSimpleButton("EditTrainingDateButton", dateRow.transform, "Set", 96f, 48f, new Color(0.494f, 0.290f, 0.753f, 1f), 22f);
+        var setBtnLe = _btnEditTrainingDate.GetComponent<LayoutElement>();
+        setBtnLe.minWidth = 96f;
+        setBtnLe.preferredWidth = 96f;
+        setBtnLe.minHeight = 48f;
+        setBtnLe.preferredHeight = 48f;
+        ApplyRoundedButtonStyle(_btnEditTrainingDate, sourceBtnImage, sourceFont);
+        _btnEditTrainingDate.onClick.AddListener(OnTrainingDateButtonPressed);
+    }
+
+    private static void ApplyRoundedButtonStyle(Button button, Image sourceImage, TMP_FontAsset sourceFont)
+    {
+        if (button == null) return;
+        var img = button.GetComponent<Image>();
+        if (img != null && sourceImage != null && sourceImage.sprite != null)
+        {
+            img.sprite = sourceImage.sprite;
+            img.type = Image.Type.Sliced;
+            var b = sourceImage.sprite.border;
+            var maxBorder = Mathf.Max(Mathf.Max(b.x, b.y), Mathf.Max(b.z, b.w));
+            img.pixelsPerUnitMultiplier = maxBorder >= 20f
+                ? Mathf.Max(sourceImage.pixelsPerUnitMultiplier, 2.5f)
+                : (sourceImage.pixelsPerUnitMultiplier > 0f ? sourceImage.pixelsPerUnitMultiplier : 1f);
+        }
+        var label = button.GetComponentInChildren<TMP_Text>(true);
+        if (label != null && sourceFont != null)
+        {
+            label.font = sourceFont;
+        }
+    }
+
+    private void UpdateTrainingDateAndInviteFields(bool isEditor, bool canUpdate)
+    {
+        EnsureTrainingDateInviteAndShareUi();
+        if (_activity == null)
+        {
+            return;
+        }
+
+        if (_txtTrainingDate != null)
+        {
+            var formatted = CalendarDateHelper.FormatTrainingDateShort(_activity.TrainingDate);
+            _txtTrainingDate.text = string.IsNullOrEmpty(formatted) ? "Not scheduled" : formatted;
+        }
+
+        if (_btnEditTrainingDate != null)
+        {
+            _btnEditTrainingDate.gameObject.SetActive(isEditor && canUpdate);
+            _btnEditTrainingDate.interactable = isEditor && canUpdate;
+        }
+    }
+
+    private void OnTrainingDateButtonPressed()
+    {
+        if (_activity == null)
+        {
+            return;
+        }
+
+        if (_dateTimePickerPrefab == null)
+        {
+            Debug.LogError("[StepsListView_v2] _dateTimePickerPrefab is not assigned.");
+            return;
+        }
+
+        PopupsViewer.Instance.Show(
+            _dateTimePickerPrefab,
+            (Action<DateTime?>)(selectedUtc =>
+            {
+                activityManager.SetActivityTrainingDate(selectedUtc);
+                UpdateTrainingDateAndInviteFields(activityManager.IsEditorMode, CanUpdate());
+            }),
+            _activity.TrainingDate,
+            _activity.Id);
+    }
+
+    private void OnShareActivityButtonPressed()
+    {
+        if (_activity == null)
+        {
+            return;
+        }
+
+        if (_activitySharePopupPrefab == null)
+        {
+            Debug.LogError("[StepsListView_v2] _activitySharePopupPrefab is not assigned.");
+            return;
+        }
+
+        var code = activityManager.EnsureInvitationCode();
+        PopupsViewer.Instance.Show(
+            _activitySharePopupPrefab,
+            _activity.Id,
+            _activity.Name,
+            _activity.Description,
+            code,
+            _activity.TrainingDate);
+    }
+
+    private static TMP_Text CreateSimpleText(string name, Transform parent, string text, float fontSize, FontStyles style, TextAlignmentOptions alignment, Color color)
+    {
+        var go = new GameObject(name, typeof(RectTransform), typeof(CanvasRenderer), typeof(TextMeshProUGUI));
+        go.transform.SetParent(parent, false);
+        var tmp = go.GetComponent<TextMeshProUGUI>();
+        tmp.text = text;
+        tmp.fontSize = fontSize;
+        tmp.fontStyle = style;
+        tmp.alignment = alignment;
+        tmp.color = color;
+        tmp.raycastTarget = false;
+        return tmp;
+    }
+
+    private static Button CreateSimpleButton(string name, Transform parent, string label, float width, float height, Color bgColor, float fontSize)
+    {
+        var go = new GameObject(name, typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button), typeof(LayoutElement));
+        go.transform.SetParent(parent, false);
+        var le = go.GetComponent<LayoutElement>();
+        if (width > 0f) le.preferredWidth = width;
+        le.preferredHeight = height;
+        var img = go.GetComponent<Image>();
+        img.color = bgColor;
+        var btn = go.GetComponent<Button>();
+        btn.targetGraphic = img;
+        var txt = CreateSimpleText("Label", go.transform, label, fontSize, FontStyles.Bold, TextAlignmentOptions.Center, Color.white);
+        var rt = txt.rectTransform;
+        rt.anchorMin = Vector2.zero;
+        rt.anchorMax = Vector2.one;
+        rt.offsetMin = new Vector2(8f, 4f);
+        rt.offsetMax = new Vector2(-8f, -4f);
+        return btn;
     }
 
     private void OnActivityTagsEndEdit(string text)
@@ -849,15 +1066,24 @@ public class StepsListView_v2 : BaseView
             _panelAddGrant.SetActive(isEditor && canShare);
         }
 
+        var sourceFont = _inputFieldActivityDescription?.textComponent != null ? _inputFieldActivityDescription.textComponent.font : null;
+        var sourceInputSprite = _inputFieldActivityTags != null ? _inputFieldActivityTags.GetComponent<Image>()?.sprite : null;
+
         var grants = _activity?.Grants;
         if (grants == null || grants.Count == 0)
         {
-            var emptyObj = new GameObject("EmptyGrantsNotice", typeof(RectTransform));
+            var emptyObj = new GameObject("EmptyGrantsNotice", typeof(RectTransform), typeof(LayoutElement));
             emptyObj.transform.SetParent(_grantsContainer, false);
+            var emptyLe = emptyObj.GetComponent<LayoutElement>();
+            emptyLe.minHeight = 40f;
+            emptyLe.preferredHeight = 40f;
             var text = emptyObj.AddComponent<TextMeshProUGUI>();
             text.text = "No additional grants";
-            text.fontSize = 14;
-            text.color = new Color(0.7f, 0.7f, 0.7f, 1f);
+            if (sourceFont != null) text.font = sourceFont;
+            text.fontSize = 22f;
+            text.fontStyle = FontStyles.Italic;
+            text.alignment = TextAlignmentOptions.MidlineLeft;
+            text.color = new Color(0.65f, 0.68f, 0.76f, 0.8f);
             return;
         }
 
@@ -865,34 +1091,76 @@ public class StepsListView_v2 : BaseView
         {
             int index = i;
             var grant = grants[i];
-            var grantItemObj = new GameObject($"GrantItem_{i}", typeof(RectTransform));
+            var grantItemObj = new GameObject($"GrantItem_{i}", typeof(RectTransform), typeof(Image), typeof(LayoutElement), typeof(HorizontalLayoutGroup));
             grantItemObj.transform.SetParent(_grantsContainer, false);
 
-            var hLayout = grantItemObj.AddComponent<HorizontalLayoutGroup>();
-            hLayout.childControlWidth = false;
-            hLayout.childForceExpandWidth = false;
-            hLayout.childControlHeight = true;
-            hLayout.childForceExpandHeight = false;
-            hLayout.spacing = 8f;
+            var bgImg = grantItemObj.GetComponent<Image>();
+            bgImg.color = new Color(0.10f, 0.12f, 0.17f, 1f);
+            if (sourceInputSprite != null)
+            {
+                bgImg.sprite = sourceInputSprite;
+                bgImg.type = Image.Type.Sliced;
+                bgImg.pixelsPerUnitMultiplier = 1f;
+            }
 
-            var textObj = new GameObject("GrantText", typeof(RectTransform));
+            var itemLe = grantItemObj.GetComponent<LayoutElement>();
+            itemLe.minHeight = 56f;
+            itemLe.preferredHeight = 56f;
+
+            var hLayout = grantItemObj.GetComponent<HorizontalLayoutGroup>();
+            hLayout.padding = new RectOffset(16, 12, 8, 8);
+            hLayout.spacing = 12f;
+            hLayout.childAlignment = TextAnchor.MiddleLeft;
+            hLayout.childControlWidth = true;
+            hLayout.childControlHeight = true;
+            hLayout.childForceExpandWidth = false;
+            hLayout.childForceExpandHeight = false;
+
+            var textObj = new GameObject("GrantText", typeof(RectTransform), typeof(LayoutElement));
             textObj.transform.SetParent(grantItemObj.transform, false);
+            var textLe = textObj.GetComponent<LayoutElement>();
+            textLe.minWidth = 0f;
+            textLe.flexibleWidth = 1f;
             var text = textObj.AddComponent<TextMeshProUGUI>();
             string typeLabel = grant.GranteeType?.ToLower() == "group" ? "[GROUP]" : "[USER]";
             string privsLabel = grant.Privileges != null ? string.Join(", ", grant.Privileges) : "read";
             text.text = $"{typeLabel} {grant.GranteeId} ({privsLabel})";
-            text.fontSize = 14;
+            if (sourceFont != null) text.font = sourceFont;
+            text.fontSize = 22f;
+            text.color = Color.white;
+            text.alignment = TextAlignmentOptions.MidlineLeft;
+            text.textWrappingMode = TextWrappingModes.NoWrap;
+            text.overflowMode = TextOverflowModes.Ellipsis;
 
             if (isEditor && canShare)
             {
-                var removeBtnObj = new GameObject("RemoveBtn", typeof(RectTransform));
+                var removeBtnObj = new GameObject("RemoveBtn", typeof(RectTransform), typeof(Image), typeof(LayoutElement));
                 removeBtnObj.transform.SetParent(grantItemObj.transform, false);
+                var removeBtnImg = removeBtnObj.GetComponent<Image>();
+                removeBtnImg.color = new Color(1f, 1f, 1f, 0.01f);
+                var removeBtnLe = removeBtnObj.GetComponent<LayoutElement>();
+                removeBtnLe.minWidth = 44f;
+                removeBtnLe.preferredWidth = 44f;
+                removeBtnLe.minHeight = 44f;
+                removeBtnLe.preferredHeight = 44f;
                 var removeBtn = removeBtnObj.AddComponent<Button>();
-                var removeBtnText = new GameObject("Text", typeof(RectTransform)).AddComponent<TextMeshProUGUI>();
-                removeBtnText.transform.SetParent(removeBtnObj.transform, false);
+                removeBtn.targetGraphic = removeBtnImg;
+
+                var removeBtnTextObj = new GameObject("Text", typeof(RectTransform));
+                removeBtnTextObj.transform.SetParent(removeBtnObj.transform, false);
+                var removeBtnTextRt = removeBtnTextObj.GetComponent<RectTransform>();
+                removeBtnTextRt.anchorMin = Vector2.zero;
+                removeBtnTextRt.anchorMax = Vector2.one;
+                removeBtnTextRt.offsetMin = Vector2.zero;
+                removeBtnTextRt.offsetMax = Vector2.zero;
+                var removeBtnText = removeBtnTextObj.AddComponent<TextMeshProUGUI>();
+                if (sourceFont != null) removeBtnText.font = sourceFont;
                 removeBtnText.text = "✕";
-                removeBtnText.fontSize = 14;
-                removeBtnText.color = Color.red;
+                removeBtnText.fontSize = 24f;
+                removeBtnText.fontStyle = FontStyles.Bold;
+                removeBtnText.alignment = TextAlignmentOptions.Center;
+                removeBtnText.color = new Color(0.95f, 0.35f, 0.35f, 1f);
+                removeBtnText.raycastTarget = false;
                 removeBtn.onClick.AddListener(() => OnRemoveGrantPressed(index));
             }
         }
@@ -1523,7 +1791,7 @@ public class StepsListView_v2 : BaseView
 
         var filePath = Path.Combine(Application.temporaryCachePath, CALIBRATION_IMAGE_FILE_NAME);
         File.WriteAllBytes(filePath, brandManager.CalibrationMarkerPdf.bytes);
-        new NativeShare().AddFile(filePath).Share();
+        RootObject.Instance.LEE.SharingManager.ShareFileAsync(filePath).Forget();
     }
 
     private void ShowImageTargetCalibrationView()
