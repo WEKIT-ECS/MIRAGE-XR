@@ -26,7 +26,8 @@ namespace MirageXR
             string title,
             string description,
             string inviteCode,
-            DateTime? trainingDate = null)
+            DateTime? trainingDate = null,
+            bool includeQrCodeLine = true)
         {
             var deepLink = BuildFolioDeepLink(activityId);
             var cleanDescription = (description ?? string.Empty).Trim();
@@ -49,8 +50,12 @@ namespace MirageXR
             {
                 sb.AppendLine($"Invite code: {cleanCode}");
             }
-            sb.Append("quicklaunch QR code: (see attached PNG)");
-            return sb.ToString();
+            if (includeQrCodeLine)
+            {
+                sb.Append("quicklaunch QR code:");
+                return sb.ToString();
+            }
+            return sb.ToString().TrimEnd('\r', '\n');
         }
 
         public static string BuildIcsCalendarContent(
@@ -69,7 +74,7 @@ namespace MirageXR
 
             var deepLink = BuildFolioDeepLink(activityId);
             var summary = EscapeIcsText(BuildEventTitle(title));
-            var plainBody = BuildInviteMessage(activityId, title, description, inviteCode, trainingDate);
+            var plainBody = BuildInviteMessage(activityId, title, description, inviteCode, trainingDate, includeQrCodeLine: false);
             var escapedBody = EscapeIcsText(plainBody);
 
             var sb = new StringBuilder();

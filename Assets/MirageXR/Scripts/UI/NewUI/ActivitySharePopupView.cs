@@ -176,7 +176,7 @@ namespace MirageXR
         private void CopyInviteToClipboard()
         {
             var message = ActivityInviteFormatter.BuildInviteMessage(
-                _activityId, _activityTitle, _activityDescription, _inviteCode, _trainingDate);
+                _activityId, _activityTitle, _activityDescription, _inviteCode, _trainingDate, includeQrCodeLine: false);
             GUIUtility.systemCopyBuffer = message;
             SetFeedback("Invite copied to clipboard.");
         }

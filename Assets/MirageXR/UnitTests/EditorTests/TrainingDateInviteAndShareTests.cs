@@ -111,6 +111,11 @@ namespace Tests
             StringAssert.Contains(link, msg);
             StringAssert.Contains("Invite code: AB2C3D", msg);
             StringAssert.Contains("quicklaunch QR code:", msg);
+            StringAssert.DoesNotContain("(see attached PNG)", msg);
+
+            var msgWithoutQr = ActivityInviteFormatter.BuildInviteMessage(activityId, "Pump Repair", "Check seals & valves", "AB2C3D", dt, includeQrCodeLine: false);
+            StringAssert.DoesNotContain("quicklaunch QR code", msgWithoutQr);
+            Assert.IsFalse(msgWithoutQr.EndsWith("\n") || msgWithoutQr.EndsWith("\r"));
 
             var ics = ActivityInviteFormatter.BuildIcsCalendarContent(activityId, "Pump Repair", "Check seals & valves", "AB2C3D", dt);
             StringAssert.Contains("BEGIN:VCALENDAR", ics);
@@ -118,6 +123,9 @@ namespace Tests
             StringAssert.Contains("SUMMARY:Activity: Pump Repair", ics);
             StringAssert.Contains("DTSTART:20261224T153000Z", ics);
             StringAssert.Contains("DTEND:20261224T163000Z", ics);
+            StringAssert.Contains("Invite code: AB2C3D", ics);
+            StringAssert.DoesNotContain("quicklaunch QR code", ics);
+            StringAssert.DoesNotContain("PNG", ics);
             StringAssert.Contains($"URL:{link}", ics);
             StringAssert.Contains("END:VEVENT", ics);
             StringAssert.Contains("END:VCALENDAR", ics);
