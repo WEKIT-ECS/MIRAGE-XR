@@ -40,7 +40,7 @@ public class SortingView : PopupBase
                 EnsureScheduledDateToggle(sortGroup);
             }
 
-            SetToggleLabel(_toggleByScheduledDate, "By scheduled date");
+            SetToggleLabel(_toggleByScheduledDate, "By schedule");
             SetToggleLabel(_toggleByDate, "By creation date");
             SetToggleLabel(_toggleByRelevance, "By relevance");
 
@@ -305,7 +305,7 @@ public class SortingView : PopupBase
         {
             _toggleByScheduledDate.onValueChanged.RemoveAllListeners();
             _toggleByScheduledDate.group = sortGroup;
-            SetToggleLabel(_toggleByScheduledDate, "By scheduled date");
+            SetToggleLabel(_toggleByScheduledDate, "By schedule");
         }
     }
 

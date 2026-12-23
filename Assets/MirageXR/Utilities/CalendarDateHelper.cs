@@ -117,27 +117,39 @@ namespace MirageXR
             IEnumerable<ActivityDto> activities,
             UserSettings.SortBy sortBy,
             Func<ActivityDto, bool> isAssigned,
-            Func<ActivityDto, bool> isAuthor)
+            Func<ActivityDto, bool> isAuthor,
+            bool ascending = false)
         {
             var source = activities ?? Enumerable.Empty<ActivityDto>();
 
             switch (sortBy)
             {
                 case UserSettings.SortBy.TRAINING_DATE:
-                    return source
-                        .OrderBy(a => a.TrainingDate.HasValue ? 0 : 1)
-                        .ThenByDescending(a => a.TrainingDate ?? DateTime.MinValue)
-                        .ThenByDescending(a => a.CreationDate);
+                    var byScheduled = source.OrderBy(a => a.TrainingDate.HasValue ? 0 : 1);
+                    return ascending
+                        ? byScheduled
+                            .ThenBy(a => a.TrainingDate ?? DateTime.MaxValue)
+                            .ThenBy(a => a.CreationDate)
+                        : byScheduled
+                            .ThenByDescending(a => a.TrainingDate ?? DateTime.MinValue)
+                            .ThenByDescending(a => a.CreationDate);
 
                 case UserSettings.SortBy.RELEVEANCE:
-                    return source
-                        .OrderByDescending(a => isAssigned != null && isAssigned(a))
-                        .ThenByDescending(a => isAuthor != null && isAuthor(a))
-                        .ThenByDescending(a => a.TrainingDate ?? a.CreationDate);
+                    return ascending
+                        ? source
+                            .OrderBy(a => isAssigned != null && isAssigned(a))
+                            .ThenBy(a => isAuthor != null && isAuthor(a))
+                            .ThenBy(a => a.TrainingDate ?? a.CreationDate)
+                        : source
+                            .OrderByDescending(a => isAssigned != null && isAssigned(a))
+                            .ThenByDescending(a => isAuthor != null && isAuthor(a))
+                            .ThenByDescending(a => a.TrainingDate ?? a.CreationDate);
 
                 case UserSettings.SortBy.DATE:
                 default:
-                    return source.OrderByDescending(a => a.CreationDate);
+                    return ascending
+                        ? source.OrderBy(a => a.CreationDate)
+                        : source.OrderByDescending(a => a.CreationDate);
             }
         }
     }
