@@ -870,13 +870,13 @@ namespace MirageXR.UnitTests
             Assert.IsTrue(System.Text.RegularExpressions.Regex.IsMatch(activityListPrefab, @"m_GameObject: \{fileID: 3970506559000000001\}[\s\S]*?m_SizeDelta: \{x: 120, y: 120\}"));
 
             var stepsPrefab = File.ReadAllText("Assets/MirageXR/Design/MobileUI/Prefabs/Steps.prefab");
-            Assert.IsTrue(stepsPrefab.Contains("_thumbnailPanel: {fileID: 3020080103028493981}"));
+            Assert.IsTrue(stepsPrefab.Contains("_viewThumbnailContainer: {fileID: "));
             Assert.IsTrue(System.Text.RegularExpressions.Regex.IsMatch(stepsPrefab, @"m_GameObject: \{fileID: 679401821584040352\}[\s\S]*?m_SizeDelta: \{x: 120, y: 120\}"));
             Assert.IsTrue(System.Text.RegularExpressions.Regex.IsMatch(stepsPrefab, @"m_GameObject: \{fileID: 679401821584040352\}[\s\S]*?m_Color: \{r: 0\.56078434, g: 0\.6117647, b: 1, a: 1\}"));
 
             var stepsCode = File.ReadAllText("Assets/MirageXR/Scripts/UI/NewUI/StepsListView_v2.cs");
             Assert.IsTrue(stepsCode.Contains("OnActivityUpdated += OnActivityDataUpdated"));
-            Assert.IsTrue(stepsCode.Contains("SetThumbnailPanelVisible(false);"));
+            Assert.IsTrue(stepsCode.Contains("SetThumbnailSprite("));
         }
 
         [Test]

@@ -229,10 +229,11 @@ public class ActivityView_v2 : BaseView
 
     private void OnArrowButtonPressed()
     {
+        var showHorizontal = _stepsListView != null ? _stepsListView.IsShowingStepsContext : _toggleSteps.isOn;
         if (_arrowDown.activeSelf)
         {
             var hidedSize = HIDED_SIZE;
-            if (_toggleSteps.isOn)
+            if (showHorizontal)
             {
                 hidedSize = HIDED_SIZE_FOR_HORIZONTAL_SCROLL;
             }
@@ -259,11 +260,19 @@ public class ActivityView_v2 : BaseView
 
     private IEnumerator ShowHorizontalScroll(float delay, bool value)
     {
-        if (_toggleSteps.isOn && _stepsListView.gameObject.activeInHierarchy)
+        var isStepsContext = _stepsListView != null ? _stepsListView.IsShowingStepsContext : _toggleSteps.isOn;
+        if (isStepsContext && _stepsListView.gameObject.activeInHierarchy)
         {
             yield return new WaitForSeconds(delay);
 
-            _stepsVertical.SetActive(!value);
+            if (_stepsListView != null)
+            {
+                _stepsListView.SetVerticalStepsVisible(!value);
+            }
+            else
+            {
+                _stepsVertical.SetActive(!value);
+            }
             _stepsHorizontal.SetActive(value);
             _header.SetActive(!value);
 

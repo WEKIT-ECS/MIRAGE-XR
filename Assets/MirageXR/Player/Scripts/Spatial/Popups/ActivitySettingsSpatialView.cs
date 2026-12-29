@@ -238,9 +238,25 @@ namespace MirageXR
             _toggleVisPublic?.onValueChanged.AddListener(on => { if (on) OnVisibilitySelected("public"); });
 
             _toggleLicBY?.onValueChanged.AddListener(on => OnLicenseChanged(lic => lic.Attribution = on));
-            _toggleLicSA?.onValueChanged.AddListener(on => OnLicenseChanged(lic => lic.ShareAlike = on));
+            _toggleLicSA?.onValueChanged.AddListener(on => OnLicenseChanged(lic =>
+            {
+                lic.ShareAlike = on;
+                if (on && lic.NoDerivatives)
+                {
+                    lic.NoDerivatives = false;
+                    _toggleLicND?.SetIsOnWithoutNotify(false);
+                }
+            }));
             _toggleLicNC?.onValueChanged.AddListener(on => OnLicenseChanged(lic => lic.NonCommercial = on));
-            _toggleLicND?.onValueChanged.AddListener(on => OnLicenseChanged(lic => lic.NoDerivatives = on));
+            _toggleLicND?.onValueChanged.AddListener(on => OnLicenseChanged(lic =>
+            {
+                lic.NoDerivatives = on;
+                if (on && lic.ShareAlike)
+                {
+                    lic.ShareAlike = false;
+                    _toggleLicSA?.SetIsOnWithoutNotify(false);
+                }
+            }));
 
             _inputCustomerScope?.onEndEdit.AddListener(OnCustomerScopeEndEdit);
             _btnGrantAccess?.onClick.AddListener(OnGrantAccessClicked);
@@ -427,6 +443,32 @@ namespace MirageXR
         }
 
         private void OnRemoveGrant(int index)
+        {
+            if (DialogWindow.Instance != null)
+            {
+                DialogWindow.Instance.Show(
+                    "Delete access",
+                    "Remove this access grant?",
+                    new DialogButtonContent("Cancel"),
+                    new DialogButtonContent("Delete", () => RemoveGrantConfirmed(index)));
+            }
+            else if (MenuManager.Instance?.Dialog != null)
+            {
+                MenuManager.Instance.Dialog.ShowMiddle(
+                    "Delete access",
+                    "Remove this access grant?",
+                    "Delete",
+                    () => RemoveGrantConfirmed(index),
+                    "Cancel",
+                    () => { });
+            }
+            else
+            {
+                RemoveGrantConfirmed(index);
+            }
+        }
+
+        private void RemoveGrantConfirmed(int index)
         {
             RootObject.Instance.LEE.ActivityManager.RemoveActivityGrant(index);
             RebuildGrantsList();
