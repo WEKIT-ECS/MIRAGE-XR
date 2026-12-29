@@ -479,7 +479,47 @@ namespace MirageXR
             _txtLabel.text = _activity.Name;
             //_txtDeadline.text = _container.deadline;
             _txtAuthor.text = _activity.Creator?.Name;
+            UpdateTrainingDateView();
             LoadThumbnailAsync().Forget();
+        }
+
+        private TMP_Text _txtTrainingDate;
+
+        private void UpdateTrainingDateView()
+        {
+            var formatted = CalendarDateHelper.FormatTrainingDateShort(_activity?.TrainingDate);
+            if (string.IsNullOrEmpty(formatted))
+            {
+                if (_txtTrainingDate != null)
+                {
+                    _txtTrainingDate.gameObject.SetActive(false);
+                }
+                return;
+            }
+
+            if (_txtTrainingDate == null && _txtLabel != null && _txtLabel.transform.parent != null)
+            {
+                var dateObj = new GameObject("TrainingDateText", typeof(RectTransform), typeof(CanvasRenderer), typeof(TextMeshProUGUI), typeof(LayoutElement));
+                dateObj.layer = gameObject.layer;
+                dateObj.transform.SetParent(_txtLabel.transform.parent, false);
+                dateObj.transform.SetSiblingIndex(_txtLabel.transform.GetSiblingIndex() + 1);
+                var tmp = dateObj.GetComponent<TextMeshProUGUI>();
+                if (_txtLabel.font != null) tmp.font = _txtLabel.font;
+                tmp.fontSize = Mathf.Max(18f, _txtLabel.fontSize * 0.7f);
+                tmp.color = new Color(0.78f, 0.78f, 0.85f, 1f);
+                tmp.textWrappingMode = TextWrappingModes.NoWrap;
+                tmp.overflowMode = TextOverflowModes.Ellipsis;
+                tmp.alignment = TextAlignmentOptions.MidlineLeft;
+                tmp.raycastTarget = false;
+                dateObj.GetComponent<LayoutElement>().preferredHeight = tmp.fontSize + 8f;
+                _txtTrainingDate = tmp;
+            }
+
+            if (_txtTrainingDate != null)
+            {
+                _txtTrainingDate.text = formatted;
+                _txtTrainingDate.gameObject.SetActive(true);
+            }
         }
 
         private async UniTaskVoid LoadThumbnailAsync()

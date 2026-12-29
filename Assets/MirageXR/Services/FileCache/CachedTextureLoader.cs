@@ -1,7 +1,9 @@
 using System;
+using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using Cysharp.Threading.Tasks;
+using LearningExperienceEngine.NewDataModel;
 using UnityEngine;
 using UnityEngine.Networking;
 
@@ -29,6 +31,13 @@ namespace MirageXR.FileCache
 
         private static async Task<Texture2D> LoadTextureFileAsync(string path, CancellationToken cancellationToken)
         {
+            var memCheck = AssetMemoryGuard.Instance.CheckFileBeforeUnpack(path, AssetKind.Image, Path.GetFileName(path));
+            if (!memCheck.Allowed)
+            {
+                AssetMemoryGuard.NotifyBlocked(memCheck, showUserDialog: false);
+                throw new AssetMemoryBlockedException(memCheck.UserMessage);
+            }
+
             using var webRequest = UnityWebRequestTexture.GetTexture(new Uri(path).AbsoluteUri, nonReadable: false);
             try
             {

@@ -1,4 +1,5 @@
 using System;
+using System.Reflection;
 using LearningExperienceEngine;
 using MirageXR;
 using NUnit.Framework;
@@ -150,6 +151,85 @@ namespace Tests
             var spatialPrefab = Resources.Load<GameObject>("Prefabs/UI/Spatial/CaptionSpatialView");
             Assert.IsNotNull(spatialPrefab, "CaptionSpatialView prefab should exist in Resources.");
             Assert.IsNotNull(spatialPrefab.GetComponent<CaptionManager>(), "CaptionSpatialView should have a CaptionManager component.");
+        }
+
+        [Test]
+        public void CaptionSpatialViewPrefab_HasSubtitleDistanceAndScaleDefaults()
+        {
+            var spatialPrefab = Resources.Load<GameObject>("Prefabs/UI/Spatial/CaptionSpatialView");
+            Assert.IsNotNull(spatialPrefab);
+
+            var manager = spatialPrefab.GetComponent<CaptionManager>();
+            Assert.IsNotNull(manager);
+
+            var flags = BindingFlags.Instance | BindingFlags.NonPublic;
+            Assert.AreEqual(0.8f, (float)typeof(CaptionManager).GetField("_spatialDistance", flags).GetValue(manager), 0.001f);
+            Assert.AreEqual(0.12f, (float)typeof(CaptionManager).GetField("_spatialVerticalOffset", flags).GetValue(manager), 0.001f);
+            Assert.AreEqual(0.00045f, (float)typeof(CaptionManager).GetField("_spatialBaseScale", flags).GetValue(manager), 0.00001f);
+            Assert.AreEqual(0.4f, (float)typeof(CaptionManager).GetField("_spatialMinDistance", flags).GetValue(manager), 0.001f);
+            Assert.AreEqual(0.06f, (float)typeof(CaptionManager).GetField("_spatialOcclusionClearance", flags).GetValue(manager), 0.001f);
+            Assert.AreEqual(0.00045f, spatialPrefab.transform.localScale.x, 0.00001f);
+        }
+
+        [Test]
+        public void ComputeOcclusionSafeDistance_PullsInFrontOfLayer2SpatialMapAndRespectsMinDistance()
+        {
+            var wall = new GameObject("TestSpatialMapWall");
+            try
+            {
+                wall.layer = 2; // Ignore Raycast (ARMeshManager chunks)
+                var collider = wall.AddComponent<BoxCollider>();
+                collider.size = new Vector3(4f, 4f, 0.02f);
+
+                // Wall front face at z = 0.60 m -> pulled back by 0.06 m clearance to 0.54 m.
+                wall.transform.position = new Vector3(0f, 0f, 0.61f);
+                Physics.SyncTransforms();
+
+                float pulledDist = CaptionManager.ComputeOcclusionSafeDistance(
+                    Vector3.zero,
+                    Vector3.forward,
+                    Vector3.right,
+                    nominalDistance: 0.8f,
+                    halfPanelWidthAtNominal: 0.18f,
+                    minDistance: 0.4f,
+                    clearance: 0.06f,
+                    occlusionLayerMask: 1 << 2);
+                Assert.AreEqual(0.54f, pulledDist, 0.02f);
+
+                // Wall front face at z = 0.30 m -> clamped to minDistance (0.40 m).
+                wall.transform.position = new Vector3(0f, 0f, 0.31f);
+                Physics.SyncTransforms();
+
+                float clampedDist = CaptionManager.ComputeOcclusionSafeDistance(
+                    Vector3.zero,
+                    Vector3.forward,
+                    Vector3.right,
+                    nominalDistance: 0.8f,
+                    halfPanelWidthAtNominal: 0.18f,
+                    minDistance: 0.4f,
+                    clearance: 0.06f,
+                    occlusionLayerMask: 1 << 2);
+                Assert.AreEqual(0.4f, clampedDist, 0.001f);
+
+                // Wall far behind nominal distance -> returns nominalDistance (0.80 m).
+                wall.transform.position = new Vector3(0f, 0f, 2.0f);
+                Physics.SyncTransforms();
+
+                float clearDist = CaptionManager.ComputeOcclusionSafeDistance(
+                    Vector3.zero,
+                    Vector3.forward,
+                    Vector3.right,
+                    nominalDistance: 0.8f,
+                    halfPanelWidthAtNominal: 0.18f,
+                    minDistance: 0.4f,
+                    clearance: 0.06f,
+                    occlusionLayerMask: 1 << 2);
+                Assert.AreEqual(0.8f, clearDist, 0.001f);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(wall);
+            }
         }
     }
 }

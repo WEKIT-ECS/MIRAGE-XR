@@ -5,6 +5,7 @@ using System.Runtime.InteropServices;
 using System.Threading;
 using Gsplat;
 using Gsplat.Formats;
+using LearningExperienceEngine.NewDataModel;
 using UnityEngine;
 
 namespace MirageXR
@@ -102,13 +103,13 @@ namespace MirageXR
     /// </summary>
     public static unsafe class VisionOSGaussianSplatBufferPacker
     {
-        public const int MaxRealityKitShDegree = 3;
+        public const int MaxRealityKitShDegree = AssetMemoryEstimator.VisionOSMaxRealityKitShDegree;
 
         /// <summary>
         /// Maximum splats per <c>GaussianSplatResource.BufferResource</c> enforced by visionOS 27.2 RealityKit
         /// (<c>ResourceError: "Implementation currently supports a maximum of 400,000 points"</c>).
         /// </summary>
-        public const int MaxRealityKitSplatsPerChunk = 400_000;
+        public const int MaxRealityKitSplatsPerChunk = AssetMemoryEstimator.VisionOSMaxRealityKitSplatsPerChunk;
 
         /// <summary>
         /// Default total splat budget uploaded to RealityKit on visionOS. Capped at
@@ -120,7 +121,7 @@ namespace MirageXR
         /// (<c>opacity * surfaceArea</c>). Multi-chunk <c>InterleaveAndChunkInPlace</c> remains
         /// available if a higher custom budget is passed explicitly.
         /// </summary>
-        public const int DefaultVisionOSTargetSplatBudget = MaxRealityKitSplatsPerChunk;
+        public const int DefaultVisionOSTargetSplatBudget = AssetMemoryEstimator.VisionOSDefaultTargetSplatBudget;
 
         public const int OffsetPosition = 0;   // 3 * float  = 12 bytes (16-byte aligned)
         public const int OffsetOpacity = 12;   // 1 * half   =  2 bytes (4-byte aligned, +2 B zero pad)
@@ -142,10 +143,7 @@ namespace MirageXR
         /// </summary>
         public static int GetStrideBytes(int shDegree)
         {
-            int clamped = Math.Max(0, Math.Min(shDegree, MaxRealityKitShDegree));
-            int coeffsPerChannel = (clamped + 1) * (clamped + 1);
-            int rawBytes = OffsetSh + coeffsPerChannel * 3 * sizeof(ushort);
-            return (rawBytes + 15) & ~15;
+            return AssetMemoryEstimator.GetVisionOSSplatStrideBytes(shDegree);
         }
 
         /// <summary>

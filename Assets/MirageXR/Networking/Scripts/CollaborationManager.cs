@@ -40,12 +40,19 @@ namespace MirageXR
 		private readonly List<AudioSource> _voiceSources = new();
 		private bool _muteVoiceChat;
 
+		public const string DefaultLobbySessionName = "Default Session";
+
 		public int PlayerId => _networkRunner != null ? _networkRunner.LocalPlayer.PlayerId : -1;
 		public PlayerRef LocalPlayer => _networkRunner != null ? _networkRunner.LocalPlayer : default;
 		public bool IsConnectedToServer => _networkRunner != null && _networkRunner.IsConnectedToServer;
 		public bool IsSharedModeMasterClient => _networkRunner != null && _networkRunner.IsSharedModeMasterClient;
 		public string InvitationCode { get; private set; }
 		public string SessionPassword { get; private set; }
+
+		public void SetInvitationCode(string code)
+		{
+			InvitationCode = string.IsNullOrWhiteSpace(code) ? string.Empty : code.Trim().ToUpperInvariant();
+		}
 
 		public string SessionName { get => ConnectionManager.RoomName; set => ConnectionManager.RoomName = value; }
 
@@ -123,9 +130,16 @@ namespace MirageXR
 
 		public void Disconnect()
 		{
-			_onPlayerLeft.Invoke(_networkRunner, LocalPlayer);
-			_networkRunner.RemoveCallbacks(this);
-			_networkRunner.Shutdown();
+			if (_networkRunner != null)
+			{
+				_onPlayerLeft.Invoke(_networkRunner, LocalPlayer);
+				_networkRunner.RemoveCallbacks(this);
+				_networkRunner.Shutdown();
+				_networkRunner = null;
+			}
+			_fusionVoiceClient = null;
+			InvitationCode = null;
+			ConnectionManager?.ClearAdditionalSessionProperties();
 		}
 
 		public void AddVoiceSpeaker(Speaker speaker, object userData)
@@ -154,38 +168,26 @@ namespace MirageXR
 
 		public async UniTask<bool> StartNewSession()
 		{
+			// Never interrupt or switch rooms if a collaborative session is already running.
+			if (IsConnectedToServer)
+			{
+				return true;
+			}
+
 			if (_networkRunner == null)
 			{
 				CreateRunner();
 			}
 
-			// TODO: move the generation functions into the if clauses
-			// they are currently outside now to demonstrate that we can already generate this but do not actually use it
-
-			//if (string.IsNullOrEmpty(InvitationCode))
-			//{
-			//	InvitationCode = GenerateInvitationCode();
-			//}
-
-			//if (_useInvitationCode)
-			//{
-			//	ConnectionManager.additionalSessionProperties.Add(new ConnectionManager.StringSessionProperty()
-			//	{
-			//		propertyName = "invitationCode",
-			//		value = InvitationCode
-			//	});
-			//}
-
-			//SessionPassword = GeneratePassword(8);
-
-			//if (_useSessionPassword)
-			//{
-			//	ConnectionManager.additionalSessionProperties.Add(new ConnectionManager.StringSessionProperty()
-			//	{
-			//		propertyName = "password",
-			//		value = SessionPassword
-			//	});
-			//}
+			if (!string.IsNullOrWhiteSpace(InvitationCode))
+			{
+				ConnectionManager.SetSessionProperty("invitationCode", InvitationCode);
+			}
+			else if (_useInvitationCode)
+			{
+				InvitationCode = GenerateInvitationCode();
+				ConnectionManager.SetSessionProperty("invitationCode", InvitationCode);
+			}
 
 			_handTrackingManager.StartTracking();
 
@@ -252,9 +254,8 @@ namespace MirageXR
 
 		private string GenerateInvitationCode()
 		{
-			int randomCode = Random.Range(0, 99999);
-			string code = randomCode.ToString("00000");
-			Debug.Log("Generating new invitation code: " + InvitationCode);
+			string code = LearningExperienceEngine.NewDataModel.ActivityManager.GenerateInvitationCode();
+			Debug.Log("Generating new invitation code: " + code);
 			return code;
 		}
 

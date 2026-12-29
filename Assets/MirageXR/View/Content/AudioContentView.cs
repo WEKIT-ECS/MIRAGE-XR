@@ -3,6 +3,7 @@ using Cysharp.Threading.Tasks;
 using i5.Toolkit.Core.VerboseLogging;
 using LearningExperienceEngine;
 using LearningExperienceEngine.DataModel;
+using LearningExperienceEngine.NewDataModel;
 using UnityEngine;
 
 namespace MirageXR.View
@@ -155,13 +156,21 @@ namespace MirageXR.View
             if (!File.Exists(filePath))
             {
                 var cancellationToken = gameObject.GetCancellationTokenOnDestroy();
-                var result = await RootObject.Instance.LEE.AssetsManager.TryDownloadAssetUntilSuccessAsync(activityId, content.Id, content.ContentData.Audio.Id, cancellationToken);
+                var result = await RootObject.Instance.LEE.AssetsManager.TryDownloadAssetUntilSuccessAsync(
+                    activityId, content.Id, content.ContentData.Audio.Id, cancellationToken, AssetKind.Audio);
 
                 if (!result)
                 {
                     Debug.LogError($"Audio file {filePath} does not exist");
                     return false;
                 }
+            }
+
+            var memCheck = AssetMemoryGuard.Instance.CheckFileBeforeUnpack(filePath, AssetKind.Audio, content.Id.ToString());
+            if (!memCheck.Allowed)
+            {
+                AssetMemoryGuard.NotifyBlocked(memCheck);
+                return false;
             }
 
             _audioClip = await SaveLoadAudioUtilities.LoadAudioFileAsync(filePath);

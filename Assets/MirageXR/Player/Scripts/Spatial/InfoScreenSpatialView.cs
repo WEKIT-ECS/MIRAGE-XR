@@ -59,6 +59,8 @@ namespace MirageXR
         private bool _suppressSplineUpdates = false;
         private readonly List<StepsMediaListItemView> _mediaListItemViews = new();
         private readonly List<DetectMediaListItemView> _detectMediaListItemViews = new();
+        private bool _detectImagesDirty;
+        private MediaContainerVisibilityHook _mediaVisibilityHook;
         
         private ActivityStep _step;
         private Camera _camera;
@@ -104,6 +106,16 @@ namespace MirageXR
             if (stepCompletedToggle_Collapsed != null)
             {
                 stepCompletedToggle_Collapsed.onValueChanged.AddListener(OnStepCompleted);
+            }
+
+            if (containerMedia != null)
+            {
+                _mediaVisibilityHook = MediaContainerVisibilityHook.Attach(containerMedia.gameObject);
+                if (_mediaVisibilityHook != null)
+                {
+                    _mediaVisibilityHook.OnBecameVisible -= OnMediaTabBecameVisible;
+                    _mediaVisibilityHook.OnBecameVisible += OnMediaTabBecameVisible;
+                }
             }
             
             UpdateView(step); 
@@ -677,6 +689,14 @@ private void HandleClick()
             LoadDetectImagesAsync(_step).Forget();
         }
 
+        private void OnMediaTabBecameVisible()
+        {
+            if (_detectImagesDirty && _step != null)
+            {
+                LoadDetectImagesAsync(_step).Forget();
+            }
+        }
+
         private async UniTask LoadDetectImagesAsync(ActivityStep step)
         {
             foreach (var item in _detectMediaListItemViews)
@@ -685,7 +705,19 @@ private void HandleClick()
             }
             _detectMediaListItemViews.Clear();
 
-            if (step == null) return;
+            if (step == null)
+            {
+                _detectImagesDirty = false;
+                return;
+            }
+
+            if (containerMedia == null || !containerMedia.gameObject.activeInHierarchy)
+            {
+                _detectImagesDirty = true;
+                return;
+            }
+
+            _detectImagesDirty = false;
 
             var aiManager = RootObject.Instance?.LEE?.ArtificialIntelligenceManager;
             if (aiManager == null) return;
@@ -703,6 +735,12 @@ private void HandleClick()
                 activityId: activityId,
                 stepId: stepId,
                 userId: targetUserId);
+
+            if (_step != step || containerMedia == null || !containerMedia.gameObject.activeInHierarchy)
+            {
+                _detectImagesDirty = true;
+                return;
+            }
 
             if (images != null && containerMedia != null && _detectMediaListItemViewPrefab != null)
             {
@@ -821,6 +859,11 @@ private void HandleClick()
 
         private void OnDestroy()
         {
+            if (_mediaVisibilityHook != null)
+            {
+                _mediaVisibilityHook.OnBecameVisible -= OnMediaTabBecameVisible;
+                _mediaVisibilityHook = null;
+            }
             if (_buttonCloseFullImage != null)
             {
                 _buttonCloseFullImage.onClick.RemoveAllListeners();

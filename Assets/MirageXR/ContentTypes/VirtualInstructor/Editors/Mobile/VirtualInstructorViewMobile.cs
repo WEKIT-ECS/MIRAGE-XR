@@ -314,19 +314,33 @@ namespace MirageXR
 
                 try
                 {
-                    var initResp = await RootObject.Instance.LEE.ArtificialIntelligenceManager.InitializeInstructorAsync(
+                    var aiManager = RootObject.Instance.LEE.ArtificialIntelligenceManager;
+                    var initResp = await aiManager.InitializeInstructorAsync(
                         charName,
                         prompt,
-                        llm?.ApiName);
+                        llm?.ApiName,
+                        this.GetCancellationTokenOnDestroy());
                     if (initResp != null)
                     {
                         threadId = initResp.ThreadId;
                         assistantId = initResp.AssistantId;
                     }
+                    else
+                    {
+                        var err = !string.IsNullOrWhiteSpace(aiManager.LastErrorMessage)
+                            ? aiManager.LastErrorMessage
+                            : "The server did not respond in time.";
+                        Toast.Instance?.Show($"Saved, but Virtual Instructor initialization failed: {err} It will retry when used.");
+                    }
+                }
+                catch (OperationCanceledException)
+                {
+                    return;
                 }
                 catch (Exception ex)
                 {
                     Debug.LogError($"[Instructor] Failed to pre-initialize persistent thread: {ex.Message}");
+                    Toast.Instance?.Show($"Saved, but Virtual Instructor initialization failed: {ex.Message} It will retry when used.");
                 }
             }
 

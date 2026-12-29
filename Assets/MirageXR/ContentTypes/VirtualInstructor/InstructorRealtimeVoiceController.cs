@@ -277,6 +277,7 @@ namespace MirageXR
                     AssistantId = data.PersistentThread == true ? data.AssistantId : null,
                     BargeIn = true,
                     StartMuted = !startUnmuted,
+                    ConnectTimeoutMs = 6000,
                     BargeInMode = UserSettings.realtimeHandsFreeFullDuplex
                         ? RealtimeBargeInMode.HandsFreeFullDuplex
                         : RealtimeBargeInMode.EchoProtectedBargeIn
@@ -309,9 +310,13 @@ namespace MirageXR
                     _streamingPlayer.EnsureStreamingStarted();
                     LipSyncBinder.AttachStreamingAudio(_speakerAudioSource, _streamingPlayer);
                     // Re-apply after AudioSource.Play() starts so iOS FMOD cannot revert the route to the earpiece.
-                    RealtimeBargeInPolicy.TryConfigurePlatformVoiceAudioMode(
-                        session.BargeInPolicy.Mode == RealtimeBargeInMode.HandsFreeFullDuplex,
-                        sessionActive: true);
+                    // Skip when native VPIO hardware AEC is active so AVAudioSessionModeVideoChat is not overwritten.
+                    if (!session.IsHardwareAecActive)
+                    {
+                        RealtimeBargeInPolicy.TryConfigurePlatformVoiceAudioMode(
+                            session.BargeInPolicy.Mode == RealtimeBargeInMode.HandsFreeFullDuplex,
+                            sessionActive: true);
+                    }
                 }
 
                 SetStatus(session.IsMuted ? RealtimeUiStatus.Muted : RealtimeUiStatus.Listening,
@@ -385,10 +390,12 @@ namespace MirageXR
                 return;
             }
 
+            string itemId = _session.ActiveAssistantItemId;
             if (_session.InterruptAssistant())
             {
-                CommitPendingAssistantTranscript();
+                ClearLiveCaption();
                 LipSyncBinder.ResetLipSync(_speakerAudioSource);
+                Debug.Log($"[LiveVoice][Interrupt] Cleared playback & captions (itemId='{itemId}')");
                 SetStatus(RealtimeUiStatus.Interrupted, "Interrupted");
                 ResetInterruptedStatusAfterDelayAsync(_statusVersion).Forget();
             }
@@ -408,7 +415,14 @@ namespace MirageXR
                 var session = _session;
                 _session = null;
                 CommitPendingUserTranscript();
-                CommitPendingAssistantTranscript();
+                if (immediateFlush)
+                {
+                    ClearLiveCaption();
+                }
+                else
+                {
+                    CommitPendingAssistantTranscript();
+                }
 
                 if (session != null)
                 {
@@ -418,13 +432,15 @@ namespace MirageXR
                         _streamingPlayer?.StopStreaming();
                         LipSyncBinder.ResetLipSync(_speakerAudioSource);
                         LipSyncBinder.DetachStreamingAudio(_speakerAudioSource, _streamingPlayer);
-                        await session.CloseAsync();
+                        await session.CloseAsync(flushPlayback: true);
+                        session.Dispose(flushPlayback: true);
                     }
                     else
                     {
+                        await session.CloseAsync(flushPlayback: false);
                         _streamingPlayer?.DrainAndStop();
+                        session.Dispose(flushPlayback: false);
                     }
-                    session.Dispose();
                 }
                 else if (immediateFlush)
                 {
@@ -595,12 +611,8 @@ namespace MirageXR
 
         private void HandleUserSpeechStarted()
         {
-            // RealtimeVoiceSession already guarded & flushed playback if active; only reset uLipSync/UI if not draining/playing.
-            if (_streamingPlayer == null || !_streamingPlayer.IsPlaying)
-            {
-                LipSyncBinder.ResetLipSync(_speakerAudioSource);
-            }
-            CommitPendingAssistantTranscript();
+            LipSyncBinder.ResetLipSync(_speakerAudioSource);
+            ClearLiveCaption();
             _pendingUserTranscript.Clear();
             SetStatus(IsMuted ? RealtimeUiStatus.Muted : RealtimeUiStatus.Listening, "Listening...");
         }
@@ -624,6 +636,7 @@ namespace MirageXR
             if (!string.IsNullOrWhiteSpace(finalText))
             {
                 _lastCommittedUserTranscript = finalText;
+                Debug.Log($"[LiveVoice][STT] User: {finalText}");
                 ShowLiveCaption(finalText, 5f, "You");
             }
         }
@@ -649,10 +662,11 @@ namespace MirageXR
             CommitAssistantTranscriptText(finalText);
         }
 
-        private void HandleAssistantInterrupted(string _)
+        private void HandleAssistantInterrupted(string itemId)
         {
-            CommitPendingAssistantTranscript();
+            ClearLiveCaption();
             LipSyncBinder.ResetLipSync(_speakerAudioSource);
+            Debug.Log($"[LiveVoice][Interrupt] Cleared playback & captions (itemId='{itemId}')");
             SetStatus(RealtimeUiStatus.Interrupted, "Interrupted");
             ResetInterruptedStatusAfterDelayAsync(_statusVersion).Forget();
         }
@@ -727,7 +741,7 @@ namespace MirageXR
             if (oldSession != null)
             {
                 DetachSessionEvents(oldSession);
-                oldSession.Dispose();
+                oldSession.Dispose(flushPlayback: false);
             }
 
             // Always drain/stop the streaming player on disconnect (including clean close) so the AudioSource is released.
@@ -767,6 +781,7 @@ namespace MirageXR
             if (!string.IsNullOrWhiteSpace(text) && text != _lastCommittedUserTranscript)
             {
                 _lastCommittedUserTranscript = text;
+                Debug.Log($"[LiveVoice][STT] User: {text}");
                 ShowLiveCaption(text, 5f, "You");
             }
         }
@@ -787,8 +802,17 @@ namespace MirageXR
             }
 
             _lastCommittedAssistantTranscript = text;
+            Debug.Log($"[LiveVoice][Assistant] {GetSpeakerName()}: {text}");
             ShowLiveCaption(text, 6f, GetSpeakerName());
             _onAssistantSpoken?.Invoke(text, 6f);
+        }
+
+        private void ClearLiveCaption()
+        {
+            _pendingAssistantTranscript.Clear();
+            _lastCommittedAssistantTranscript = null;
+            CaptionManager.Instance?.Clear();
+            EventManager.HideCaption();
         }
 
         private void ShowLiveCaption(string text, float duration, string speaker)

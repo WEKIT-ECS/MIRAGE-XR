@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Reflection;
 using System.Threading;
 using Cysharp.Threading.Tasks;
 using LearningExperienceEngine.DataModel;
@@ -25,6 +26,7 @@ namespace Tests
             public bool LastStartUnmuted { get; private set; }
             public int StopCallCount { get; private set; }
             public int InterruptCallCount { get; private set; }
+            public int StopAudioCallCount { get; private set; }
             public bool StartResult { get; set; } = true;
 
 #pragma warning disable CS0067
@@ -39,6 +41,7 @@ namespace Tests
             public UniTask<AudioClip> AskInstructorWithStringQuestion(string message) => UniTask.FromResult<AudioClip>(null);
             public UniTask<AudioClip> ConvertTextToSpeech(string message) => UniTask.FromResult<AudioClip>(null);
             public void PlayAudio(AudioClip clip) { }
+            public void StopAudio() { StopAudioCallCount++; }
 
             public UniTask<bool> StartRealtimeVoiceAsync(bool startUnmuted = true, CancellationToken cancellationToken = default)
             {
@@ -378,6 +381,91 @@ namespace Tests
             Assert.AreEqual(
                 AutoStartConversationMode.None,
                 InstructorRealtimeVoiceController.DetermineAutoStartConversationMode(liveStart, isUpdate: true, prevStartConversation: false, prevLiveVoice: true, isRealtimeActiveOrConnecting: true));
+        }
+
+        [Test]
+        public void Orchestrator_MultipleInstructorsOffFrustum_FallsBackToActiveRealtimeInstructor_AndStopsAudio()
+        {
+            var orchestrator = new VirtualInstructorOrchestrator();
+            var inactive = new FakeVirtualInstructor
+            {
+                Position = new Vector3(0f, 0f, -50f),
+                SupportsRealtimeVoice = true,
+                IsRealtimeSessionActive = false
+            };
+            var activeRealtime = new FakeVirtualInstructor
+            {
+                Position = new Vector3(0f, 0f, -100f),
+                SupportsRealtimeVoice = true,
+                IsRealtimeSessionActive = true,
+                IsRealtimeMuted = false
+            };
+
+            orchestrator.AddInstructor(inactive);
+            orchestrator.AddInstructor(activeRealtime);
+
+            // Even with multiple instructors and no main camera / off-frustum positions, active Realtime instructor is resolved.
+            Assert.AreSame(activeRealtime, orchestrator.GetActiveInstructor());
+            Assert.IsTrue(orchestrator.IsRealtimeSessionActive());
+
+            orchestrator.StopInstructorAudio();
+            Assert.AreEqual(1, inactive.StopAudioCallCount);
+            Assert.AreEqual(1, activeRealtime.StopAudioCallCount);
+        }
+
+        [Test]
+        public void CaptionEvents_ClearedOnRealtimeInterrupt_NotReShown()
+        {
+            var go = new GameObject("CaptionInterruptTestObj");
+            var shownCaptions = new List<(string text, float duration, string speaker)>();
+            int hideCount = 0;
+
+            EventManager.ShowCaptionDelegate onShow = (text, duration, speaker) => shownCaptions.Add((text, duration, speaker));
+            EventManager.HideCaptionDelegate onHide = () => hideCount++;
+
+            EventManager.OnShowCaption += onShow;
+            EventManager.OnHideCaption += onHide;
+
+            var data = new InstructorContentData { CharacterName = "Hanna" };
+            var controller = new InstructorRealtimeVoiceController(go.transform, () => data);
+            try
+            {
+                var flags = BindingFlags.Instance | BindingFlags.NonPublic;
+                var onDelta = typeof(InstructorRealtimeVoiceController).GetMethod("HandleAssistantTranscriptDelta", flags);
+                var onInterrupted = typeof(InstructorRealtimeVoiceController).GetMethod("HandleAssistantInterrupted", flags);
+                var onUserSpeechStarted = typeof(InstructorRealtimeVoiceController).GetMethod("HandleUserSpeechStarted", flags);
+
+                Assert.IsNotNull(onDelta);
+                Assert.IsNotNull(onInterrupted);
+                Assert.IsNotNull(onUserSpeechStarted);
+
+                // 1. Assistant streams caption, then gets interrupted -> HideCaption fires, caption is NOT re-shown.
+                onDelta.Invoke(controller, new object[] { "Let me explain step one..." });
+                Assert.AreEqual(1, shownCaptions.Count);
+
+                shownCaptions.Clear();
+                hideCount = 0;
+                onInterrupted.Invoke(controller, new object[] { "item_1" });
+                Assert.AreEqual(1, hideCount, "Interrupt must fire EventManager.OnHideCaption.");
+                Assert.AreEqual(0, shownCaptions.Count, "Interrupt must NOT re-show interrupted assistant caption.");
+
+                // 2. Assistant streams caption, then user.speech_started arrives -> HideCaption fires, caption is NOT re-shown.
+                onDelta.Invoke(controller, new object[] { "Continuing with step two..." });
+                Assert.AreEqual(1, shownCaptions.Count);
+
+                shownCaptions.Clear();
+                hideCount = 0;
+                onUserSpeechStarted.Invoke(controller, null);
+                Assert.AreEqual(1, hideCount, "user.speech_started must fire EventManager.OnHideCaption.");
+                Assert.AreEqual(0, shownCaptions.Count, "user.speech_started must NOT re-show interrupted assistant caption.");
+            }
+            finally
+            {
+                EventManager.OnShowCaption -= onShow;
+                EventManager.OnHideCaption -= onHide;
+                controller.Dispose();
+                UnityEngine.Object.DestroyImmediate(go);
+            }
         }
     }
 }

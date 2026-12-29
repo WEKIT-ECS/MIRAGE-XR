@@ -226,7 +226,10 @@ namespace MirageXR
         protected override async UniTask SendRecordingAsync(AudioClip clip)
         {
             Debug.Log("SendRecordingAsync");
-            _Loading.SetActive(true);
+            if (RealtimeCoordinator == null || !RealtimeCoordinator.IsRealtimeModeActive)
+            {
+                _Loading.SetActive(true);
+            }
             
             if (responseClip == null)
             {

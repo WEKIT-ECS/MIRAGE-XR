@@ -205,6 +205,14 @@ namespace MirageXR
             }
         }
 
+        public void StopInstructorAudio()
+        {
+            foreach (var instructor in _instructors)
+            {
+                instructor?.StopAudio();
+            }
+        }
+
         private IVirtualInstructor DetermineVirtualInstructor()
         {
             if (_instructors.Count == 0)
@@ -215,15 +223,27 @@ namespace MirageXR
             if (_instructors.Count == 1)
                 return _instructors[0];
 
+            IVirtualInstructor activeRealtime = null;
+            foreach (var instructor in _instructors)
+            {
+                if (instructor != null && instructor.IsRealtimeSessionActive)
+                {
+                    activeRealtime = instructor;
+                    break;
+                }
+            }
+
             if (Camera.main == null)
             {
                 Debug.LogWarning("[Orchestrator] No camera available to disambiguate multiple instructors.");
-                return _instructors[0];
+                return activeRealtime ?? _instructors[0];
             }
 
             var cam = Camera.main;
-            IVirtualInstructor closest = null;
-            float minDistance = float.MaxValue;
+            IVirtualInstructor closestVisible = null;
+            float minVisibleDistance = float.MaxValue;
+            IVirtualInstructor closestAny = null;
+            float minAnyDistance = float.MaxValue;
 
             foreach (var instructor in _instructors)
             {
@@ -231,6 +251,13 @@ namespace MirageXR
 
                 try
                 {
+                    float distance = Vector3.Distance(cam.transform.position, instructor.Position);
+                    if (distance < minAnyDistance)
+                    {
+                        minAnyDistance = distance;
+                        closestAny = instructor;
+                    }
+
                     var viewPos = cam.WorldToViewportPoint(instructor.Position);
                     bool isVisible = viewPos.x is >= 0 and <= 1 &&
                                      viewPos.y is >= 0 and <= 1 &&
@@ -238,11 +265,10 @@ namespace MirageXR
 
                     if (!isVisible) continue;
 
-                    float distance = Vector3.Distance(cam.transform.position, instructor.Position);
-                    if (distance < minDistance)
+                    if (distance < minVisibleDistance)
                     {
-                        minDistance = distance;
-                        closest = instructor;
+                        minVisibleDistance = distance;
+                        closestVisible = instructor;
                     }
                 }
                 catch (Exception e)
@@ -251,7 +277,7 @@ namespace MirageXR
                 }
             }
 
-            return closest;
+            return closestVisible ?? activeRealtime ?? closestAny ?? _instructors[0];
         }
 
         private void NotifyAvailability()

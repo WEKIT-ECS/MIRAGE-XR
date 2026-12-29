@@ -5,7 +5,7 @@ using System.Threading;
 using Cysharp.Threading.Tasks;
 using Gsplat;
 using Gsplat.Formats;
-using MirageXR.MemoryGuard;
+using LearningExperienceEngine.NewDataModel;
 using UnityEngine;
 
 namespace MirageXR
@@ -33,7 +33,7 @@ namespace MirageXR
                 return UniTask.FromResult(false);
             }
 
-            var memCheck = AssetMemoryGuard.Default.CheckBytesBeforeUnpack(spzBytes, AssetMemoryKind.SpzSplat, label);
+            var memCheck = AssetMemoryGuard.Instance.CheckBytesBeforeUnpack(spzBytes, AssetKind.SpzSplat, label);
             if (!memCheck.Allowed)
             {
                 AssetMemoryGuard.NotifyBlocked(memCheck, showUserDialog: false);
@@ -59,7 +59,7 @@ namespace MirageXR
                 return UniTask.FromResult(false);
             }
 
-            var memCheck = AssetMemoryGuard.Default.CheckFileBeforeUnpack(filePath, AssetMemoryKind.SpzSplat, label);
+            var memCheck = AssetMemoryGuard.Instance.CheckFileBeforeUnpack(filePath, AssetKind.SpzSplat, label);
             if (!memCheck.Allowed)
             {
                 AssetMemoryGuard.NotifyBlocked(memCheck, showUserDialog: false);

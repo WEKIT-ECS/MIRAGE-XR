@@ -31,6 +31,8 @@ namespace MirageXR
         [SerializeField] private GameObject _mainScreenPrefab;
         [SerializeField] private GameObject _signInSCreenPrefab;
 
+        private Coroutine _smoothScrollCoroutine;
+
         public void SetActionOnButtonSortingClick(UnityAction action) => _buttonSorting.SafeSetListener(action);
         public void SetActionOnButtonBackClick(UnityAction action) => _buttonBack.SafeSetListener(action);
         public void SetBackButtonActive(bool value) => _buttonBack.gameObject.SetActive(value);
@@ -68,35 +70,83 @@ namespace MirageXR
             return _activityListItemPrefab;
         }
 
+        private void OnDisable()
+        {
+            if (_smoothScrollCoroutine != null)
+            {
+                StopCoroutine(_smoothScrollCoroutine);
+                _smoothScrollCoroutine = null;
+            }
+        }
+
         public void ActivityListScrollToTop()
         {
-            _scrollRect.verticalNormalizedPosition = 1f;
+            if (_scrollRect != null)
+            {
+                _scrollRect.verticalNormalizedPosition = 1f;
+            }
         }
 
         public void ActivityListScrollToBottom()
         {
-            _scrollRect.verticalNormalizedPosition = 0f;
+            if (_scrollRect != null)
+            {
+                _scrollRect.verticalNormalizedPosition = 0f;
+            }
         }
 
         public void ActivityListScrollToTopSmooth(float duration = 0.3f)
         {
-            StartCoroutine(SmoothScrollToTop(duration));
+            if (_scrollRect == null)
+            {
+                return;
+            }
+
+            if (!isActiveAndEnabled || !gameObject.activeInHierarchy || duration <= 0f)
+            {
+                _scrollRect.verticalNormalizedPosition = 1f;
+                return;
+            }
+
+            if (_smoothScrollCoroutine != null)
+            {
+                StopCoroutine(_smoothScrollCoroutine);
+            }
+
+            _smoothScrollCoroutine = StartCoroutine(SmoothScrollToTop(duration));
         }
 
         private IEnumerator SmoothScrollToTop(float duration)
         {
+            if (_scrollRect == null)
+            {
+                _smoothScrollCoroutine = null;
+                yield break;
+            }
+
             var start = _scrollRect.verticalNormalizedPosition;
             var elapsed = 0f;
 
             while (elapsed < duration)
             {
+                if (_scrollRect == null)
+                {
+                    _smoothScrollCoroutine = null;
+                    yield break;
+                }
+
                 elapsed += Time.deltaTime;
                 var t = Mathf.Clamp01(elapsed / duration);
                 _scrollRect.verticalNormalizedPosition = Mathf.Lerp(start, 1f, t);
                 yield return null;
             }
 
-            _scrollRect.verticalNormalizedPosition = 1f;
+            if (_scrollRect != null)
+            {
+                _scrollRect.verticalNormalizedPosition = 1f;
+            }
+
+            _smoothScrollCoroutine = null;
         }
     }
 }

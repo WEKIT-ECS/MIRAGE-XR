@@ -40,7 +40,13 @@ namespace MirageXR
 
 #if FUSION2
 			var collaborationManager = RootObject.Instance.CollaborationManager;
-			_invitationCodeLabel.text = collaborationManager.InvitationCode;
+			var displayCode = !string.IsNullOrWhiteSpace(collaborationManager.InvitationCode)
+				? collaborationManager.InvitationCode
+				: collaborationManager.SessionName;
+			if (_invitationCodeLabel != null)
+			{
+				_invitationCodeLabel.text = displayCode;
+			}
 			_passwordLabel.text = collaborationManager.SessionPassword;
 			_userNameLabel.text = collaborationManager.UserManager.LocalUserData.UserName;
 			_micToggle.isOn = collaborationManager.VoiceMicrophoneEnabled;
@@ -49,12 +55,65 @@ namespace MirageXR
 			_audioToggle.SafeAddListener(OnAudioToggleChanged);
 			_btnExit.SafeSetListener(Disconnect);
 
+			WireCopyAndInviteButtons(displayCode);
+
 			collaborationManager.UserManager.LocalUserData.UserNameChanged += OnUserNameChanged;
 			collaborationManager.UserManager.UserListChanged += OnNetworkedUserDataListChanged;
 			collaborationManager.UserManager.AnyUserNameChanged += OnAnyUserNameChanged;
 			_userListItems = _userListContainer.GetComponentsInChildren<UserListItem>().ToList();
 			UpdatePlayerList();
 #endif
+		}
+
+		private void WireCopyAndInviteButtons(string displayCode)
+		{
+			if (_invitationCodeLabel != null && _invitationCodeLabel.transform.parent != null)
+			{
+				var copyBtn = _invitationCodeLabel.transform.parent.GetComponentInChildren<Button>(true);
+				if (copyBtn != null)
+				{
+					copyBtn.SafeSetListener(() =>
+					{
+						GUIUtility.systemCopyBuffer = displayCode ?? string.Empty;
+					});
+				}
+			}
+
+			var buttons = GetComponentsInChildren<Button>(true);
+			foreach (var btn in buttons)
+			{
+				var tmp = btn.GetComponentInChildren<TMP_Text>(true);
+				if (tmp != null && tmp.text != null && tmp.text.IndexOf("Invite participants", StringComparison.OrdinalIgnoreCase) >= 0)
+				{
+					btn.onClick.RemoveAllListeners();
+					btn.onClick.AddListener(OnInviteParticipantsClicked);
+					break;
+				}
+			}
+		}
+
+		private void OnInviteParticipantsClicked()
+		{
+			var activityManager = RootObject.Instance?.LEE?.ActivityManager;
+			var activity = activityManager?.Activity;
+			if (activity != null)
+			{
+				var code = activityManager.EnsureInvitationCode();
+				MenuManager.Instance.ShowActivitySharePopupView(
+					activity.Id,
+					activity.Name,
+					activity.Description,
+					code,
+					activity.TrainingDate);
+			}
+			else
+			{
+#if FUSION2
+				var collab = RootObject.Instance?.CollaborationManager;
+				var code = !string.IsNullOrWhiteSpace(collab?.InvitationCode) ? collab.InvitationCode : collab?.SessionName;
+				GUIUtility.systemCopyBuffer = code ?? string.Empty;
+#endif
+			}
 		}
 
 #if FUSION2

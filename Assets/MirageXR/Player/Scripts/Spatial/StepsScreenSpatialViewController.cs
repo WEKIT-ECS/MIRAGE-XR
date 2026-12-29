@@ -22,6 +22,8 @@ namespace MirageXR
         private readonly List<StepsMediaListItemView> _mediaListItemViews = new();
         private readonly List<StepsToolsListItemView> _toolsListItemViews = new();
         private readonly List<DetectMediaListItemView> _detectMediaListItemViews = new();
+        private bool _detectImagesDirty;
+        private MediaContainerVisibilityHook _mediaVisibilityHook;
         private Toggle _toggleAllUsers;
         private GameObject _toggleAllUsersContainer;
         private GameObject _runtimeFullImageOverlay;
@@ -54,11 +56,27 @@ namespace MirageXR
             RootObject.Instance.LEE.StepManager.OnStepChanged += StepManagerOnStepChanged;
             RootObject.Instance.LEE.ContentManager.OnContentActivated += ContentManagerOnContentActivated;
             RootObject.Instance.LEE.ContentManager.OnContentUpdated += ContentManagerOnContentUpdated;
+
+            var mediaContainer = View?.GetContainerMedia();
+            if (mediaContainer != null)
+            {
+                _mediaVisibilityHook = MediaContainerVisibilityHook.Attach(mediaContainer.gameObject);
+                if (_mediaVisibilityHook != null)
+                {
+                    _mediaVisibilityHook.OnBecameVisible -= OnMediaTabBecameVisible;
+                    _mediaVisibilityHook.OnBecameVisible += OnMediaTabBecameVisible;
+                }
+            }
         }
 
         protected override void OnUnbind()
         {
             base.OnUnbind();
+            if (_mediaVisibilityHook != null)
+            {
+                _mediaVisibilityHook.OnBecameVisible -= OnMediaTabBecameVisible;
+                _mediaVisibilityHook = null;
+            }
             if (_toggleAllUsers != null)
             {
                 _toggleAllUsers.onValueChanged.RemoveListener(OnToggleAllUsersValueChanged);
@@ -589,6 +607,14 @@ namespace MirageXR
             }
         }
 
+        private void OnMediaTabBecameVisible()
+        {
+            if (_detectImagesDirty && _step != null)
+            {
+                LoadDetectImagesAsync(_step).Forget();
+            }
+        }
+
         private async UniTask LoadDetectImagesAsync(ActivityStep step)
         {
             foreach (var item in _detectMediaListItemViews)
@@ -597,7 +623,20 @@ namespace MirageXR
             }
             _detectMediaListItemViews.Clear();
 
-            if (step == null) return;
+            if (step == null)
+            {
+                _detectImagesDirty = false;
+                return;
+            }
+
+            var container = View?.GetContainerMedia();
+            if (container == null || !container.gameObject.activeInHierarchy)
+            {
+                _detectImagesDirty = true;
+                return;
+            }
+
+            _detectImagesDirty = false;
 
             var aiManager = RootObject.Instance?.LEE?.ArtificialIntelligenceManager;
             if (aiManager == null) return;
@@ -616,7 +655,12 @@ namespace MirageXR
                 stepId: stepId,
                 userId: targetUserId);
 
-            var container = View?.GetContainerMedia();
+            if (_step != step || container == null || !container.gameObject.activeInHierarchy)
+            {
+                _detectImagesDirty = true;
+                return;
+            }
+
             var prefab = View?.GetDetectMediaListItemViewPrefab();
 
             if (images != null && container != null && prefab != null)
@@ -968,6 +1012,7 @@ namespace MirageXR
 
             _step = null;
             _contents = null;
+            _detectImagesDirty = false;
 
             if (View != null)
             {

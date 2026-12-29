@@ -130,4 +130,21 @@ public class TabSwitcher : MonoBehaviour
             _isSwitching = false;
         }
     }
+
+    public void SetTabVisible(int tabIndex, bool visible)
+    {
+        Initialize();
+        if (toggles != null && tabIndex >= 0 && tabIndex < toggles.Count && toggles[tabIndex] != null)
+        {
+            toggles[tabIndex].gameObject.SetActive(visible);
+            if (toggles[tabIndex].transform.parent is RectTransform parentRt)
+            {
+                LayoutRebuilder.ForceRebuildLayoutImmediate(parentRt);
+            }
+        }
+        if (!visible && tabs != null && tabIndex >= 0 && tabIndex < tabs.Count && tabs[tabIndex] != null)
+        {
+            tabs[tabIndex].SetActive(false);
+        }
+    }
 }

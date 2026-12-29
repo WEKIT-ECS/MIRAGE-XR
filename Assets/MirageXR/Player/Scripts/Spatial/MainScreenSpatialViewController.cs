@@ -33,6 +33,7 @@ namespace MirageXR
             RootObject.Instance.LEE.ActivityManager.OnActivitiesFetched += OnActivitiesFetched;
             RootObject.Instance.LEE.ActivityManager.OnActivityLoaded += OnActivityLoaded;
             RootObject.Instance.LEE.ActivityManager.OnActivityClosed += OnActivityClosed;
+            SortingScreenSpatialView.OnSortingSettingsChanged += OnSortingSettingsChanged;
             RootObject.Instance.LEE.ActivityManager.OnEditorModeChanged += OnEditorModeChanged;
             RootObject.Instance.LEE.AuthorizationManager.OnLoginCompleted += OnLoginCompleted;
             RootObject.Instance.LEE.AuthorizationManager.OnPrivilegesChanged += UpdateAddNewActivityButtonState;
@@ -51,6 +52,7 @@ namespace MirageXR
                     RootObject.Instance.LEE.ActivityManager.OnActivityClosed -= OnActivityClosed;
                     RootObject.Instance.LEE.ActivityManager.OnEditorModeChanged -= OnEditorModeChanged;
                 }
+                SortingScreenSpatialView.OnSortingSettingsChanged -= OnSortingSettingsChanged;
                 if (RootObject.Instance.LEE.AuthorizationManager != null)
                 {
                     RootObject.Instance.LEE.AuthorizationManager.OnLoginCompleted -= OnLoginCompleted;
@@ -81,7 +83,10 @@ namespace MirageXR
         private async UniTask FetchActivitiesAsync()
         {
             await RootObject.Instance.LEE.ActivityManager.FetchActivitiesAsync();
-            View.ActivityListScrollToTopSmooth();
+            if (View != null)
+            {
+                View.ActivityListScrollToTopSmooth();
+            }
         } 
 
         private void OnRegisterButtonClick()
@@ -152,10 +157,28 @@ namespace MirageXR
             View.SetAddNewActivityButtonActive(RootObject.Instance.LEE.AuthorizationManager.CanCreateActivity);
         }
 
+        private void OnSortingSettingsChanged()
+        {
+            if (_lastResponse != null)
+            {
+                OnActivitiesFetched(_lastResponse);
+            }
+        }
+
         private void OnActivitiesFetched(ActivityResponse response)
         {
+            if (response == null)
+            {
+                return;
+            }
+
             _lastResponse = response;
             UpdateAddNewActivityButtonState();
+
+            if (View == null)
+            {
+                return;
+            }
 
             var container = View.GetActivityContainer();
             var prefab = View.GetActivityListItemPrefab();
@@ -166,15 +189,33 @@ namespace MirageXR
                 Destroy(child.gameObject);
             }
 
-            IEnumerable<LearningExperienceEngine.DTOs.Activity> activities = response.Activities;
+            IEnumerable<LearningExperienceEngine.DTOs.Activity> activities =
+                response.Activities ?? Enumerable.Empty<LearningExperienceEngine.DTOs.Activity>();
+
+            switch (LearningExperienceEngine.UserSettings.currentShowby)
+            {
+                case LearningExperienceEngine.UserSettings.ShowBy.MYASSIGNMENTS:
+                    activities = activities.Where(ActivityListItem_v2.IsCurrentUserAssigned);
+                    break;
+                case LearningExperienceEngine.UserSettings.ShowBy.MYACTIVITIES:
+                    activities = activities.Where(ActivityListItem_v2.IsCurrentUserAuthor);
+                    break;
+            }
+
             if (!string.IsNullOrEmpty(_activeTagFilter))
             {
                 activities = activities.Where(a => a.Tags != null && a.Tags.Contains(_activeTagFilter));
             }
 
+            var sorted = CalendarDateHelper.SortActivities(
+                activities,
+                LearningExperienceEngine.UserSettings.currentSortby,
+                ActivityListItem_v2.IsCurrentUserAssigned,
+                ActivityListItem_v2.IsCurrentUserAuthor).ToList();
+
             if (LearningExperienceEngine.UserSettings.groupByTags)
             {
-                var taggedActivities = activities.SelectMany(a =>
+                var taggedActivities = sorted.SelectMany(a =>
                 {
                     if (a.Tags == null || a.Tags.Count == 0)
                     {
@@ -210,7 +251,7 @@ namespace MirageXR
             else
             {
                 ActivitySpatialListItem selectedItem = null;
-                foreach (var activity in activities)
+                foreach (var activity in sorted)
                 {
                     var isSelected = activity.Id == selectedActivityId;
                     var item = Instantiate(prefab, container);

@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Linq;
 using Cysharp.Threading.Tasks;
 using LearningExperienceEngine.DataModel;
@@ -7,14 +6,15 @@ using LearningExperienceEngine.NewDataModel;
 using UnityEngine;
 using Activity = LearningExperienceEngine.DataModel.Activity;
 
-namespace MirageXR  //TODO: add Spatial namespace
+namespace MirageXR
 {
     public class NewActivityScreenSpatialViewController : ScreenViewController<NewActivityScreenSpatialViewController, NewActivityScreenSpatialView>
-    {   //TODO: rename to ActivityScreenViewController
+    {
         private Activity _activity;
         private Texture2D _texture;
         private System.Threading.CancellationTokenSource _updateInfoCts;
         private bool _hasStartedActivity;
+        private float _lastTwinStyleClickTime;
 
         public override ScreenName ScreenName => ScreenName.NewActivityScreen;
 
@@ -23,11 +23,12 @@ namespace MirageXR  //TODO: add Spatial namespace
         protected override void OnBind()
         {
             base.OnBind();
-            View.InitializeDropdowns();
             View.SetActionOnButtonBackClick(OnButtonBackClicked);
             View.SetActionOnButtonCloseClick(OnButtonCloseClicked);
             View.SetActionOnButtonSettingsClick(OnButtonSettingsClicked);
             View.SetActionOnButtonCollaborativeSessionClick(OnButtonCollaborativeSessionClicked);
+            View.SetActionOnButtonShareClick(OnButtonShareClicked);
+            View.SetActionOnTrainingDateClick(OnButtonTrainingDateClicked);
             View.SetActionOnButtonAddNewStepClick(OnButtonAddNewStepClicked);
             View.SetActionOnButtonNextStepClick(OnButtonNextStepClicked);
             View.SetActionOnButtonPreviousStepClick(OnButtonPreviousStepClicked);
@@ -41,18 +42,8 @@ namespace MirageXR  //TODO: add Spatial namespace
             View.SetActionOnButtonDeleteThumbnailClick(OnButtonDeleteThumbnailClicked);
 
             View.SetActionOnInputFieldActivityNameEditEnd(OnInputFieldActivityNameEditEnd);
-            View.SetActionOnInputFieldActivityTagsEditEnd(OnInputFieldActivityTagsEditEnd);
             View.SetActionOnInputFieldActivityDescriptionEditEnd(OnInputFieldActivityDescriptionEditEnd);
-            View.SetActionOnDropdownVisibilityChanged(OnDropdownVisibilityChanged);
-            View.SetActionOnDropdownPublicationStatusChanged(OnDropdownPublicationStatusChanged);
-            View.SetActionOnInputFieldCustomerScopeEditEnd(OnInputFieldCustomerScopeEditEnd);
-            View.SetActionOnButtonAddGrantClick(OnButtonAddGrantClicked);
-            View.SetActionOnButtonDuplicateClick(OnButtonDuplicateClicked);
             View.SetActionOnButtonStartActivityClick(OnButtonStartActivityClicked);
-            View.SetActionOnToggleLicenseBY(OnToggleLicenseBYChanged);
-            View.SetActionOnToggleLicenseSA(OnToggleLicenseSAChanged);
-            View.SetActionOnToggleLicenseND(OnToggleLicenseNDChanged);
-            View.SetActionOnToggleLicenseNC(OnToggleLicenseNCChanged);
 
             RootObject.Instance.LEE.ActivityManager.OnActivityLoaded += OnActivityLoaded;
             RootObject.Instance.LEE.ActivityManager.OnActivityUpdated += OnActivityUpdated;
@@ -107,87 +98,9 @@ namespace MirageXR  //TODO: add Spatial namespace
             RootObject.Instance.LEE.ActivityManager.SetActivityName(text);
         }
 
-        private void OnInputFieldActivityTagsEditEnd(string text)
-        {
-            var tags = text?.Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries)
-                           .Select(t => t.Trim())
-                           .Where(t => !string.IsNullOrEmpty(t))
-                           .ToList() ?? new List<string>();
-            RootObject.Instance.LEE.ActivityManager.SetActivityTags(tags);
-        }
-
         private void OnInputFieldActivityDescriptionEditEnd(string text)
         {
             RootObject.Instance.LEE.ActivityManager.SetActivityDescription(text);
-        }
-
-        private void OnDropdownVisibilityChanged(int index)
-        {
-            string[] options = { "private", "protected", "unlisted", "public" };
-            if (index >= 0 && index < options.Length)
-            {
-                RootObject.Instance.LEE.ActivityManager.SetActivityVisibility(options[index]);
-            }
-        }
-
-        private void OnDropdownPublicationStatusChanged(int index)
-        {
-            string[] options = { "draft", "published" };
-            if (index >= 0 && index < options.Length && _activity != null)
-            {
-                RootObject.Instance.LEE.ActivityManager.SetActivityPublicationStatus(options[index]);
-            }
-        }
-
-        private void OnInputFieldCustomerScopeEditEnd(string text)
-        {
-            if (_activity == null || string.IsNullOrWhiteSpace(text)) return;
-            var trimmedScope = text.Trim();
-            var auth = RootObject.Instance.LEE.AuthorizationManager;
-            if (!auth.HasScopePrivilege(trimmedScope, "create"))
-            {
-                if (DialogWindow.Instance != null)
-                {
-                    DialogWindow.Instance.Show("Permission Denied", $"You do not have creator privileges for customer scope '{trimmedScope}'.", new DialogButtonContent("OK"));
-                }
-                View.SetInputFieldCustomerScopeText(string.IsNullOrWhiteSpace(_activity.CustomerScope) ? "wekit" : _activity.CustomerScope);
-                return;
-            }
-            RootObject.Instance.LEE.ActivityManager.SetActivityCustomerScope(trimmedScope);
-        }
-
-        private void OnToggleLicenseBYChanged(bool value)
-        {
-            if (_activity == null) return;
-            _activity.License ??= new ActivityLicense();
-            _activity.License.Attribution = value;
-            RootObject.Instance.LEE.ActivityManager.SetActivityLicense(_activity.License);
-            View.SetCreatorAttributionText(value && !string.IsNullOrEmpty(_activity.Creator?.Name) ? $"Created by: {_activity.Creator.Name}" : string.Empty, value && !string.IsNullOrEmpty(_activity.Creator?.Name));
-        }
-
-        private void OnToggleLicenseSAChanged(bool value)
-        {
-            if (_activity == null) return;
-            _activity.License ??= new ActivityLicense();
-            _activity.License.ShareAlike = value;
-            RootObject.Instance.LEE.ActivityManager.SetActivityLicense(_activity.License);
-        }
-
-        private void OnToggleLicenseNDChanged(bool value)
-        {
-            if (_activity == null) return;
-            _activity.License ??= new ActivityLicense();
-            _activity.License.NoDerivatives = value;
-            RootObject.Instance.LEE.ActivityManager.SetActivityLicense(_activity.License);
-            UpdateEditToggleState();
-        }
-
-        private void OnToggleLicenseNCChanged(bool value)
-        {
-            if (_activity == null) return;
-            _activity.License ??= new ActivityLicense();
-            _activity.License.NonCommercial = value;
-            RootObject.Instance.LEE.ActivityManager.SetActivityLicense(_activity.License);
         }
 
         private bool CheckIsCreator()
@@ -216,50 +129,27 @@ namespace MirageXR  //TODO: add Spatial namespace
         private bool CanUpdate() => CheckIsCreator() || HasScopePrivilege("update") || HasScopePrivilege("admin") || _activity?.EffectivePermissions == null || _activity.EffectivePermissions.Update;
         private bool CanShare() => CheckIsCreator() || HasScopePrivilege("share") || HasScopePrivilege("admin") || _activity?.EffectivePermissions == null || _activity.EffectivePermissions.Share;
         private bool CanDuplicate() => CheckIsCreator() || HasScopePrivilege("duplicate") || HasScopePrivilege("admin") || _activity?.EffectivePermissions == null || (_activity.EffectivePermissions.Duplicate && _activity.EffectivePermissions.Read);
-
-        private void OnButtonAddGrantClicked()
-        {
-            if (!View.IsAddGrantPanelActive())
-            {
-                View.SetAddGrantPanelActive(true);
-                View.HighlightGranteeInputError();
-                return;
-            }
-
-            if (View.TryGetNewGrantData(out var grant))
-            {
-                RootObject.Instance.LEE.ActivityManager.AddActivityGrant(grant);
-                View.ClearNewGrantInputs();
-                bool isEditor = RootObject.Instance.LEE.ActivityManager.IsEditorMode;
-                View.SetGrantsList(_activity?.Grants, isEditor, CanShare(), OnRemoveGrant);
-            }
-            else
-            {
-                View.HighlightGranteeInputError();
-                if (DialogWindow.Instance != null)
-                {
-                    DialogWindow.Instance.Show("Grantee Required", "Please enter a valid user or group ID to add a grant.", new DialogButtonContent("OK"));
-                }
-            }
-        }
-
-        private void OnRemoveGrant(int index)
-        {
-            RootObject.Instance.LEE.ActivityManager.RemoveActivityGrant(index);
-            bool isEditor = RootObject.Instance.LEE.ActivityManager.IsEditorMode;
-            View.SetGrantsList(_activity?.Grants, isEditor, CanShare(), OnRemoveGrant);
-        }
+        private bool CanDelete() => CheckIsCreator() || HasScopePrivilege("delete") || HasScopePrivilege("admin") || _activity?.EffectivePermissions == null || _activity.EffectivePermissions.Delete;
 
         private void OnButtonStartActivityClicked()
         {
-            _hasStartedActivity = true;
-            View.SetButtonStartActivityActive(false);
-
-            if (_activity?.Steps != null && _activity.Steps.Count > 0)
+            if (!_hasStartedActivity)
             {
-                RootObject.Instance.LEE.StepManager.GoToStep(_activity.Steps[0].Id);
+                _hasStartedActivity = true;
+                View.SetPlayStopButtonState(true, true);
+                if (_activity?.Steps != null && _activity.Steps.Count > 0)
+                {
+                    RootObject.Instance.LEE.StepManager.GoToStep(_activity.Steps[0].Id);
+                }
             }
-            View.SwitchToStepsTab();
+            else
+            {
+                _hasStartedActivity = false;
+                LearningExperienceEngine.EventManager.ClearAll();
+                // Non-destructively emit empty content list so Play can re-render step content again.
+                RootObject.Instance?.LEE?.ContentManager?.ShowContent(Guid.Empty);
+                View.SetPlayStopButtonState(true, false);
+            }
         }
 
         private void OnButtonDuplicateClicked()
@@ -294,20 +184,13 @@ namespace MirageXR  //TODO: add Spatial namespace
                 return;
             }
 
-            string targetScope;
-            if (!string.IsNullOrEmpty(_activity.CustomerScope) && allowedDestinations.Any(s => string.Equals(s, _activity.CustomerScope, StringComparison.OrdinalIgnoreCase)))
-            {
-                targetScope = _activity.CustomerScope;
-            }
-            else
-            {
-                targetScope = allowedDestinations[0];
-            }
+            string targetScope = (!string.IsNullOrEmpty(_activity.CustomerScope) && allowedDestinations.Any(s => string.Equals(s, _activity.CustomerScope, StringComparison.OrdinalIgnoreCase)))
+                ? _activity.CustomerScope
+                : allowedDestinations[0];
 
             try
             {
                 var duplicateName = "Copy of " + _activity.Name;
-
                 var duplicated = await RootObject.Instance.LEE.ActivityManager.DuplicateActivityAsync(_activity.Id, targetScope, duplicateName);
                 if (duplicated != null && duplicated.Id != Guid.Empty)
                 {
@@ -330,6 +213,41 @@ namespace MirageXR  //TODO: add Spatial namespace
             }
         }
 
+        private void OnButtonDeleteActivityConfirmed()
+        {
+            OnButtonDeleteActivityConfirmedAsync().Forget();
+        }
+
+        private async UniTask OnButtonDeleteActivityConfirmedAsync()
+        {
+            if (_activity == null) return;
+            try
+            {
+                var id = _activity.Id;
+                await RootObject.Instance.LEE.ActivityManager.DeleteActivityAsync(id);
+                OnButtonCloseClicked();
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning($"Failed to delete activity '{_activity?.Name}'");
+                Debug.LogException(ex);
+                if (DialogWindow.Instance != null)
+                {
+                    DialogWindow.Instance.Show("Error", $"Delete failed: {ex.Message}", new DialogButtonContent("OK"));
+                }
+            }
+        }
+
+        private void RefreshMetadataFromSettings()
+        {
+            if (_activity == null) return;
+            View.SetLicenseSummaryText(ActivitySettingsSpatialView.FormatLicenseSummary(_activity.License));
+            bool showBY = _activity.License == null || _activity.License.Attribution;
+            string creatorName = _activity.Creator?.Name;
+            View.SetCreatorAttributionText(creatorName, showBY && !string.IsNullOrEmpty(creatorName));
+            UpdateEditToggleState();
+        }
+
         private void OnButtonThumbnailClicked()
         {
             var prefab = MenuManager.Instance.GetImageSelectPopupViewPrefab();
@@ -348,15 +266,14 @@ namespace MirageXR  //TODO: add Spatial namespace
                 return;
             }
 
-            SetThumbnailView(texture);
-            View.SetButtonDeleteThumbnailActive(true);
+            SetThumbnailView(texture, RootObject.Instance.LEE.ActivityManager.IsEditorMode);
+            View.SetButtonDeleteThumbnailActive(RootObject.Instance.LEE.ActivityManager.IsEditorMode);
 
             try
             {
                 var activityId = _activity.Id;
                 var nextVersion = FileModel.GetNextVersion(_activity.Thumbnail);
 
-                // Delete existing server and local thumbnail if one exists
                 if (_activity.Thumbnail != null && _activity.Thumbnail.Id != Guid.Empty)
                 {
                     await RootObject.Instance.LEE.MediaManager.DeleteMediaFileAsync(activityId, _activity.Thumbnail.Id);
@@ -397,18 +314,15 @@ namespace MirageXR  //TODO: add Spatial namespace
             try
             {
                 var activityId = _activity.Id;
-
-                // Delete server asset and local file
                 if (_activity.Thumbnail != null && _activity.Thumbnail.Id != Guid.Empty)
                 {
                     await RootObject.Instance.LEE.MediaManager.DeleteMediaFileAsync(activityId, _activity.Thumbnail.Id);
                 }
 
-                // Clear thumbnail on server activity model
                 await RootObject.Instance.LEE.ActivityManager.SetThumbnailAsync(null);
 
-                // Reset UI
                 View.SetImageThumbnailActive(false);
+                View.SetViewThumbnail(null, false);
                 View.SetButtonDeleteThumbnailActive(false);
                 if (_texture != null)
                 {
@@ -429,6 +343,7 @@ namespace MirageXR  //TODO: add Spatial namespace
 
         private void OnEditorModeChanged(bool value)
         {
+            View.SetStepsTabVisible(value);
             if (value)
             {
                 View.SwitchToStepsTab();
@@ -439,38 +354,37 @@ namespace MirageXR  //TODO: add Spatial namespace
             }
 
             bool canUpdate = CanUpdate();
-            bool canShare = CanShare();
-            bool canDuplicate = CanDuplicate();
 
             View.SetAssignRoomModelInteractable(value && canUpdate);
             View.SetRepositionInteractable(value && canUpdate);
 
             View.SetInputFieldActivityNameTextInteractable(value && canUpdate);
-            View.SetInputFieldActivityTagsInteractable(value && canUpdate);
             View.SetInputFieldActivityDescriptionInteractable(value && canUpdate);
+            View.SetTrainingDateDisplay(CalendarDateHelper.FormatTrainingDateShort(_activity?.TrainingDate), value && canUpdate);
             View.SetPanelAddNewStepActive(value && canUpdate);
-            View.SetDropdownVisibilityInteractable(value && canShare);
-
-            View.SetDropdownPublicationStatusInteractable(value && canShare);
-            View.SetInputFieldCustomerScopeInteractable(value && canUpdate);
-            View.SetAddGrantPanelActive(canShare);
-            View.SetGrantsList(_activity?.Grants, value, canShare, OnRemoveGrant);
 
             bool hasThumbnail = _texture != null || (_activity?.Thumbnail != null && _activity.Thumbnail.Id != Guid.Empty);
-            View.SetImageThumbnailActive(hasThumbnail);
+            View.SetThumbnailContainerActive(value);
             View.SetButtonThumbnailActive(value);
             View.SetButtonDeleteThumbnailActive(value && hasThumbnail);
-            View.SetThumbnailContainerActive(value || hasThumbnail);
-            View.SetButtonStartActivityActive(!value && !_hasStartedActivity);
-            View.SetButtonDuplicateActive(value && canDuplicate);
+            if (_texture != null)
+            {
+                SetThumbnailView(_texture, value);
+            }
+            else
+            {
+                View.SetImageThumbnailActive(false);
+                View.SetViewThumbnail(null, false);
+            }
+            View.SetCollapseButtonVisible(!value);
+            if (value)
+            {
+                View.SetInfoCardCollapsed(false);
+            }
+            View.SetPlayStopButtonState(!value, _hasStartedActivity);
 
-            bool licBy = _activity?.License == null || _activity.License.Attribution;
-            bool licSa = _activity?.License == null || _activity.License.ShareAlike;
-            bool licNd = _activity?.License != null && _activity.License.NoDerivatives;
-            bool licNc = _activity?.License != null && _activity.License.NonCommercial;
-            View.SetLicenseToggles(licBy, licSa, licNd, licNc, value && canUpdate);
-            string creator = _activity?.Creator?.Name;
-            View.SetCreatorAttributionText(licBy && !string.IsNullOrEmpty(creator) ? $"Created by: {creator}" : string.Empty, licBy && !string.IsNullOrEmpty(creator));
+            RefreshMetadataFromSettings();
+            UpdateStepsView();
 
             View.RemoveActionOnToggleEditorValueChanged(OnToggleEditorValueChanged);
             View.SetIsToggleEditorOn(!value);
@@ -524,8 +438,6 @@ namespace MirageXR  //TODO: add Spatial namespace
             View.SetButtonDeleteRoomScanActive(isEditorMode && hasDigitalTwin);
         }
 
-        private float _lastTwinStyleClickTime;
-
         private void OnButtonWireframeVignetteClicked()
         {
             if (Time.unscaledTime - _lastTwinStyleClickTime < 0.5f) return;
@@ -535,9 +447,6 @@ namespace MirageXR  //TODO: add Spatial namespace
 
         private void OnButtonAssignRoomModelClicked()
         {
-            //var url = @"https://www.google.com";  // TODO: use correct url
-            //roomTwinManager.LoadRoomTwinModelAsync(url).Forget();
-
             MenuManager.Instance.ShowRoomScanGalleryView();
         }
 
@@ -561,9 +470,10 @@ namespace MirageXR  //TODO: add Spatial namespace
         private void UpdateView()
         {
             View.SetTitleText(_activity?.Name);
+            var isEditorMode = RootObject.Instance.LEE.ActivityManager.IsEditorMode;
+            View.SetStepsTabVisible(isEditorMode);
             UpdateStepsView();
 
-            var isEditorMode = RootObject.Instance.LEE.ActivityManager.IsEditorMode;
             View.SetAssignRoomModelInteractable(isEditorMode);
             View.SetRepositionInteractable(isEditorMode);
             UpdateRoomTwinToggle();
@@ -580,22 +490,45 @@ namespace MirageXR  //TODO: add Spatial namespace
 
         private void UpdateStepsView()
         {
-            var container = View.GetStepsContainer();
-            var prefab = View.GetStepsItemPrefab();
-
-            foreach (Transform child in container.transform)
+            if (_activity?.Steps == null)
             {
-                Destroy(child.gameObject);
+                return;
+            }
+
+            bool isEditor = RootObject.Instance.LEE.ActivityManager.IsEditorMode;
+            var editContainer = View.GetStepsContainer();
+            var viewContainer = View.GetViewModeStepsContainer();
+
+            if (editContainer != null)
+            {
+                foreach (Transform child in editContainer)
+                {
+                    Destroy(child.gameObject);
+                }
+            }
+            if (viewContainer != null)
+            {
+                foreach (Transform child in viewContainer)
+                {
+                    Destroy(child.gameObject);
+                }
+            }
+
+            var targetContainer = View.GetActiveStepsContainer(isEditor);
+            var prefab = View.GetStepsItemPrefab();
+            if (targetContainer == null || prefab == null)
+            {
+                return;
             }
 
             foreach (var activityStep in _activity.Steps)
             {
-                var obj = Instantiate(prefab, container);
+                var obj = Instantiate(prefab, targetContainer);
                 obj.Initialize(activityStep, OnStepItemClicked, OnStepItemMenuClicked);
                 obj.OnStepSelected(activityStep == RootObject.Instance.LEE.StepManager.CurrentStep);
             }
         }
-        
+
         private void StepManagerOnStepChanged(ActivityStep step)
         {
             if (_activity == null)
@@ -612,92 +545,31 @@ namespace MirageXR  //TODO: add Spatial namespace
                 return;
             }
 
+            bool canUpdate = CanUpdate();
+            bool isEditor = RootObject.Instance.LEE.ActivityManager.IsEditorMode;
+
             View.SetInputFieldActivityNameText(_activity.Name);
             View.SetInputFieldActivityDescriptionText(_activity.Description);
-            View.SetInputFieldActivityTagsText(string.Join(", ", _activity.Tags ?? new System.Collections.Generic.List<string>()));
-            View.InitializeDropdowns();
-
-            int visIndex = _activity.Visibility?.ToLower() switch
-            {
-                "protected" => 1,
-                "unlisted" => 2,
-                "public" => 3,
-                _ => 0
-            };
-            View.SetDropdownVisibilityValue(visIndex);
-
-            bool canUpdate = CanUpdate();
-            bool canShare = CanShare();
-            bool canDuplicate = CanDuplicate();
-            View.SetDropdownVisibilityActive(canShare);
-
-            bool isEditor = RootObject.Instance.LEE.ActivityManager.IsEditorMode;
-            View.SetDropdownVisibilityInteractable(isEditor && canShare);
             View.SetInputFieldActivityNameTextInteractable(isEditor && canUpdate);
-            View.SetInputFieldActivityTagsInteractable(isEditor && canUpdate);
             View.SetInputFieldActivityDescriptionInteractable(isEditor && canUpdate);
+            View.SetTrainingDateDisplay(CalendarDateHelper.FormatTrainingDateShort(_activity.TrainingDate), isEditor && canUpdate);
             View.SetPanelAddNewStepActive(isEditor && canUpdate);
 
-            int pubIndex = string.Equals(_activity.PublicationStatus, "published", StringComparison.OrdinalIgnoreCase) ? 1 : 0;
-            View.SetDropdownPublicationStatusValue(pubIndex);
-            View.SetDropdownPublicationStatusInteractable(isEditor && canShare);
+            RefreshMetadataFromSettings();
 
-            View.SetInputFieldCustomerScopeText(string.IsNullOrWhiteSpace(_activity.CustomerScope) ? "wekit" : _activity.CustomerScope);
-            View.SetInputFieldCustomerScopeInteractable(isEditor && canUpdate);
-
-            bool showBY = _activity.License == null || _activity.License.Attribution;
-            string creatorName = _activity.Creator?.Name;
-            View.SetCreatorAttributionText(showBY && !string.IsNullOrEmpty(creatorName) ? $"Created by: {creatorName}" : string.Empty, showBY && !string.IsNullOrEmpty(creatorName));
-
-            bool by = _activity.License == null || _activity.License.Attribution;
-            bool sa = _activity.License == null || _activity.License.ShareAlike;
-            bool nd = _activity.License != null && _activity.License.NoDerivatives;
-            bool nc = _activity.License != null && _activity.License.NonCommercial;
-            View.SetLicenseToggles(by, sa, nd, nc, isEditor && canUpdate);
-
-            UpdateEditToggleState();
-
-            View.SetAddGrantPanelActive(canShare);
-            View.SetGrantsList(_activity.Grants, isEditor, canShare, OnRemoveGrant);
-
-            View.SetImageThumbnailActive(isEditor);
+            View.SetThumbnailContainerActive(isEditor);
+            View.SetImageThumbnailActive(false);
             View.SetButtonThumbnailActive(isEditor);
-            View.SetThumbnailContainerActive(isEditor || (_activity.Thumbnail != null && _activity.Thumbnail.Id != Guid.Empty));
-            View.SetButtonStartActivityActive(!isEditor && !_hasStartedActivity);
+            View.SetButtonDeleteThumbnailActive(false);
+            View.SetViewThumbnail(null, false);
+            View.SetCollapseButtonVisible(!isEditor);
+            View.SetInfoCardCollapsed(false);
+            View.SetPlayStopButtonState(!isEditor, _hasStartedActivity);
 
-            View.SetButtonDuplicateActive(isEditor && canDuplicate);
-
-            if (_texture is not null)
+            if (_texture != null)
             {
                 Destroy(_texture);
                 _texture = null;
-            }
-
-            if (!isEditor)
-            {
-                View.SetButtonThumbnailActive(false);
-                View.SetButtonDeleteThumbnailActive(false);
-                if (_activity.Thumbnail != null && _activity.Thumbnail.Id != Guid.Empty)
-                {
-                    var fileId = _activity.Thumbnail.Id;
-                    _texture = await RootObject.Instance.LEE.MediaManager.LoadMediaFileToTexture2D(_activity.Id, fileId);
-                    if (_texture != null && !cancellationToken.IsCancellationRequested)
-                    {
-                        SetThumbnailView(_texture);
-                        View.SetThumbnailContainerActive(true);
-                    }
-                    else
-                    {
-                        View.SetImageThumbnailActive(false);
-                        View.SetThumbnailContainerActive(false);
-                    }
-                }
-                else
-                {
-                    View.SetImageThumbnailActive(false);
-                    View.SetThumbnailContainerActive(false);
-                }
-                return;
             }
 
             if (_activity.Thumbnail != null && _activity.Thumbnail.Id != Guid.Empty)
@@ -724,26 +596,36 @@ namespace MirageXR  //TODO: add Spatial namespace
                     return;
                 }
 
-                if (_texture is not null)
+                if (_texture != null)
                 {
-                    SetThumbnailView(_texture);
-                    View.SetButtonDeleteThumbnailActive(true);
+                    SetThumbnailView(_texture, isEditor);
+                    View.SetButtonDeleteThumbnailActive(isEditor);
                     return;
                 }
             }
 
             View.SetImageThumbnailActive(false);
+            View.SetViewThumbnail(null, false);
             View.SetButtonDeleteThumbnailActive(false);
         }
 
-        private void SetThumbnailView(Texture2D texture2D)
+        private void SetThumbnailView(Texture2D texture2D, bool isEditor)
         {
-            var sprite = Utilities.TextureToSprite(texture2D);  //TODO: temp
-            View.SetImageThumbnailActive(true);
-            View.SetImageThumbnailTexture(sprite);
-            var containerSize = View.GetImageThumbnailContainerSize();
-            var size = LearningExperienceEngine.Utilities.FitRectToRect(containerSize, new Vector2(texture2D.width, texture2D.height));
-            View.SetImageThumbnailSize(size);
+            var sprite = Utilities.TextureToSprite(texture2D);
+            if (isEditor)
+            {
+                View.SetImageThumbnailTexture(sprite);
+                View.SetImageThumbnailActive(true);
+                var containerSize = View.GetImageThumbnailContainerSize();
+                var size = LearningExperienceEngine.Utilities.FitRectToRect(containerSize, new Vector2(texture2D.width, texture2D.height));
+                View.SetImageThumbnailSize(size);
+                View.SetViewThumbnail(null, false);
+            }
+            else
+            {
+                View.SetImageThumbnailActive(false);
+                View.SetViewThumbnail(sprite, true);
+            }
         }
 
         private void OnStepItemClicked(ActivityStep step)
@@ -783,7 +665,15 @@ namespace MirageXR  //TODO: add Spatial namespace
             var container = View.GetStepsContainer();
             if (container != null)
             {
-                foreach (Transform child in container.transform)
+                foreach (Transform child in container)
+                {
+                    Destroy(child.gameObject);
+                }
+            }
+            var viewContainer = View.GetViewModeStepsContainer();
+            if (viewContainer != null)
+            {
+                foreach (Transform child in viewContainer)
                 {
                     Destroy(child.gameObject);
                 }
@@ -793,7 +683,9 @@ namespace MirageXR  //TODO: add Spatial namespace
             View.SetInputFieldActivityNameText(string.Empty);
             View.SetInputFieldActivityDescriptionText(string.Empty);
             View.SetImageThumbnailActive(false);
+            View.SetViewThumbnail(null, false);
             View.SetButtonDeleteThumbnailActive(false);
+            View.SetPlayStopButtonState(false, false);
 
             _updateInfoCts?.Cancel();
             _updateInfoCts?.Dispose();
@@ -815,7 +707,6 @@ namespace MirageXR  //TODO: add Spatial namespace
             var stepManager = RootObject.Instance.LEE.StepManager;
             var step = stepManager.AddStep(new Location { Position = position, Rotation = Vector3.zero, Scale = Vector3.one });
             stepManager.GoToStep(step.Id);
-            
         }
 
         private void OnButtonCollaborativeSessionClicked()
@@ -827,15 +718,64 @@ namespace MirageXR  //TODO: add Spatial namespace
             }
             else
             {
-				MenuManager.Instance.ShowCollaborativeSessionPanelView();
-			}
+                MenuManager.Instance.ShowCollaborativeSessionPanelView();
+            }
 #else
-			MenuManager.Instance.ShowCollaborativeSessionPanelView();
+            MenuManager.Instance.ShowCollaborativeSessionPanelView();
 #endif
-		}
+        }
 
         private void OnButtonSettingsClicked()
         {
+            if (_activity == null)
+            {
+                return;
+            }
+
+            bool isEditor = RootObject.Instance.LEE.ActivityManager.IsEditorMode;
+            MenuManager.Instance.ShowActivitySettingsView(
+                _activity,
+                isEditor,
+                CanUpdate(),
+                CanShare(),
+                CanDuplicate(),
+                CanDelete(),
+                OnButtonDuplicateClicked,
+                OnButtonDeleteActivityConfirmed,
+                RefreshMetadataFromSettings);
+        }
+
+        private void OnButtonTrainingDateClicked()
+        {
+            if (_activity == null)
+            {
+                return;
+            }
+
+            MenuManager.Instance.ShowDateTimePickerView(
+                selectedUtc =>
+                {
+                    RootObject.Instance.LEE.ActivityManager.SetActivityTrainingDate(selectedUtc);
+                    View.SetTrainingDateDisplay(CalendarDateHelper.FormatTrainingDateShort(selectedUtc), CanUpdate() && RootObject.Instance.LEE.ActivityManager.IsEditorMode);
+                },
+                _activity.TrainingDate,
+                _activity.Id);
+        }
+
+        private void OnButtonShareClicked()
+        {
+            if (_activity == null)
+            {
+                return;
+            }
+
+            var code = RootObject.Instance.LEE.ActivityManager.EnsureInvitationCode();
+            MenuManager.Instance.ShowActivitySharePopupView(
+                _activity.Id,
+                _activity.Name,
+                _activity.Description,
+                code,
+                _activity.TrainingDate);
         }
 
         private void UpdateEditToggleState()
@@ -848,7 +788,6 @@ namespace MirageXR  //TODO: add Spatial namespace
             bool isSystemAdmin = auth.HasScopePrivilege("*", "update");
             bool hasCustomerUpdate = HasScopePrivilege("update");
 
-            // ND restriction: If NoDerivatives is true, only creator, system admin, or users with scope update privilege can edit.
             bool blockedByND = (_activity.License != null && _activity.License.NoDerivatives) && !isCreator && !isSystemAdmin && !hasCustomerUpdate;
 
             bool canUpdate = CanUpdate();

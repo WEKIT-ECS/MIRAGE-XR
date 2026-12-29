@@ -3,6 +3,7 @@ using System.IO;
 using Cysharp.Threading.Tasks;
 using i5.Toolkit.Core.VerboseLogging;
 using LearningExperienceEngine.DataModel;
+using LearningExperienceEngine.NewDataModel;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
@@ -236,12 +237,20 @@ namespace MirageXR.View
             if (!File.Exists(filePath))
             {
                 var token = gameObject.GetCancellationTokenOnDestroy();
-                var ok = await RootObject.Instance.LEE.AssetsManager.TryDownloadAssetUntilSuccessAsync(activityId, content.Id, fileId, token);
+                var ok = await RootObject.Instance.LEE.AssetsManager.TryDownloadAssetUntilSuccessAsync(
+                    activityId, content.Id, fileId, token, AssetKind.Video);
                 if (!ok || !File.Exists(filePath))
                 {
                     AppLog.LogError($"[VideoContentView] Video file does not exist: {filePath}");
                     return false;
                 }
+            }
+
+            var memCheck = AssetMemoryGuard.Instance.CheckFileBeforeUnpack(filePath, AssetKind.Video, content.Id.ToString());
+            if (!memCheck.Allowed)
+            {
+                AssetMemoryGuard.NotifyBlocked(memCheck);
+                return false;
             }
 
             _currentVideoFilePath = filePath;

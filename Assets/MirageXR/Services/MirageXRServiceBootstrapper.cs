@@ -1,9 +1,8 @@
-﻿using System;
+using System;
 using System.IO;
 using System.Threading.Tasks;
 using i5.Toolkit.Core.DeepLinkAPI;
 using i5.Toolkit.Core.ExperienceAPI;
-using i5.Toolkit.Core.OpenIDConnectClient;
 using i5.Toolkit.Core.ServiceCore;
 using i5.Toolkit.Core.VerboseLogging;
 using UnityEngine;
