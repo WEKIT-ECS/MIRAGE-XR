@@ -121,6 +121,11 @@ namespace MirageXR.FileCache
                     {
                         result = await load(file.Path, cancellationToken);
                     }
+                    catch (AssetMemoryBlockedException e)
+                    {
+                        _log.Warning($"[FileCache:{Name}] '{request.Key}' blocked by memory guard: {e.Message}");
+                        return null;
+                    }
                     catch (Exception e) when (!(e is OperationCanceledException))
                     {
                         _log.Warning($"[FileCache:{Name}] loading '{request.Key}' failed: {e.Message}");

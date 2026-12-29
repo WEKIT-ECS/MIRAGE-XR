@@ -11,11 +11,14 @@ namespace MirageXR
     /// <summary>
     /// Shared coordinator for Virtual Instructor mic recorders (Mobile and Spatial).
     /// Handles mode switching between Legacy Push-to-Talk REST and Realtime Voice Mute/Unmute,
-    /// renders the procedural Muted-Mic slash indicator in Realtime Standby, and routes
-    /// fallback seamlessly to REST if the Realtime WebSocket fails to connect.
+    /// renders the procedural Muted-Mic slash indicator in Realtime Standby, and retries Live Voice
+    /// connection on failure without morphing into legacy Record -&gt; Send.
     /// </summary>
     public sealed class RealtimeRecorderUiCoordinator : IDisposable
     {
+        public const int MaxConnectAttempts = 2;
+        public const int ReconnectDelayMs = 1000;
+
         private readonly GameObject _recordObj;
         private readonly GameObject _sendRecordObj;
         private readonly GameObject _loadingObj;
@@ -25,7 +28,6 @@ namespace MirageXR
         private readonly GameObject _unmuteButtonObj;
         private readonly GameObject _muteButtonObj;
         private readonly TMP_Text _statusLabel;
-        private readonly Toggle _handsFreeToggle;
         private readonly GameObject _legacyRecorderPanel;
         private readonly GameObject _liveVoicePanel;
         private readonly GameObject _liveVoiceLoadingObj;
@@ -36,10 +38,18 @@ namespace MirageXR
         private GameObject _mutedBadgeObj;
         private Texture2D _mutedBadgeTexture;
         private Sprite _mutedBadgeSprite;
-        private bool _realtimeConnectFailed;
         private bool _isConnecting;
+        private bool _isReconnecting;
         private bool _isDisposed;
         private CancellationTokenSource _connectCts;
+
+        public Func<bool> IsRealtimeAvailableOverrideForTesting { get; set; }
+        public Func<bool> IsRealtimeSessionActiveOverrideForTesting { get; set; }
+        public Func<bool> IsRealtimeMutedOverrideForTesting { get; set; }
+        public Func<RealtimeUiStatus> GetRealtimeStatusOverrideForTesting { get; set; }
+        public Func<CancellationToken, UniTask<bool>> StartRealtimeOverrideForTesting { get; set; }
+        public Action MuteRealtimeOverrideForTesting { get; set; }
+        public int ReconnectDelayMsForTesting { get; set; } = ReconnectDelayMs;
 
         public RealtimeRecorderUiCoordinator(
             GameObject recordObj,
@@ -51,7 +61,6 @@ namespace MirageXR
             GameObject unmuteButtonObj,
             GameObject muteButtonObj,
             TMP_Text statusLabel,
-            Toggle handsFreeToggle,
             Action startLegacyRecording,
             Action sendLegacyRecording,
             Func<bool> isLegacyRecording,
@@ -68,7 +77,6 @@ namespace MirageXR
             _unmuteButtonObj = unmuteButtonObj;
             _muteButtonObj = muteButtonObj;
             _statusLabel = statusLabel;
-            _handsFreeToggle = handsFreeToggle;
             _startLegacyRecording = startLegacyRecording;
             _sendLegacyRecording = sendLegacyRecording;
             _isLegacyRecording = isLegacyRecording;
@@ -82,26 +90,53 @@ namespace MirageXR
                 orchestrator.OnRealtimeVoiceStateChanged += HandleRealtimeStateChanged;
                 orchestrator.OnRealtimeVoiceStatusChanged += HandleRealtimeStatusChanged;
             }
-
-            if (_handsFreeToggle != null)
-            {
-                _handsFreeToggle.onValueChanged.AddListener(HandleHandsFreeToggleChanged);
-            }
         }
 
         public bool IsRealtimeModeActive
         {
             get
             {
-                if (_realtimeConnectFailed) return false;
+                if (IsRealtimeAvailableOverrideForTesting != null)
+                {
+                    return IsRealtimeAvailableOverrideForTesting.Invoke();
+                }
                 var orchestrator = RootObject.Instance?.VirtualInstructorOrchestrator;
                 return orchestrator != null && orchestrator.IsRealtimeVoiceAvailable();
             }
         }
 
+        private bool QueryRealtimeSessionActive()
+        {
+            if (IsRealtimeSessionActiveOverrideForTesting != null)
+            {
+                return IsRealtimeSessionActiveOverrideForTesting.Invoke();
+            }
+            var orchestrator = RootObject.Instance?.VirtualInstructorOrchestrator;
+            return orchestrator != null && orchestrator.IsRealtimeSessionActive();
+        }
+
+        private bool QueryRealtimeMuted()
+        {
+            if (IsRealtimeMutedOverrideForTesting != null)
+            {
+                return IsRealtimeMutedOverrideForTesting.Invoke();
+            }
+            var orchestrator = RootObject.Instance?.VirtualInstructorOrchestrator;
+            return orchestrator == null || orchestrator.IsRealtimeMuted();
+        }
+
+        private RealtimeUiStatus QueryRealtimeStatus()
+        {
+            if (GetRealtimeStatusOverrideForTesting != null)
+            {
+                return GetRealtimeStatusOverrideForTesting.Invoke();
+            }
+            var orchestrator = RootObject.Instance?.VirtualInstructorOrchestrator;
+            return orchestrator?.GetRealtimeStatus() ?? RealtimeUiStatus.Idle;
+        }
+
         public void ResetFallbackAndSync()
         {
-            _realtimeConnectFailed = false;
             RefreshVisualState();
         }
 
@@ -109,8 +144,7 @@ namespace MirageXR
         {
             if (IsRealtimeModeActive)
             {
-                var orchestrator = RootObject.Instance?.VirtualInstructorOrchestrator;
-                if (_isConnecting || orchestrator?.GetRealtimeStatus() == RealtimeUiStatus.Connecting) return;
+                if (_isConnecting || QueryRealtimeStatus() == RealtimeUiStatus.Connecting) return;
                 StartOrUnmuteRealtimeAsync().Forget();
             }
             else
@@ -121,16 +155,24 @@ namespace MirageXR
 
         public void HandleSecondaryAction()
         {
-            var orchestrator = RootObject.Instance?.VirtualInstructorOrchestrator;
-            if (orchestrator != null && orchestrator.IsRealtimeSessionActive())
+            if (IsRealtimeModeActive)
             {
-                orchestrator.MuteRealtime();
+                if (QueryRealtimeSessionActive())
+                {
+                    if (MuteRealtimeOverrideForTesting != null)
+                    {
+                        MuteRealtimeOverrideForTesting.Invoke();
+                    }
+                    else
+                    {
+                        RootObject.Instance?.VirtualInstructorOrchestrator?.MuteRealtime();
+                    }
+                }
                 RefreshVisualState();
+                return;
             }
-            else
-            {
-                _sendLegacyRecording?.Invoke();
-            }
+
+            _sendLegacyRecording?.Invoke();
         }
 
         public void HandleCancelOrStop()
@@ -148,18 +190,7 @@ namespace MirageXR
         {
             if (_isDisposed) return;
 
-            var orchestrator = RootObject.Instance?.VirtualInstructorOrchestrator;
             bool realtimeMode = IsRealtimeModeActive;
-
-            if (_handsFreeToggle != null && orchestrator != null)
-            {
-                _handsFreeToggle.gameObject.SetActive(realtimeMode);
-                bool desiredHandsFree = orchestrator.GetBargeInMode() == RealtimeBargeInMode.HandsFreeFullDuplex;
-                if (_handsFreeToggle.isOn != desiredHandsFree)
-                {
-                    _handsFreeToggle.SetIsOnWithoutNotify(desiredHandsFree);
-                }
-            }
 
             if (!realtimeMode)
             {
@@ -182,9 +213,9 @@ namespace MirageXR
             if (_legacyRecorderPanel != null) _legacyRecorderPanel.SetActive(false);
             if (_liveVoicePanel != null) _liveVoicePanel.SetActive(true);
 
-            bool sessionActive = orchestrator.IsRealtimeSessionActive();
-            bool isMuted = orchestrator.IsRealtimeMuted();
-            RealtimeUiStatus status = orchestrator.GetRealtimeStatus();
+            bool sessionActive = QueryRealtimeSessionActive();
+            bool isMuted = QueryRealtimeMuted();
+            RealtimeUiStatus status = QueryRealtimeStatus();
             bool connecting = _isConnecting || status == RealtimeUiStatus.Connecting;
             bool liveUnmuted = sessionActive && !isMuted && !connecting;
             bool standbyMuted = !connecting && !liveUnmuted;
@@ -222,7 +253,9 @@ namespace MirageXR
 
             if (_statusLabel != null)
             {
-                _statusLabel.text = FormatStatusText(status, isMuted, connecting, sessionActive);
+                _statusLabel.text = _isReconnecting
+                    ? "Reconnecting..."
+                    : FormatStatusText(status, isMuted, connecting, sessionActive);
             }
         }
 
@@ -248,80 +281,105 @@ namespace MirageXR
             };
         }
 
-        private async UniTaskVoid StartOrUnmuteRealtimeAsync()
+        public async UniTask<bool> StartOrUnmuteRealtimeAsync()
         {
-            var orchestrator = RootObject.Instance?.VirtualInstructorOrchestrator;
-            if (orchestrator == null)
+            Func<CancellationToken, UniTask<bool>> startFunc = StartRealtimeOverrideForTesting;
+            if (startFunc == null)
             {
-                _startLegacyRecording?.Invoke();
-                return;
+                var orchestrator = RootObject.Instance?.VirtualInstructorOrchestrator;
+                if (orchestrator == null)
+                {
+                    RefreshVisualState();
+                    return false;
+                }
+                startFunc = ct => orchestrator.StartOrUnmuteRealtimeAsync(ct);
             }
 
             CancelConnect();
             _connectCts = new CancellationTokenSource();
+            var ct = _connectCts.Token;
             _isConnecting = true;
+            _isReconnecting = false;
             RefreshVisualState();
 
             bool started = false;
             try
             {
-                started = await orchestrator.StartOrUnmuteRealtimeAsync(_connectCts.Token);
+                for (int attempt = 1; attempt <= MaxConnectAttempts; attempt++)
+                {
+                    if (_isDisposed || ct.IsCancellationRequested)
+                    {
+                        break;
+                    }
+
+                    if (attempt > 1)
+                    {
+                        _isReconnecting = true;
+                        RefreshVisualState();
+                        int delayMs = Math.Max(0, ReconnectDelayMsForTesting);
+                        if (delayMs > 0)
+                        {
+                            await UniTask.Delay(delayMs, cancellationToken: ct);
+                        }
+                        if (_isDisposed || ct.IsCancellationRequested)
+                        {
+                            break;
+                        }
+                    }
+
+                    try
+                    {
+                        started = await startFunc(ct);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        throw;
+                    }
+                    catch (Exception ex)
+                    {
+                        Debug.LogWarning($"[Recorder] Live Voice connect attempt {attempt}/{MaxConnectAttempts} failed: {ex.Message}");
+                        started = false;
+                    }
+
+                    if (started)
+                    {
+                        break;
+                    }
+                }
             }
             catch (OperationCanceledException)
             {
                 _isConnecting = false;
+                _isReconnecting = false;
                 RefreshVisualState();
-                return;
-            }
-            catch (Exception ex)
-            {
-                Debug.LogWarning($"[Recorder] Realtime start failed: {ex.Message}");
-                started = false;
+                return false;
             }
             finally
             {
                 _isConnecting = false;
+                _isReconnecting = false;
             }
 
-            if (_isDisposed) return;
+            if (_isDisposed) return false;
 
-            if (!started)
+            if (!started && !ct.IsCancellationRequested)
             {
-                Debug.LogWarning("[Recorder] Realtime WebSocket unavailable; falling back to REST Push-to-Talk.");
-                _realtimeConnectFailed = true;
-                RefreshVisualState();
-                _startLegacyRecording?.Invoke();
-                return;
+                Debug.LogWarning("[Recorder] Live Voice unavailable after retries; staying in Live Voice standby.");
+                Toast.Instance?.Show("Live Voice unavailable — tap Mic to retry");
             }
 
             RefreshVisualState();
+            return started;
         }
 
         private void HandleRealtimeStateChanged(bool isSessionActive, bool isMuted)
         {
-            var orchestrator = RootObject.Instance?.VirtualInstructorOrchestrator;
-            if (orchestrator != null && !orchestrator.IsRealtimeVoiceAvailable())
-            {
-                _realtimeConnectFailed = false;
-            }
             RefreshVisualState();
         }
 
         private void HandleRealtimeStatusChanged(RealtimeUiStatus status, string detail)
         {
-            if (status == RealtimeUiStatus.ErrorFallback)
-            {
-                _realtimeConnectFailed = true;
-            }
             RefreshVisualState();
-        }
-
-        private void HandleHandsFreeToggleChanged(bool isOn)
-        {
-            var orchestrator = RootObject.Instance?.VirtualInstructorOrchestrator;
-            orchestrator?.SetBargeInMode(isOn
-                ? RealtimeBargeInMode.HandsFreeFullDuplex
-                : RealtimeBargeInMode.EchoProtectedBargeIn);
         }
 
         private void SetMutedBadgeActive(bool active)
@@ -415,11 +473,6 @@ namespace MirageXR
             {
                 orchestrator.OnRealtimeVoiceStateChanged -= HandleRealtimeStateChanged;
                 orchestrator.OnRealtimeVoiceStatusChanged -= HandleRealtimeStatusChanged;
-            }
-
-            if (_handsFreeToggle != null)
-            {
-                _handsFreeToggle.onValueChanged.RemoveListener(HandleHandsFreeToggleChanged);
             }
 
             if (_mutedBadgeObj != null) UnityEngine.Object.Destroy(_mutedBadgeObj);

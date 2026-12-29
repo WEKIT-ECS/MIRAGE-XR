@@ -312,7 +312,24 @@ namespace MirageXR.View
                 }
 
                 // Connect muted, send "get started" so the silence guard is armed, then unmute immediately.
-                bool started = await controller.StartAsync(startUnmuted: false, cancellationToken: token);
+                // Retry once on failure rather than falling back to legacy REST mode.
+                bool started = false;
+                for (int attempt = 1; attempt <= RealtimeRecorderUiCoordinator.MaxConnectAttempts; attempt++)
+                {
+                    if (this == null || token.IsCancellationRequested) return;
+                    if (attempt > 1)
+                    {
+                        await UniTask.Delay(RealtimeRecorderUiCoordinator.ReconnectDelayMs, cancellationToken: token);
+                        if (this == null || token.IsCancellationRequested) return;
+                    }
+
+                    started = await controller.StartAsync(startUnmuted: false, cancellationToken: token);
+                    if (started)
+                    {
+                        break;
+                    }
+                }
+
                 if (this == null || token.IsCancellationRequested) return;
 
                 if (started)
@@ -322,8 +339,8 @@ namespace MirageXR.View
                 }
                 else
                 {
-                    Debug.LogWarning("[Instructor] Live Voice auto-start unavailable; falling back to REST conversation start.");
-                    await StartConversationInternalAsync(token);
+                    Debug.LogWarning("[Instructor] Live Voice auto-start unavailable after retries; staying in Live Voice standby.");
+                    Toast.Instance?.Show("Live Voice unavailable — tap Mic to retry");
                 }
             }
             catch (OperationCanceledException)
@@ -441,6 +458,15 @@ namespace MirageXR.View
             }
         }
 
+        public void StopAudio()
+        {
+            var audioController = GetComponent<AvatarAudioController>();
+            if (audioController != null)
+            {
+                audioController.StopAudio();
+            }
+        }
+
         private void SetWaitingState(bool isWaiting)
         {
             if (_currentLoadingIndicator != null)
@@ -486,6 +512,7 @@ namespace MirageXR.View
                     AppLog.LogWarning("[Instructor] Speech to text returned empty or non-meaningful transcript; skipping LLM.");
                     return await ConvertTextToSpeech(AudioInputValidator.GetUncaughtInputFallbackMessage());
                 }
+                Debug.Log($"[Instructor][STT] User: {message}");
                 AppLog.LogDebug($"AI question: '{message}'");
                 if (!await EnsureRestInitializedAsync(notifyUserOnFailure: true))
                 {

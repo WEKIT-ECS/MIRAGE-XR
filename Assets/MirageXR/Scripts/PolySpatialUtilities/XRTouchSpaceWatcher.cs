@@ -1,4 +1,4 @@
-﻿using UnityEngine;
+using UnityEngine;
 using UnityEngine.InputSystem;
 
 #if POLYSPATIAL_SDK_AVAILABLE && VISION_OS
@@ -7,7 +7,7 @@ using Unity.PolySpatial.XR.Input;
 using UnityEngine.EventSystems;
 #endif
 
-namespace MirageXR.MirageXR
+namespace MirageXR
 {
     public class XRTouchSpaceWatcher : MonoBehaviour
     {

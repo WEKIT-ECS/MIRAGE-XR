@@ -2,6 +2,7 @@ using Cysharp.Threading.Tasks;
 using GLTFast;
 using Newtonsoft.Json;
 using System;
+using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using UnityEngine;
@@ -103,7 +104,8 @@ namespace MirageXR
 
             try
             {
-                var request = new CacheRequest(url, AuthorizationHeaders.Create(_authorizationManager), ModelFileExtension);
+                var maxBytes = AssetMemoryGuard.Instance.GetMaxSafeDownloadBytes(AssetKind.GlbMesh);
+                var request = new CacheRequest(url, AuthorizationHeaders.Create(_authorizationManager), ModelFileExtension, maxDownloadBytes: maxBytes);
                 GltfImport gltf = await _fileCacheService.AvatarModels.LoadAsync(request, LoadGltfFileAsync);
                 if (gltf == null)
                 {
@@ -169,7 +171,8 @@ namespace MirageXR
             try
             {
                 string thumbnailUrl = AvatarThumbnailEndpoint + "?avatar_name=" + cleanName;
-                var request = new CacheRequest(thumbnailUrl, AuthorizationHeaders.Create(_authorizationManager), ThumbnailFileExtension);
+                var maxBytes = AssetMemoryGuard.Instance.GetMaxSafeDownloadBytes(AssetKind.Image);
+                var request = new CacheRequest(thumbnailUrl, AuthorizationHeaders.Create(_authorizationManager), ThumbnailFileExtension, maxDownloadBytes: maxBytes);
                 Texture2D thumbnail = await CachedTextureLoader.LoadAsync(_fileCacheService.Thumbnails, request, cancellationToken);
                 if (thumbnail == null)
                 {
@@ -191,6 +194,13 @@ namespace MirageXR
 
         private static async Task<GltfImport> LoadGltfFileAsync(string path, CancellationToken cancellationToken)
         {
+            var memCheck = AssetMemoryGuard.Instance.CheckFileBeforeUnpack(path, AssetKind.GlbMesh, Path.GetFileName(path));
+            if (!memCheck.Allowed)
+            {
+                AssetMemoryGuard.NotifyBlocked(memCheck, showUserDialog: true);
+                throw new AssetMemoryBlockedException(memCheck.UserMessage);
+            }
+
             var gltf = new GltfImport();
             bool success = false;
             try

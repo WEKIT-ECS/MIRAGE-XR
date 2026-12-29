@@ -140,6 +140,15 @@ namespace MirageXR
             }
         }
 
+        public void StopAudio()
+        {
+            var audioController = GetComponent<AvatarAudioController>();
+            if (audioController != null)
+            {
+                audioController.StopAudio();
+            }
+        }
+
         public async UniTask<AudioClip> AskVirtualInstructorAudio(AudioClip inputAudio)
         {
             if (!AudioInputValidator.HasSpeechEnergy(inputAudio))
@@ -155,6 +164,7 @@ namespace MirageXR
                 return await ConvertTextToSpeech(AudioInputValidator.GetUncaughtInputFallbackMessage());
             }
 
+            Debug.Log($"[Instructor][STT] User: {question}");
             var response = await ArtificialIntelligenceManager.SendMessageToAssistantAsync(InstructorData.LanguageModel.ApiName, question, InstructorData.Prompt, _assistantId, _threadId);
             _lastSpokenText = response;
             var clip = await ArtificialIntelligenceManager.ConvertTextToSpeechAsync(response, InstructorData.TextToSpeechModel.ApiName, InstructorData.VoiceInstruction);

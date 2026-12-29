@@ -42,7 +42,6 @@ namespace MirageXR
         [SerializeField] private Button _btnUnmute;
         [SerializeField] private Button _btnMute;
         [SerializeField] private TMP_Text _statusLabel;
-        [SerializeField] private Toggle _toggleHandsFreeBargeIn;
 
         /// <summary>
         /// Maximum record time in seconds.
@@ -53,11 +52,6 @@ namespace MirageXR
         /// AudioClip for storing the response from the virtual instructor.
         /// </summary>
         [SerializeField] private AudioSource responseClip;
-
-        /// <summary>
-        /// The sample rate used for recording audio.
-        /// </summary>
-        [SerializeField] private int sampleRate = 16000;
 
         /// <summary>
         /// Represents a recorded audio clip of a question.
@@ -94,7 +88,6 @@ namespace MirageXR
                 _btnUnmute != null ? _btnUnmute.gameObject : null,
                 _btnMute != null ? _btnMute.gameObject : null,
                 _statusLabel,
-                _toggleHandsFreeBargeIn,
                 StartLegacyRecording,
                 SendLegacyRecording,
                 () => RootObject.Instance?.LEE?.MicrophoneManager?.IsRecording == true,
@@ -170,6 +163,11 @@ namespace MirageXR
                 ClearCancellationTokenSource();
                 _source = new CancellationTokenSource();
                 _cancellationToken = _source.Token;
+                RootObject.Instance?.VirtualInstructorOrchestrator?.StopInstructorAudio();
+                if (responseClip != null && responseClip.isPlaying)
+                {
+                    responseClip.Stop();
+                }
                 RootObject.Instance.LEE.MicrophoneManager.Start();
                 _Record.gameObject.SetActive(false);
                 _SendRecord.gameObject.SetActive(true);
@@ -266,7 +264,10 @@ namespace MirageXR
             finally
             {
                 _Loading.SetActive(false);
-                _Record.gameObject.SetActive(true);
+                if (_realtimeCoordinator == null || !_realtimeCoordinator.IsRealtimeModeActive)
+                {
+                    _Record.gameObject.SetActive(true);
+                }
                 _realtimeCoordinator?.RefreshVisualState();
             }
         }

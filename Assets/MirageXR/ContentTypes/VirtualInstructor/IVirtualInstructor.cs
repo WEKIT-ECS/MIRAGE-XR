@@ -39,6 +39,7 @@ namespace MirageXR
         UniTask<AudioClip> AskVirtualInstructorString(string question);
         UniTask<AudioClip> ConvertTextToSpeech(string message);
         void PlayAudio(AudioClip audioClip);
+        void StopAudio();
 
         bool SupportsRealtimeVoice { get; }
         bool IsRealtimeSessionActive { get; }

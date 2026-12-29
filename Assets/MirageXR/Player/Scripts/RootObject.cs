@@ -3,6 +3,7 @@ using System.IO;
 using System.Threading.Tasks;
 using Cysharp.Threading.Tasks;
 using i5.Toolkit.Core.VerboseLogging;
+using LearningExperienceEngine.NewDataModel;
 using MirageXR.FileCache;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Serialization;
@@ -150,6 +151,7 @@ namespace MirageXR
 				await _assetBundleManager.InitializeAsync();
 				await _fileCacheService.InitializeAsync();
 				_viewManager.Initialize(_lee.ActivityManager, _assetBundleManager, _platformManager, _collaborationManager, _lee.XrManager);
+				AssetMemoryGuard.OnShowBlockedDialog = ShowMemoryBlockedDialog;
 				_lee.InitializeAsync().Forget();
 				await _lee.WaitForInitialization();
 				await _imageTargetManager.InitializationAsync(_viewManager);
@@ -174,6 +176,18 @@ namespace MirageXR
 				Debug.LogError(e.ToString());
 			}
 			UnityEngine.Debug.Log("Initializing [RootObject] -->");
+		}
+
+		private static void ShowMemoryBlockedDialog(string title, string message)
+		{
+			if (DialogWindow.Instance != null)
+			{
+				DialogWindow.Instance.Show(title, message, new DialogButtonContent("OK"));
+			}
+			else if (Toast.Instance != null)
+			{
+				Toast.Instance.Show(message);
+			}
 		}
 
 		private void InitializeJsonConvertor()

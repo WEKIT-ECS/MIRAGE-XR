@@ -248,5 +248,25 @@ namespace Tests
             Assert.AreEqual(1, loadCalls);
             Assert.AreEqual(0, _cache.Count);
         }
+
+        [Test]
+        public async Task LoadAsync_WhenLoaderThrowsAssetMemoryBlockedException_ReturnsNullWithoutDeletingOrRedownloadingCacheEntry()
+        {
+            (await _provider.GetFileAsync(new CacheRequest(Url))).Dispose();
+            Assert.AreEqual(1, _cache.Count);
+            Assert.AreEqual(1, _fetcher.Requests.Count);
+
+            var loadCalls = 0;
+            var result = await _provider.LoadAsync<string>(new CacheRequest(Url), (path, _) =>
+            {
+                loadCalls++;
+                throw new AssetMemoryBlockedException("too large for device memory");
+            });
+
+            Assert.IsNull(result);
+            Assert.AreEqual(1, loadCalls);
+            Assert.AreEqual(1, _cache.Count, "Memory-blocked cache entry must NOT be deleted.");
+            Assert.AreEqual(1, _fetcher.Requests.Count, "Memory-blocked cache entry must NOT trigger re-download.");
+        }
     }
 }

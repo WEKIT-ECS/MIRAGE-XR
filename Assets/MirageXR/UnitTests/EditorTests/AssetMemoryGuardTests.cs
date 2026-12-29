@@ -3,7 +3,7 @@ using System.IO;
 using System.IO.Compression;
 using System.Text;
 using MirageXR.FileCache;
-using MirageXR.MemoryGuard;
+using LearningExperienceEngine.NewDataModel;
 using NUnit.Framework;
 
 namespace MirageXR.Tests.EditorTests
@@ -164,11 +164,11 @@ namespace MirageXR.Tests.EditorTests
         {
             var guard = new AssetMemoryGuard(CreateMobileProvider(4096, 1200));
             // Reserve = max(256, 300) = 300 MB -> safe budget = 900 MB
-            var ok = guard.CheckCanAllocate(600L * MB, 300L * MB, "small_twin.glb", AssetMemoryKind.GlbMesh);
+            var ok = guard.CheckCanAllocate(600L * MB, 300L * MB, "small_twin.glb", AssetKind.GlbMesh);
             Assert.IsTrue(ok.Allowed);
             Assert.IsEmpty(ok.UserMessage);
 
-            var blocked = guard.CheckCanAllocate(1100L * MB, 700L * MB, "huge_twin.glb", AssetMemoryKind.GlbMesh);
+            var blocked = guard.CheckCanAllocate(1100L * MB, 700L * MB, "huge_twin.glb", AssetKind.GlbMesh);
             Assert.IsFalse(blocked.Allowed);
             Assert.IsTrue(blocked.UserMessage.Contains("huge_twin.glb"));
             Assert.IsTrue(blocked.UserMessage.Contains("too large"));
@@ -181,11 +181,11 @@ namespace MirageXR.Tests.EditorTests
             byte[] spzSh3 = CreateSyntheticGzipSpz(version: 3, numPoints: 2_000_000, shDegree: 3);
 
             using var msVision0 = new MemoryStream(spzSh0);
-            var estVision0 = AssetMemoryEstimator.EstimateFromStream(msVision0, spzSh0.Length, AssetMemoryKind.SpzSplat, isVisionOS: true);
+            var estVision0 = AssetMemoryEstimator.EstimateFromStream(msVision0, spzSh0.Length, AssetKind.SpzSplat, isVisionOS: true);
             using var msVision3 = new MemoryStream(spzSh3);
-            var estVision3 = AssetMemoryEstimator.EstimateFromStream(msVision3, spzSh3.Length, AssetMemoryKind.SpzSplat, isVisionOS: true);
+            var estVision3 = AssetMemoryEstimator.EstimateFromStream(msVision3, spzSh3.Length, AssetKind.SpzSplat, isVisionOS: true);
             using var msMobile3 = new MemoryStream(spzSh3);
-            var estMobile3 = AssetMemoryEstimator.EstimateFromStream(msMobile3, spzSh3.Length, AssetMemoryKind.SpzSplat, isVisionOS: false);
+            var estMobile3 = AssetMemoryEstimator.EstimateFromStream(msMobile3, spzSh3.Length, AssetKind.SpzSplat, isVisionOS: false);
 
             Assert.IsTrue(estVision0.UsedHeaderInspection);
             Assert.IsTrue(estVision3.UsedHeaderInspection);
@@ -203,12 +203,12 @@ namespace MirageXR.Tests.EditorTests
             byte[] hugeSpz = CreateSyntheticGzipSpz(version: 3, numPoints: 25_000_000, shDegree: 3);
 
             var visionGuard = new AssetMemoryGuard(CreateVisionOSProvider(3500));
-            var visionResult = visionGuard.CheckBytesBeforeUnpack(hugeSpz, AssetMemoryKind.SpzSplat, "massive_scan.spz");
+            var visionResult = visionGuard.CheckBytesBeforeUnpack(hugeSpz, AssetKind.SpzSplat, "massive_scan.spz");
             Assert.IsFalse(visionResult.Allowed);
             Assert.Greater(visionResult.EstimatedPeakBytes, visionResult.SafeBudgetBytes);
 
             var mobileGuard = new AssetMemoryGuard(CreateMobileProvider(4096, 1500));
-            var mobileResult = mobileGuard.CheckBytesBeforeUnpack(hugeSpz, AssetMemoryKind.SpzSplat, "massive_scan.spz");
+            var mobileResult = mobileGuard.CheckBytesBeforeUnpack(hugeSpz, AssetKind.SpzSplat, "massive_scan.spz");
             Assert.IsFalse(mobileResult.Allowed);
         }
 
@@ -218,7 +218,7 @@ namespace MirageXR.Tests.EditorTests
             // 3.84M SH0 splats (like 'home') are decimated to 400k before GPU upload on visionOS (~43 MB steady).
             byte[] homeSpz = CreateSyntheticGzipSpz(version: 3, numPoints: 3_839_189, shDegree: 0);
             using var ms = new MemoryStream(homeSpz);
-            var est = AssetMemoryEstimator.EstimateFromStream(ms, homeSpz.Length, AssetMemoryKind.SpzSplat, isVisionOS: true);
+            var est = AssetMemoryEstimator.EstimateFromStream(ms, homeSpz.Length, AssetKind.SpzSplat, isVisionOS: true);
 
             Assert.IsTrue(est.UsedHeaderInspection);
             Assert.Less(est.EstimatedSteadyStateBytes, 60L * MB);
@@ -231,7 +231,7 @@ namespace MirageXR.Tests.EditorTests
             // 1,000,000 SH0 splats decimated to 400k -> ~18 MB GPU buffer -> easily fits in 3000 MB safe budget
             byte[] okSpz = CreateSyntheticGzipSpz(version: 2, numPoints: 1_000_000, shDegree: 0);
             var visionGuard = new AssetMemoryGuard(CreateVisionOSProvider(4000));
-            var result = visionGuard.CheckBytesBeforeUnpack(okSpz, AssetMemoryKind.SpzSplat, "room_scan.spz");
+            var result = visionGuard.CheckBytesBeforeUnpack(okSpz, AssetKind.SpzSplat, "room_scan.spz");
             Assert.IsTrue(result.Allowed);
         }
 
@@ -253,10 +253,10 @@ namespace MirageXR.Tests.EditorTests
             byte[] glb = CreateSyntheticGlb(json, bin);
 
             using var msMobile = new MemoryStream(glb);
-            var estMobile = AssetMemoryEstimator.EstimateFromStream(msMobile, glb.Length, AssetMemoryKind.GlbMesh, isVisionOS: false);
+            var estMobile = AssetMemoryEstimator.EstimateFromStream(msMobile, glb.Length, AssetKind.GlbMesh, isVisionOS: false);
 
             using var msVision = new MemoryStream(glb);
-            var estVision = AssetMemoryEstimator.EstimateFromStream(msVision, glb.Length, AssetMemoryKind.GlbMesh, isVisionOS: true);
+            var estVision = AssetMemoryEstimator.EstimateFromStream(msVision, glb.Length, AssetKind.GlbMesh, isVisionOS: true);
 
             Assert.IsTrue(estMobile.UsedHeaderInspection);
             Assert.IsTrue(estVision.UsedHeaderInspection);
@@ -295,7 +295,7 @@ namespace MirageXR.Tests.EditorTests
 
                 // Constrained mobile device (1200 MB available -> 900 MB safe budget) must block this model
                 var mobileGuard = new AssetMemoryGuard(CreateMobileProvider(4096, 1200));
-                var result = mobileGuard.CheckFileBeforeUnpack(tempPath, AssetMemoryKind.GlbMesh, "heavy_170mb_twin.glb");
+                var result = mobileGuard.CheckFileBeforeUnpack(tempPath, AssetKind.GlbMesh, "heavy_170mb_twin.glb");
                 Assert.IsFalse(result.Allowed);
                 Assert.IsTrue(result.UserMessage.Contains("heavy_170mb_twin.glb"));
             }
@@ -312,24 +312,24 @@ namespace MirageXR.Tests.EditorTests
         public void EstimateFromCompressedSize_170MbGlb_BlocksWhenHeadroomIsTight()
         {
             // Matches issue #2669 (170 MB digital twin crashing device with tight headroom)
-            var estVision = AssetMemoryEstimator.EstimateFromCompressedSize(AssetMemoryKind.GlbMesh, 170L * MB, isVisionOS: true);
+            var estVision = AssetMemoryEstimator.EstimateFromCompressedSize(AssetKind.GlbMesh, 170L * MB, isVisionOS: true);
             Assert.Greater(estVision.EstimatedPeakBytes, 1000L * MB);
 
             var tightVisionGuard = new AssetMemoryGuard(CreateVisionOSProvider(1400)); // safe budget = 760 MB
-            var blocked = tightVisionGuard.CheckEstimate(estVision, "big_room_170mb.glb", AssetMemoryKind.GlbMesh);
+            var blocked = tightVisionGuard.CheckEstimate(estVision, "big_room_170mb.glb", AssetKind.GlbMesh);
             Assert.IsFalse(blocked.Allowed);
 
             var roomyVisionGuard = new AssetMemoryGuard(CreateVisionOSProvider(3600)); // safe budget = 2700 MB
-            var allowed = roomyVisionGuard.CheckEstimate(estVision, "big_room_170mb.glb", AssetMemoryKind.GlbMesh);
+            var allowed = roomyVisionGuard.CheckEstimate(estVision, "big_room_170mb.glb", AssetKind.GlbMesh);
             Assert.IsTrue(allowed.Allowed);
         }
 
         [Test]
         public void EstimateFromCompressedSize_AugmentationKinds_ReturnReasonableEstimates()
         {
-            var img = AssetMemoryEstimator.EstimateFromCompressedSize(AssetMemoryKind.Image, 10L * MB, isVisionOS: false);
-            var vid = AssetMemoryEstimator.EstimateFromCompressedSize(AssetMemoryKind.Video, 500L * MB, isVisionOS: false);
-            var aud = AssetMemoryEstimator.EstimateFromCompressedSize(AssetMemoryKind.Audio, 20L * MB, isVisionOS: false);
+            var img = AssetMemoryEstimator.EstimateFromCompressedSize(AssetKind.Image, 10L * MB, isVisionOS: false);
+            var vid = AssetMemoryEstimator.EstimateFromCompressedSize(AssetKind.Video, 500L * MB, isVisionOS: false);
+            var aud = AssetMemoryEstimator.EstimateFromCompressedSize(AssetKind.Audio, 20L * MB, isVisionOS: false);
 
             Assert.Greater(img.EstimatedPeakBytes, 100L * MB);
             // Video streams in bounded chunks, so a 500 MB MP4 should NOT estimate > 300 MB peak RAM
@@ -341,10 +341,10 @@ namespace MirageXR.Tests.EditorTests
         public void GetMaxSafeDownloadBytes_ScalesWithHeadroomAndHasFloor()
         {
             var tightGuard = new AssetMemoryGuard(CreateMobileProvider(2048, 200)); // safe budget = 0
-            Assert.AreEqual(16L * MB, tightGuard.GetMaxSafeDownloadBytes(AssetMemoryKind.GlbMesh));
+            Assert.AreEqual(16L * MB, tightGuard.GetMaxSafeDownloadBytes(AssetKind.GlbMesh));
 
             var roomyGuard = new AssetMemoryGuard(CreateVisionOSProvider(4000)); // safe budget = 3000 MB
-            long maxGlb = roomyGuard.GetMaxSafeDownloadBytes(AssetMemoryKind.GlbMesh);
+            long maxGlb = roomyGuard.GetMaxSafeDownloadBytes(AssetKind.GlbMesh);
             Assert.Greater(maxGlb, 400L * MB);
             Assert.Less(maxGlb, 1000L * MB);
         }
@@ -379,12 +379,12 @@ namespace MirageXR.Tests.EditorTests
         [Test]
         public void PlatformMemoryProvider_LiveHostQuery_ReturnsPositiveHeadroom()
         {
-            var snapshot = PlatformMemoryProvider.Default.GetMemorySnapshot();
+            var snapshot = PlatformMemoryProvider.Instance.GetMemorySnapshot();
             Assert.Greater(snapshot.AvailableBytes, 0L, "Available memory must not be 0 in the Editor/host.");
             Assert.Greater(snapshot.TotalBytes, 0L, "Total physical memory must be detected.");
             Assert.LessOrEqual(snapshot.AvailableBytes, snapshot.TotalBytes);
 
-            long budget = AssetMemoryGuard.Default.GetSafeBudgetBytes(out _, out _);
+            long budget = AssetMemoryGuard.Instance.GetSafeBudgetBytes(out _, out _);
             Assert.Greater(budget, 0L, "Safe budget must be positive on a host with available memory.");
         }
 
@@ -399,6 +399,80 @@ namespace MirageXR.Tests.EditorTests
 
             var fetchReq = new FetchRequest("https://example.com/b.glb", null, "/tmp/b.glb", null, null, 128L * MB);
             Assert.AreEqual(128L * MB, fetchReq.MaxDownloadBytes);
+        }
+
+        [Test]
+        public void EstimateGltfFolder_InspectsExternalBinAndPngDimensionsWithoutDecoding()
+        {
+            string tempDir = Path.Combine(Path.GetTempPath(), "gltf_mem_test_" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(tempDir);
+            try
+            {
+                byte[] png2048 = CreateMinimalPngHeader(2048, 2048);
+                File.WriteAllBytes(Path.Combine(tempDir, "tex.png"), png2048);
+                File.WriteAllBytes(Path.Combine(tempDir, "scene.bin"), new byte[1024 * 1024]);
+
+                string gltfJson = @"{
+                    ""asset"": { ""version"": ""2.0"" },
+                    ""buffers"": [{ ""uri"": ""scene.bin"", ""byteLength"": 1048576 }],
+                    ""images"": [{ ""uri"": ""tex.png"" }]
+                }";
+                string gltfPath = Path.Combine(tempDir, "scene.gltf");
+                File.WriteAllText(gltfPath, gltfJson);
+
+                var estimate = AssetMemoryEstimator.EstimateFromFile(gltfPath, AssetKind.GlbMesh, isVisionOS: true);
+                Assert.IsTrue(estimate.UsedHeaderInspection);
+                // 2048x2048 RGBA32 (~16 MB) with mips (~21 MB) + visionOS peak copy should far exceed raw 1 MB disk size.
+                Assert.Greater(estimate.EstimatedPeakBytes, 80L * MB);
+
+                var tightVisionGuard = new AssetMemoryGuard(CreateVisionOSProvider(600)); // safe budget = 0
+                Assert.IsFalse(tightVisionGuard.CheckFileBeforeUnpack(gltfPath, AssetKind.GlbMesh, "scene").Allowed);
+
+                var roomyVisionGuard = new AssetMemoryGuard(CreateVisionOSProvider(4000));
+                Assert.IsTrue(roomyVisionGuard.CheckFileBeforeUnpack(gltfPath, AssetKind.GlbMesh, "scene").Allowed);
+            }
+            finally
+            {
+                if (Directory.Exists(tempDir))
+                {
+                    Directory.Delete(tempDir, recursive: true);
+                }
+            }
+        }
+
+        [Test]
+        public void CheckFileBeforeUnpack_ImageAudioVideo_BlocksWhenBudgetInsufficientAndAllowsWhenRoomy()
+        {
+            string tempDir = Path.Combine(Path.GetTempPath(), "media_mem_test_" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(tempDir);
+            try
+            {
+                string imgPath = Path.Combine(tempDir, "large.png");
+                File.WriteAllBytes(imgPath, CreateMinimalPngHeader(4096, 4096));
+
+                string audioPath = Path.Combine(tempDir, "clip.wav");
+                File.WriteAllBytes(audioPath, new byte[4 * 1024 * 1024]);
+
+                string videoPath = Path.Combine(tempDir, "movie.mp4");
+                File.WriteAllBytes(videoPath, new byte[4 * 1024 * 1024]);
+
+                var tightGuard = new AssetMemoryGuard(CreateMobileProvider(2048, 200)); // safe budget = 0
+                Assert.IsFalse(tightGuard.CheckFileBeforeUnpack(imgPath, AssetKind.Image, "img").Allowed);
+                Assert.IsFalse(tightGuard.CheckFileBeforeUnpack(audioPath, AssetKind.Audio, "audio").Allowed);
+                Assert.IsFalse(tightGuard.CheckFileBeforeUnpack(videoPath, AssetKind.Video, "video").Allowed);
+
+                var roomyGuard = new AssetMemoryGuard(CreateVisionOSProvider(4000)); // safe budget = 3000 MB
+                Assert.IsTrue(roomyGuard.CheckFileBeforeUnpack(imgPath, AssetKind.Image, "img").Allowed);
+                Assert.IsTrue(roomyGuard.CheckFileBeforeUnpack(audioPath, AssetKind.Audio, "audio").Allowed);
+                Assert.IsTrue(roomyGuard.CheckFileBeforeUnpack(videoPath, AssetKind.Video, "video").Allowed);
+            }
+            finally
+            {
+                if (Directory.Exists(tempDir))
+                {
+                    Directory.Delete(tempDir, recursive: true);
+                }
+            }
         }
     }
 }

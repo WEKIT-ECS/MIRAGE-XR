@@ -3,6 +3,7 @@ using System.IO;
 using Cysharp.Threading.Tasks;
 using i5.Toolkit.Core.VerboseLogging;
 using LearningExperienceEngine.DataModel;
+using LearningExperienceEngine.NewDataModel;
 using TMPro;
 using UnityEngine;
 
@@ -89,13 +90,21 @@ namespace MirageXR.View
             if (!File.Exists(imagePath))
             {
                 var cancellationToken = gameObject.GetCancellationTokenOnDestroy();
-                var result = await RootObject.Instance.LEE.AssetsManager.TryDownloadAssetUntilSuccessAsync(activityId, content.Id, content.ContentData.Image.Id, cancellationToken);
+                var result = await RootObject.Instance.LEE.AssetsManager.TryDownloadAssetUntilSuccessAsync(
+                    activityId, content.Id, content.ContentData.Image.Id, cancellationToken, AssetKind.Image);
 
                 if (!result)
                 {
                     Debug.LogError($"Image file {imagePath} does not exist");
                     return false;
                 }
+            }
+
+            var memCheck = AssetMemoryGuard.Instance.CheckFileBeforeUnpack(imagePath, AssetKind.Image, content.Id.ToString());
+            if (!memCheck.Allowed)
+            {
+                AssetMemoryGuard.NotifyBlocked(memCheck);
+                return false;
             }
 
             _texture = await LearningExperienceEngine.Utilities.LoadTextureAsync(imagePath);

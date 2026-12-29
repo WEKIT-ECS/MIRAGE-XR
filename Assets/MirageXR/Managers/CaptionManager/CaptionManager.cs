@@ -30,8 +30,12 @@ namespace MirageXR
         [SerializeField] private Image _backgroundImage;
 
         [Header("Spatial Head-Following Settings")]
-        [SerializeField] private float _spatialDistance = 1.8f;
-        [SerializeField] private float _spatialVerticalOffset = 0.25f;
+        [SerializeField] private float _spatialDistance = 0.8f;
+        [SerializeField] private float _spatialVerticalOffset = 0.12f;
+        [SerializeField] private float _spatialBaseScale = 0.00045f;
+        [SerializeField] private float _spatialMinDistance = 0.40f;
+        [SerializeField] private float _spatialOcclusionClearance = 0.06f;
+        [SerializeField] private LayerMask _spatialOcclusionMask = 1 << 2; // Ignore Raycast (ARMeshManager spatial map chunks)
         [SerializeField] private float _followSpeed = 4.0f;
 
         [Header("Display Settings")]
@@ -132,15 +136,20 @@ namespace MirageXR
             if (_isSpatial)
             {
                 _canvas.renderMode = RenderMode.WorldSpace;
-                _canvas.transform.localScale = Vector3.one * 0.001f;
 
                 // On spatial, unparent from camera to allow smooth damping follow without micro-jitter
                 transform.SetParent(null);
 
                 if (_cameraTransform != null)
                 {
-                    transform.position = _cameraTransform.position + _cameraTransform.forward * _spatialDistance - _cameraTransform.up * _spatialVerticalOffset;
-                    transform.rotation = Quaternion.LookRotation(transform.position - _cameraTransform.position);
+                    ComputeSpatialTargetPose(out var targetPosition, out var targetRotation, out var targetScale);
+                    transform.position = targetPosition;
+                    transform.rotation = targetRotation;
+                    _canvas.transform.localScale = Vector3.one * targetScale;
+                }
+                else
+                {
+                    _canvas.transform.localScale = Vector3.one * _spatialBaseScale;
                 }
             }
             else
@@ -167,17 +176,115 @@ namespace MirageXR
                 return;
             }
 
-            Vector3 targetPosition = _cameraTransform.position +
-                                     _cameraTransform.forward * _spatialDistance -
-                                     _cameraTransform.up * _spatialVerticalOffset;
+            ComputeSpatialTargetPose(out var targetPosition, out var targetRotation, out var targetScale);
 
-            Vector3 toCamera = transform.position - _cameraTransform.position;
-            Quaternion targetRotation = toCamera.sqrMagnitude > 0.001f
-                ? Quaternion.LookRotation(toCamera.normalized, Vector3.up)
-                : transform.rotation;
+            float currentDistSqr = (transform.position - _cameraTransform.position).sqrMagnitude;
+            float targetDistSqr = (targetPosition - _cameraTransform.position).sqrMagnitude;
+            float effectiveSpeed = targetDistSqr < currentDistSqr ? _followSpeed * 3f : _followSpeed;
+            float t = Mathf.Clamp01(Time.deltaTime * effectiveSpeed);
 
-            transform.position = Vector3.Lerp(transform.position, targetPosition, Time.deltaTime * _followSpeed);
-            transform.rotation = Quaternion.Slerp(transform.rotation, targetRotation, Time.deltaTime * _followSpeed);
+            transform.position = Vector3.Lerp(transform.position, targetPosition, t);
+            transform.rotation = Quaternion.Slerp(transform.rotation, targetRotation, t);
+            if (_canvas != null)
+            {
+                _canvas.transform.localScale = Vector3.Lerp(
+                    _canvas.transform.localScale,
+                    Vector3.one * targetScale,
+                    t);
+            }
+        }
+
+        private void ComputeSpatialTargetPose(out Vector3 targetPosition, out Quaternion targetRotation, out float targetScale)
+        {
+            Vector3 nominalOffset = _cameraTransform.forward * _spatialDistance -
+                                    _cameraTransform.up * _spatialVerticalOffset;
+            float nominalDistance = nominalOffset.magnitude;
+            Vector3 rayDir = nominalDistance > 0.0001f ? nominalOffset / nominalDistance : _cameraTransform.forward;
+
+            float panelWidthPx = _panelRectTransform != null && _panelRectTransform.rect.width > 1f
+                ? _panelRectTransform.rect.width
+                : 800f;
+            float halfWidthAtNominal = panelWidthPx * _spatialBaseScale * 0.5f;
+
+            float actualDistance = ComputeOcclusionSafeDistance(
+                _cameraTransform.position,
+                rayDir,
+                _cameraTransform.right,
+                nominalDistance,
+                halfWidthAtNominal,
+                _spatialMinDistance,
+                _spatialOcclusionClearance,
+                _spatialOcclusionMask);
+
+            targetPosition = _cameraTransform.position + rayDir * actualDistance;
+            targetRotation = Quaternion.LookRotation(rayDir, Vector3.up);
+            float scaleRatio = nominalDistance > 0.0001f ? (actualDistance / nominalDistance) : 1f;
+            targetScale = _spatialBaseScale * scaleRatio;
+        }
+
+        /// <summary>
+        /// Casts along the center and horizontal edges of the caption panel against the spatial-map
+        /// occlusion layer mask and pulls the caption closer if a surface lies within nominal distance.
+        /// </summary>
+        public static float ComputeOcclusionSafeDistance(
+            Vector3 origin,
+            Vector3 rayDirection,
+            Vector3 cameraRight,
+            float nominalDistance,
+            float halfPanelWidthAtNominal,
+            float minDistance,
+            float clearance,
+            int occlusionLayerMask)
+        {
+            if (nominalDistance <= 0f || rayDirection.sqrMagnitude <= 1e-6f)
+            {
+                return Mathf.Max(0f, nominalDistance);
+            }
+
+            if (occlusionLayerMask == 0)
+            {
+                return nominalDistance;
+            }
+
+            Vector3 dir = rayDirection.normalized;
+            float safeClearance = Mathf.Max(0f, clearance);
+            float maxCastDistance = nominalDistance + safeClearance;
+            float nearestHit = float.PositiveInfinity;
+
+            if (Physics.SphereCast(origin, 0.04f, dir, out var centerHit, maxCastDistance, occlusionLayerMask, QueryTriggerInteraction.Ignore))
+            {
+                float centerProjectedDist = Vector3.Dot(centerHit.point - origin, dir);
+                if (centerProjectedDist > 0f)
+                {
+                    nearestHit = Mathf.Min(nearestHit, centerProjectedDist);
+                }
+            }
+
+            if (halfPanelWidthAtNominal > 0.001f && cameraRight.sqrMagnitude > 1e-6f)
+            {
+                Vector3 right = cameraRight.normalized;
+                for (int i = -1; i <= 1; i += 2)
+                {
+                    Vector3 edgeOffset = dir * nominalDistance + right * (i * halfPanelWidthAtNominal);
+                    float edgeDist = edgeOffset.magnitude;
+                    Vector3 edgeDir = edgeOffset / edgeDist;
+                    if (Physics.Raycast(origin, edgeDir, out var edgeHit, edgeDist + safeClearance, occlusionLayerMask, QueryTriggerInteraction.Ignore))
+                    {
+                        float projectedDist = Vector3.Dot(edgeHit.point - origin, dir);
+                        if (projectedDist > 0f)
+                        {
+                            nearestHit = Mathf.Min(nearestHit, projectedDist);
+                        }
+                    }
+                }
+            }
+
+            if (float.IsPositiveInfinity(nearestHit))
+            {
+                return nominalDistance;
+            }
+
+            return Mathf.Clamp(nearestHit - safeClearance, Mathf.Min(minDistance, nominalDistance), nominalDistance);
         }
 
         private void UpdateActiveCamera()
@@ -218,6 +325,21 @@ namespace MirageXR
                 : text.Trim();
 
             _captionText.text = formattedText;
+
+            if (_isSpatial && _canvasGroup != null && _canvasGroup.alpha <= 0.01f)
+            {
+                UpdateActiveCamera();
+                if (_cameraTransform != null)
+                {
+                    ComputeSpatialTargetPose(out var targetPosition, out var targetRotation, out var targetScale);
+                    transform.position = targetPosition;
+                    transform.rotation = targetRotation;
+                    if (_canvas != null)
+                    {
+                        _canvas.transform.localScale = Vector3.one * targetScale;
+                    }
+                }
+            }
 
             if (_displayCoroutine != null)
             {

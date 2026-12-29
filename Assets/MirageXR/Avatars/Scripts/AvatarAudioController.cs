@@ -27,7 +27,31 @@ namespace MirageXR
                 streamingPlayer.StopStreaming();
             }
 
+            if (AvatarRefs.AudioSource.isPlaying)
+            {
+                AvatarRefs.AudioSource.Stop();
+            }
+
             AvatarRefs.AudioSource.PlayOneShot(clip);
+        }
+
+        public void StopAudio()
+        {
+            if (AvatarRefs == null || AvatarRefs.AudioSource == null)
+            {
+                return;
+            }
+
+            var streamingPlayer = AvatarRefs.AudioSource.GetComponent<StreamingAudioPlayer>();
+            if (streamingPlayer != null && streamingPlayer.IsStreamingActive)
+            {
+                streamingPlayer.StopStreaming();
+            }
+
+            if (AvatarRefs.AudioSource.isPlaying)
+            {
+                AvatarRefs.AudioSource.Stop();
+            }
         }
     }
 }

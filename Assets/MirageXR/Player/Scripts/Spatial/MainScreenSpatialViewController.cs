@@ -83,7 +83,10 @@ namespace MirageXR
         private async UniTask FetchActivitiesAsync()
         {
             await RootObject.Instance.LEE.ActivityManager.FetchActivitiesAsync();
-            View.ActivityListScrollToTopSmooth();
+            if (View != null)
+            {
+                View.ActivityListScrollToTopSmooth();
+            }
         } 
 
         private void OnRegisterButtonClick()
@@ -164,8 +167,18 @@ namespace MirageXR
 
         private void OnActivitiesFetched(ActivityResponse response)
         {
+            if (response == null)
+            {
+                return;
+            }
+
             _lastResponse = response;
             UpdateAddNewActivityButtonState();
+
+            if (View == null)
+            {
+                return;
+            }
 
             var container = View.GetActivityContainer();
             var prefab = View.GetActivityListItemPrefab();
@@ -176,7 +189,8 @@ namespace MirageXR
                 Destroy(child.gameObject);
             }
 
-            IEnumerable<LearningExperienceEngine.DTOs.Activity> activities = response.Activities;
+            IEnumerable<LearningExperienceEngine.DTOs.Activity> activities =
+                response.Activities ?? Enumerable.Empty<LearningExperienceEngine.DTOs.Activity>();
 
             switch (LearningExperienceEngine.UserSettings.currentShowby)
             {

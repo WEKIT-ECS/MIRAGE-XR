@@ -38,7 +38,6 @@ namespace MirageXR
         [SerializeField] private Button _btnUnmute;
         [SerializeField] private Button _btnMute;
         [SerializeField] private TMP_Text _statusLabel;
-        [SerializeField] private Toggle _toggleHandsFreeBargeIn;
 
         [Header("Recording Settings")]
         [SerializeField] protected int _maxRecordTime = 60;
@@ -75,7 +74,6 @@ namespace MirageXR
                 _btnUnmute != null ? _btnUnmute.gameObject : null,
                 _btnMute != null ? _btnMute.gameObject : null,
                 _statusLabel,
-                _toggleHandsFreeBargeIn,
                 StartLegacyRecording,
                 SendLegacyRecording,
                 () => RootObject.Instance?.LEE?.MicrophoneManager?.State == IMicrophoneManager.RecordingState.Recording,
@@ -139,13 +137,26 @@ namespace MirageXR
             _source = new CancellationTokenSource();
             _cancellationToken = _source.Token;
 
+            RootObject.Instance?.VirtualInstructorOrchestrator?.StopInstructorAudio();
+            if (responseClip != null && responseClip.isPlaying)
+            {
+                responseClip.Stop();
+            }
+
             RootObject.Instance.LEE.MicrophoneManager.Start();
             UpdateStateUI();
 
             _Record.SetActive(false);
             _SendRecord.SetActive(true);
 
-            await UniTask.WaitForSeconds(_maxRecordTime, cancellationToken: _cancellationToken);
+            try
+            {
+                await UniTask.WaitForSeconds(_maxRecordTime, cancellationToken: _cancellationToken);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
 
             if (RootObject.Instance.LEE.MicrophoneManager.IsRecording)
             {
@@ -169,12 +180,17 @@ namespace MirageXR
 
         private void SendLegacyRecording()
         {
+            if (RealtimeCoordinator != null && RealtimeCoordinator.IsRealtimeModeActive)
+            {
+                RealtimeCoordinator.RefreshVisualState();
+                return;
+            }
+
             _SendRecord.SetActive(false);
             _Loading.SetActive(true);
 
             _questionClip = RootObject.Instance.LEE.MicrophoneManager.Stop();
             ClearCancellationTokenSource();
-            _source?.Cancel();
 
             UpdateStateUI();
             SendRecordingAsync(_questionClip).Forget();
