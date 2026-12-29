@@ -152,6 +152,21 @@ namespace Tests
             // Toggle references must match Info=First (7959459148325037110) and Steps=Second (4044832904004621217).
             StringAssert.Contains("_toggleInfo: {fileID: 7959459148325037110}", steps);
             StringAssert.Contains("_toggleSteps: {fileID: 4044832904004621217}", steps);
+
+            // GrantAccess prefab references must point to the actual MonoBehaviour components, not VLG/Image.
+            StringAssert.Contains("_grantItemPrefab: {fileID: 911000046, guid: 4d8f2a9c6e1b4d709a3c5e2f8b1d4001, type: 3}", steps);
+            StringAssert.Contains("_grantAccessPopupPrefab: {fileID: 912000201, guid: 4d8f2a9c6e1b4d709a3c5e2f8b1d4002, type: 3}", steps);
+
+            // Input fields must use the real TMP_InputField script GUID and activate immediately on select.
+            StringAssert.DoesNotContain("2da0c512f12947e489f739169773d4ca", steps);
+            Assert.AreEqual(4, Regex.Matches(steps, @"guid: 2da0c512f12947e489f739169773d7ca").Count);
+            StringAssert.DoesNotContain("m_ShouldActivateOnSelect: 0", steps);
+            var grantPopup = File.ReadAllText(GrantPopupPrefabPath);
+            StringAssert.DoesNotContain("2da0c512f12947e489f739169773d4ca", grantPopup);
+            Assert.AreEqual(1, Regex.Matches(grantPopup, @"guid: 2da0c512f12947e489f739169773d7ca").Count);
+            StringAssert.DoesNotContain("m_ShouldActivateOnSelect: 0", grantPopup);
+            StringAssert.Contains("--- !u!114 &911000046", File.ReadAllText(GrantItemPrefabPath));
+            StringAssert.Contains("--- !u!114 &912000201", grantPopup);
         }
 
         [Test]
@@ -173,6 +188,26 @@ namespace Tests
             }
             StringAssert.Contains("m_text: Back to activity", share);
             StringAssert.Contains("QrZoomOverlay", share);
+        }
+
+        [Test]
+        public void GrantAccessPopup_BackdropIsSiblingBehindSheetCard()
+        {
+            var grantPopup = File.ReadAllText(GrantPopupPrefabPath);
+            // Root must only keep RectTransform + GrantAccessMobileView so clicks inside SheetCard cannot bubble to _btnBackdrop.
+            Assert.IsTrue(Regex.IsMatch(grantPopup, @"--- !u!1 &912000000\s+GameObject:[\s\S]*?m_Component:\s+- component: \{fileID: 912000001\}\s+- component: \{fileID: 912000201\}\s+m_Layer: 5"),
+                "GrantAccessPopup_v2 root should only hold RectTransform and GrantAccessMobileView");
+            Assert.IsTrue(Regex.IsMatch(grantPopup, @"--- !u!224 &912000001\s+RectTransform:[\s\S]*?m_Children:\s+- \{fileID: 912000211\}\s+- \{fileID: 912000006\}"),
+                "Backdrop RectTransform must be placed before SheetCard under root");
+            Assert.IsTrue(Regex.IsMatch(grantPopup, @"--- !u!1 &912000210\s+GameObject:[\s\S]*?m_Component:\s+- component: \{fileID: 912000211\}\s+- component: \{fileID: 912000002\}\s+- component: \{fileID: 912000003\}\s+- component: \{fileID: 912000004\}\s+m_Layer: 5\s+m_Name: Backdrop"),
+                "Sibling Backdrop GameObject must own CanvasRenderer, Image, and Button");
+            foreach (var compId in new[] { "912000002", "912000003", "912000004" })
+            {
+                Assert.IsTrue(Regex.IsMatch(grantPopup, $@"--- !u!\d+ &{compId}\s+[\s\S]*?m_GameObject: \{{fileID: 912000210\}}"),
+                    $"Component {compId} must belong to Backdrop (912000210)");
+            }
+            Assert.IsTrue(Regex.IsMatch(grantPopup, @"--- !u!114 &912000008\s+MonoBehaviour:[\s\S]*?m_RaycastTarget: 1"),
+                "SheetCard background Image must block raycasts");
         }
 
         [Test]

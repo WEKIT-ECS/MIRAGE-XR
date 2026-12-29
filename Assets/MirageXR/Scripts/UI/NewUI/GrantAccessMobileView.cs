@@ -91,6 +91,7 @@ namespace MirageXR
 
             if (_inputGranteeId != null)
             {
+                _inputGranteeId.shouldActivateOnSelect = true;
                 _inputGranteeId.text = string.Empty;
                 _inputGranteeId.onValueChanged.AddListener(_ =>
                 {

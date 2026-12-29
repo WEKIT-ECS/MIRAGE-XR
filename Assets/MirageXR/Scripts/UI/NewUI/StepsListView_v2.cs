@@ -260,14 +260,17 @@ public class StepsListView_v2 : BaseView
 
         if (_inputFieldActivityName != null)
         {
+            _inputFieldActivityName.shouldActivateOnSelect = true;
             _inputFieldActivityName.onEndEdit.AddListener(OnActivityNameEndEdit);
         }
         if (_inputFieldActivityDescription != null)
         {
+            _inputFieldActivityDescription.shouldActivateOnSelect = true;
             _inputFieldActivityDescription.onEndEdit.AddListener(OnActivityDescriptionEndEdit);
         }
         if (_inputFieldActivityTags != null)
         {
+            _inputFieldActivityTags.shouldActivateOnSelect = true;
             _inputFieldActivityTags.onEndEdit.AddListener(OnActivityTagsEndEdit);
         }
 
@@ -296,6 +299,7 @@ public class StepsListView_v2 : BaseView
 
         if (_inputFieldCustomerScope != null)
         {
+            _inputFieldCustomerScope.shouldActivateOnSelect = true;
             _inputFieldCustomerScope.onEndEdit.AddListener(OnCustomerScopeEndEdit);
         }
 
