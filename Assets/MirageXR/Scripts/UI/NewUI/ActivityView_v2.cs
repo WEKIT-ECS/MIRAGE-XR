@@ -38,6 +38,7 @@ public class ActivityView_v2 : BaseView
     private int _infoStepNumber;
     private Vector2 _panelSize;
     private Activity _activity;
+    private Coroutine _horizontalScrollCoroutine;
 
     public StepsListView_v2 stepsListView => _stepsListView;
 
@@ -227,6 +228,17 @@ public class ActivityView_v2 : BaseView
         }
     }
 
+    private void RestartHorizontalScroll(float delay, bool value)
+    {
+        if (_horizontalScrollCoroutine != null)
+        {
+            StopCoroutine(_horizontalScrollCoroutine);
+            _horizontalScrollCoroutine = null;
+        }
+
+        _horizontalScrollCoroutine = StartCoroutine(ShowHorizontalScroll(delay, value));
+    }
+
     private void OnArrowButtonPressed()
     {
         var showHorizontal = _stepsListView != null ? _stepsListView.IsShowingStepsContext : _toggleSteps.isOn;
@@ -238,22 +250,24 @@ public class ActivityView_v2 : BaseView
                 hidedSize = HIDED_SIZE_FOR_HORIZONTAL_SCROLL;
             }
 
+            _panel.DOKill();
             _panel.DOSizeDelta(new Vector2(_panelSize.x, -_panel.rect.height + hidedSize), HIDE_ANIMATION_TIME);
             _arrowDown.SetActive(false);
             _arrowUp.SetActive(true);
             rootView.bottomPanelView.Hide();
             rootView.bottomNavigationArrowsView.Show();
-            StartCoroutine(ShowHorizontalScroll(HIDE_ANIMATION_TIME, true));
+            RestartHorizontalScroll(HIDE_ANIMATION_TIME, true);
             OnMenuStateChanged?.Invoke(true);
         }
         else
         {
+            _panel.DOKill();
             _panel.DOSizeDelta(_panelSize, HIDE_ANIMATION_TIME);
             _arrowDown.SetActive(true);
             _arrowUp.SetActive(false);
             rootView.bottomPanelView.Show();
             rootView.bottomNavigationArrowsView.Hide();
-            StartCoroutine(ShowHorizontalScroll(0.1f, false));
+            RestartHorizontalScroll(0.1f, false);
             OnMenuStateChanged?.Invoke(false);
         }
     }
@@ -261,18 +275,30 @@ public class ActivityView_v2 : BaseView
     private IEnumerator ShowHorizontalScroll(float delay, bool value)
     {
         var isStepsContext = _stepsListView != null ? _stepsListView.IsShowingStepsContext : _toggleSteps.isOn;
-        if (isStepsContext && _stepsListView.gameObject.activeInHierarchy)
+        var needsRestore = !value && ((_stepsHorizontal != null && _stepsHorizontal.activeSelf) || (_header != null && !_header.activeSelf));
+        if ((isStepsContext || needsRestore) && _stepsListView.gameObject.activeInHierarchy)
         {
             yield return new WaitForSeconds(delay);
 
+            isStepsContext = _stepsListView != null ? _stepsListView.IsShowingStepsContext : _toggleSteps.isOn;
+            if (value && !isStepsContext)
+            {
+                _horizontalScrollCoroutine = null;
+                yield break;
+            }
+
             if (_stepsListView != null)
             {
-                _stepsListView.SetVerticalStepsVisible(!value);
+                if (value || isStepsContext)
+                {
+                    _stepsListView.SetVerticalStepsVisible(!value);
+                }
             }
             else
             {
                 _stepsVertical.SetActive(!value);
             }
+
             _stepsHorizontal.SetActive(value);
             _header.SetActive(!value);
 
@@ -288,6 +314,8 @@ public class ActivityView_v2 : BaseView
                 _tabs.offsetMax = new Vector2(0, -300f);
             }
         }
+
+        _horizontalScrollCoroutine = null;
     }
 
     public void ActivateNextAction()

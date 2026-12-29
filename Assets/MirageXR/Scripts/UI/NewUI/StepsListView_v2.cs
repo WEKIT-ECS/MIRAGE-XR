@@ -191,8 +191,9 @@ public class StepsListView_v2 : BaseView
     private bool _isEditorMode => RootObject.Instance?.LEE?.ActivityManager?.IsEditorMode ?? false;
 
     public bool IsShowingStepsContext =>
-        (_steps != null && _steps.activeSelf) ||
-        (!_isEditorMode && _info != null && _info.activeSelf);
+        _isEditorMode
+            ? (_toggleSteps != null ? _toggleSteps.isOn : (_steps != null && _steps.activeSelf))
+            : (_toggleInfo != null ? _toggleInfo.isOn : (_info != null && _info.activeSelf));
 
     public void SetVerticalStepsVisible(bool visible)
     {
@@ -3107,6 +3108,10 @@ public class StepsListView_v2 : BaseView
         {
             _addStep.gameObject.SetActive(true);
             _addStep.SetSiblingIndex(_addStepSiblingIndex);
+        }
+        else if (!isEditor)
+        {
+            RebuildInfoLayout();
         }
     }
 }

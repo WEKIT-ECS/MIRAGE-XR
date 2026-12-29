@@ -1,9 +1,12 @@
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Text.RegularExpressions;
 using MirageXR;
 using NUnit.Framework;
+using UnityEngine;
+using UnityEngine.UI;
 
 namespace Tests
 {
@@ -248,6 +251,81 @@ namespace Tests
             StringAssert.Contains("\"Delete access\"", code);
             StringAssert.Contains("\"Delete activity\"", code);
             StringAssert.Contains("UpdateDescriptionInputHeight()", code);
+        }
+
+        [Test]
+        public void StepsListView_IsShowingStepsContext_StaysTrueWhenViewModeInfoIsHiddenDuringMinimize()
+        {
+            var rootGo = new GameObject("StepsListViewTestRoot");
+            var infoGo = new GameObject("Info");
+            var stepsGo = new GameObject("Steps");
+            var calibrationGo = new GameObject("Calibration");
+            var toggleInfoGo = new GameObject("ToggleInfo", typeof(Toggle));
+            var toggleStepsGo = new GameObject("ToggleSteps", typeof(Toggle));
+            var toggleCalibrationGo = new GameObject("ToggleCalibration", typeof(Toggle));
+
+            try
+            {
+                var view = rootGo.AddComponent<StepsListView_v2>();
+                var flags = BindingFlags.Instance | BindingFlags.NonPublic;
+                var type = typeof(StepsListView_v2);
+
+                var toggleInfo = toggleInfoGo.GetComponent<Toggle>();
+                var toggleSteps = toggleStepsGo.GetComponent<Toggle>();
+                var toggleCalibration = toggleCalibrationGo.GetComponent<Toggle>();
+
+                type.GetField("_info", flags)?.SetValue(view, infoGo);
+                type.GetField("_steps", flags)?.SetValue(view, stepsGo);
+                type.GetField("_calibration", flags)?.SetValue(view, calibrationGo);
+                type.GetField("_toggleInfo", flags)?.SetValue(view, toggleInfo);
+                type.GetField("_toggleSteps", flags)?.SetValue(view, toggleSteps);
+                type.GetField("_toggleCalibration", flags)?.SetValue(view, toggleCalibration);
+
+                // In EditMode tests RootObject.Instance is null, so _isEditorMode evaluates to false (View Mode).
+                toggleInfo.SetIsOnWithoutNotify(true);
+                toggleSteps.SetIsOnWithoutNotify(false);
+                toggleCalibration.SetIsOnWithoutNotify(false);
+                infoGo.SetActive(true);
+                Assert.IsTrue(view.IsShowingStepsContext);
+
+                view.SetVerticalStepsVisible(false);
+                Assert.IsFalse(infoGo.activeSelf);
+                Assert.IsTrue(view.IsShowingStepsContext, "IsShowingStepsContext must stay true while Info is temporarily hidden during minimize.");
+
+                view.SetVerticalStepsVisible(true);
+                Assert.IsTrue(infoGo.activeSelf);
+
+                toggleInfo.SetIsOnWithoutNotify(false);
+                toggleCalibration.SetIsOnWithoutNotify(true);
+                Assert.IsFalse(view.IsShowingStepsContext, "IsShowingStepsContext must be false on Settings tab.");
+            }
+            finally
+            {
+                Object.DestroyImmediate(toggleCalibrationGo);
+                Object.DestroyImmediate(toggleStepsGo);
+                Object.DestroyImmediate(toggleInfoGo);
+                Object.DestroyImmediate(calibrationGo);
+                Object.DestroyImmediate(stepsGo);
+                Object.DestroyImmediate(infoGo);
+                Object.DestroyImmediate(rootGo);
+            }
+        }
+
+        [Test]
+        public void ActivityView_CancelsStaleScrollCoroutineAndRestoresFullUiOnMaximize()
+        {
+            var activityViewCode = File.ReadAllText("Assets/MirageXR/Scripts/UI/NewUI/ActivityView_v2.cs");
+            StringAssert.Contains("_horizontalScrollCoroutine", activityViewCode);
+            StringAssert.Contains("StopCoroutine(_horizontalScrollCoroutine);", activityViewCode);
+            StringAssert.Contains("_panel.DOKill();", activityViewCode);
+            StringAssert.Contains("needsRestore", activityViewCode);
+            StringAssert.Contains("_stepsListView.SetVerticalStepsVisible(!value);", activityViewCode);
+
+            var stepsViewCode = File.ReadAllText("Assets/MirageXR/Scripts/UI/NewUI/StepsListView_v2.cs");
+            var moveVerticalStart = stepsViewCode.IndexOf("public void MoveStepsToVerticalScroll()");
+            Assert.GreaterOrEqual(moveVerticalStart, 0, "MoveStepsToVerticalScroll method not found.");
+            var moveVerticalBody = stepsViewCode.Substring(moveVerticalStart);
+            StringAssert.Contains("RebuildInfoLayout();", moveVerticalBody);
         }
     }
 }
