@@ -15,6 +15,11 @@ namespace MirageXR
         [SerializeField] private TMP_InputField _inputInviteCode;
         [SerializeField] private Button _btnCopyInviteCode;
         [SerializeField] private RawImage _imgQrCode;
+        [SerializeField] private Button _btnZoomQr;
+        [SerializeField] private GameObject _qrZoomOverlay;
+        [SerializeField] private RawImage _imgZoomedQrCode;
+        [SerializeField] private Button _btnCloseQrZoom;
+        [SerializeField] private TMP_Text _txtZoomTitle;
         [SerializeField] private TMP_InputField _inputRecipientEmail;
         [SerializeField] private Button _btnShareWhatsApp;
         [SerializeField] private Button _btnSendEmailInvite;
@@ -72,6 +77,13 @@ namespace MirageXR
             _btnShareWhatsApp?.onClick.AddListener(() => ShareWhatsAppAsync().Forget());
             _btnSendEmailInvite?.onClick.AddListener(() => SendEmailInviteAsync().Forget());
             _btnCopyInvite?.onClick.AddListener(CopyInviteToClipboard);
+            _btnZoomQr?.onClick.AddListener(ShowQrZoomOverlay);
+            _btnCloseQrZoom?.onClick.AddListener(HideQrZoomOverlay);
+
+            if (_qrZoomOverlay != null)
+            {
+                _qrZoomOverlay.SetActive(false);
+            }
 
             if (_inputInviteCode != null)
             {
@@ -84,6 +96,10 @@ namespace MirageXR
 
         private void OnDestroy()
         {
+            if (_qrZoomOverlay != null && _qrZoomOverlay.transform.parent != transform)
+            {
+                Destroy(_qrZoomOverlay);
+            }
             if (_qrTexture != null)
             {
                 Destroy(_qrTexture);
@@ -118,8 +134,63 @@ namespace MirageXR
                 }
                 var deepLink = ActivityInviteFormatter.BuildFolioDeepLink(_activityId);
                 _qrTexture = QRCodeGeneratorService.GenerateQRCodeTexture(deepLink, pixelsPerModule: 8);
+                if (_qrTexture != null)
+                {
+                    _qrTexture.filterMode = FilterMode.Point;
+                }
                 _imgQrCode.texture = _qrTexture;
+                if (_imgZoomedQrCode != null)
+                {
+                    _imgZoomedQrCode.texture = _qrTexture;
+                }
             }
+
+            if (_txtZoomTitle != null)
+            {
+                _txtZoomTitle.text = _activityTitle ?? string.Empty;
+            }
+        }
+
+        public void ShowQrZoomOverlay()
+        {
+            if (_qrZoomOverlay == null || _qrTexture == null)
+            {
+                return;
+            }
+
+            if (_imgZoomedQrCode != null)
+            {
+                _imgZoomedQrCode.texture = _qrTexture;
+            }
+            if (_txtZoomTitle != null)
+            {
+                _txtZoomTitle.text = _activityTitle ?? string.Empty;
+            }
+
+            if (transform.parent != null && _qrZoomOverlay.transform.parent == transform)
+            {
+                _qrZoomOverlay.transform.SetParent(transform.parent, false);
+            }
+            _qrZoomOverlay.transform.SetAsLastSibling();
+            if (_qrZoomOverlay.transform is RectTransform rt)
+            {
+                rt.anchorMin = Vector2.zero;
+                rt.anchorMax = Vector2.one;
+                rt.offsetMin = Vector2.zero;
+                rt.offsetMax = Vector2.zero;
+                rt.localScale = Vector3.one;
+            }
+            _qrZoomOverlay.SetActive(true);
+        }
+
+        public void HideQrZoomOverlay()
+        {
+            if (_qrZoomOverlay == null)
+            {
+                return;
+            }
+
+            _qrZoomOverlay.SetActive(false);
         }
 
         private void OnInviteCodeEndEdit(string rawCode)
