@@ -791,10 +791,7 @@ public class StepsListView_v2 : BaseView
     {
         if (_inputFieldActivityDescription == null || _descriptionInputLayoutElement == null) return;
         var textComp = _inputFieldActivityDescription.textComponent;
-        if (textComp == null) return;
-
-        float width = textComp.rectTransform.rect.width;
-        if (width < 100f) width = 580f;
+        if (textComp == null || !textComp.gameObject.activeInHierarchy) return;
 
         var content = _inputFieldActivityDescription.text;
         if (string.IsNullOrEmpty(content))
@@ -802,6 +799,17 @@ public class StepsListView_v2 : BaseView
             _descriptionInputLayoutElement.preferredHeight = 120f;
             return;
         }
+
+        if (textComp.font == null) return;
+        if (textComp.fontSharedMaterial == null)
+        {
+            if (textComp.font.material == null) return;
+            textComp.fontSharedMaterial = textComp.font.material;
+            if (textComp.fontSharedMaterial == null) return;
+        }
+
+        float width = textComp.rectTransform.rect.width;
+        if (width < 100f) width = 580f;
 
         // Include trailing space so trailing newlines expand cleanly.
         var measured = textComp.GetPreferredValues(content + " ", width, 0f).y;
@@ -921,7 +929,10 @@ public class StepsListView_v2 : BaseView
         {
             _inputFieldActivityDescription.SetTextWithoutNotify(_activity.Description ?? string.Empty);
             _inputFieldActivityDescription.interactable = isEditor && canUpdate;
-            UpdateDescriptionInputHeight();
+            if (isEditor)
+            {
+                UpdateDescriptionInputHeight();
+            }
         }
 
         if (_inputFieldActivityTags != null)
