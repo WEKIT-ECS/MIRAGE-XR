@@ -38,6 +38,7 @@ public class ModelEditorView : PopupEditorBase
     [SerializeField] private ScrollRect _scrollLocal;
     [SerializeField] private ModelListItem _modelListItemPrefab;
     [SerializeField] private DirectLoginPopup _directLoginPopupPrefab;
+    [SerializeField] private SketchfabLoginView _sketchfabLoginViewPrefab;
     [SerializeField] private GameObject _loadMorePrefab;
     //[SerializeField] private Button _btnSearch;
     [SerializeField] private Button _btnLogout;
@@ -243,29 +244,45 @@ public class ModelEditorView : PopupEditorBase
         {
             sketchfabListItem.SetStatus(SketchfabListItemStatus.Downloading);
             sketchfabListItem.Interactable = false;
-            var cancellationToken = sketchfabListItem.gameObject.GetCancellationTokenOnDestroy();
-            var response = await sketchfabManager.CacheModelAsync(model, cancellationToken);
-            if (!response.IsSuccess)
+            try
             {
-                if (response.Status == SketchfabResponse.SketchfabStatus.Canceled)
+                var cancellationToken = sketchfabListItem.gameObject.GetCancellationTokenOnDestroy();
+                var response = await sketchfabManager.CacheModelAsync(model, cancellationToken);
+                if (!response.IsSuccess)
                 {
-                    Toast.Instance.Show(response.ErrorMessage);
+                    if (response.Status == SketchfabResponse.SketchfabStatus.Canceled)
+                    {
+                        sketchfabListItem.SetStatus(SketchfabListItemStatus.Cloud);
+                        Toast.Instance.Show(response.ErrorMessage);
+                        return;
+                    }
+
+                    if (response.Status == SketchfabResponse.SketchfabStatus.Unauthorized)
+                    {
+                        sketchfabListItem.SetStatus(SketchfabListItemStatus.Cloud);
+                        Toast.Instance.Show("Please sign in to Sketchfab to download models.");
+                        AppLog.LogWarning($"[ModelEditorView] Sketchfab download unauthorized: {response.ErrorMessage}");
+                        if (_sketchfabLoginViewPrefab != null && PopupsViewer.Instance != null)
+                        {
+                            PopupsViewer.Instance.Show(_sketchfabLoginViewPrefab);
+                        }
+                        return;
+                    }
+
+                    sketchfabListItem.SetStatus(SketchfabListItemStatus.Error);
+                    AppLog.LogError(response.ErrorMessage);
                     return;
                 }
 
-                sketchfabListItem.SetStatus(SketchfabListItemStatus.Error);
-                if (response.Status == SketchfabResponse.SketchfabStatus.Unauthorized)
-                {
-                    Toast.Instance.Show(response.ErrorMessage);
-                    //TODO: show sketchfab auth screen
-                }
-
-                AppLog.LogError(response.ErrorMessage);
-                return;
+                sketchfabListItem.SetStatus(SketchfabListItemStatus.Local);
             }
-
-            sketchfabListItem.Interactable = true;
-            sketchfabListItem.SetStatus(SketchfabListItemStatus.Local);
+            finally
+            {
+                if (sketchfabListItem != null)
+                {
+                    sketchfabListItem.Interactable = true;
+                }
+            }
         }
         else
         {
