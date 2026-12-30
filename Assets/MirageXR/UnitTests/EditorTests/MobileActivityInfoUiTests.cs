@@ -5,6 +5,7 @@ using System.Reflection;
 using System.Text.RegularExpressions;
 using MirageXR;
 using NUnit.Framework;
+using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -326,6 +327,81 @@ namespace Tests
             Assert.GreaterOrEqual(moveVerticalStart, 0, "MoveStepsToVerticalScroll method not found.");
             var moveVerticalBody = stepsViewCode.Substring(moveVerticalStart);
             StringAssert.Contains("RebuildInfoLayout();", moveVerticalBody);
+        }
+
+        [Test]
+        public void GlobalSystemFontPrefabs_HaveAssignedSharedMaterial()
+        {
+            var prefabs = new[]
+            {
+                StepsPrefabPath,
+                "Assets/MirageXR/Design/MobileUI/Prefabs/DateTimePicker_v2.prefab",
+                SharePopupPrefabPath,
+                GrantPopupPrefabPath,
+                GrantItemPrefabPath,
+                "Assets/MirageXR/Prefabs/SpatialScreens/Popups/DateTimePicker_Spatial.prefab",
+                "Assets/MirageXR/Prefabs/SpatialScreens/Popups/ActivitySharePopup_Spatial.prefab",
+            };
+
+            const string nullSharedMatPattern = @"m_fontAsset: \{fileID: 11400000, guid: f0a1b2c3d4e567890123456789abcdef, type: 2\}\s*\n\s*m_sharedMaterial: \{fileID: 0\}";
+            const string validSharedMat = "m_sharedMaterial: {fileID: -7513635526780209487, guid: f0a1b2c3d4e567890123456789abcdef, type: 2}";
+
+            foreach (var path in prefabs)
+            {
+                Assert.IsTrue(File.Exists(path), $"Missing prefab: {path}");
+                var text = File.ReadAllText(path);
+                Assert.AreEqual(0, Regex.Matches(text, nullSharedMatPattern).Count,
+                    $"Found GlobalSystemFont with null m_sharedMaterial in {path}");
+                StringAssert.Contains(validSharedMat, text,
+                    $"Expected GlobalSystemFont material sub-asset reference in {path}");
+            }
+        }
+
+        [Test]
+        public void StepsListView_UpdateDescriptionInputHeight_DoesNotThrowWhenInactiveOrMissingMaterial()
+        {
+            var rootGo = new GameObject("StepsListViewDescTestRoot");
+            var containerGo = new GameObject("InactiveContainer");
+            var inputGo = new GameObject("DescriptionInput", typeof(RectTransform), typeof(TMP_InputField), typeof(LayoutElement));
+            var textGo = new GameObject("Text", typeof(RectTransform), typeof(TextMeshProUGUI));
+
+            try
+            {
+                containerGo.SetActive(false);
+                inputGo.transform.SetParent(containerGo.transform, false);
+                textGo.transform.SetParent(inputGo.transform, false);
+
+                var input = inputGo.GetComponent<TMP_InputField>();
+                var text = textGo.GetComponent<TextMeshProUGUI>();
+                var layout = inputGo.GetComponent<LayoutElement>();
+                input.textComponent = text;
+                text.font = null;
+                text.fontSharedMaterial = null;
+                input.SetTextWithoutNotify("Test description\nLine 2");
+
+                var view = rootGo.AddComponent<StepsListView_v2>();
+                var flags = BindingFlags.Instance | BindingFlags.NonPublic;
+                var type = typeof(StepsListView_v2);
+                type.GetField("_inputFieldActivityDescription", flags)?.SetValue(view, input);
+                type.GetField("_descriptionInputLayoutElement", flags)?.SetValue(view, layout);
+
+                var updateHeight = type.GetMethod("UpdateDescriptionInputHeight", flags);
+                Assert.NotNull(updateHeight, "UpdateDescriptionInputHeight method not found.");
+
+                // Inactive container path
+                Assert.DoesNotThrow(() => updateHeight.Invoke(view, null));
+
+                // Active container with null font / shared material path
+                containerGo.SetActive(true);
+                Assert.DoesNotThrow(() => updateHeight.Invoke(view, null));
+            }
+            finally
+            {
+                Object.DestroyImmediate(textGo);
+                Object.DestroyImmediate(inputGo);
+                Object.DestroyImmediate(containerGo);
+                Object.DestroyImmediate(rootGo);
+            }
         }
     }
 }
