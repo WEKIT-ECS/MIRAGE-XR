@@ -1,6 +1,7 @@
 using Cysharp.Threading.Tasks;
 using i5.Toolkit.Core.VerboseLogging;
 using LearningExperienceEngine.DataModel;
+using LearningExperienceEngine.NewDataModel;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
