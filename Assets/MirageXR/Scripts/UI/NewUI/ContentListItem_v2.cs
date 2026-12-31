@@ -18,6 +18,7 @@ public class ContentListItem_v2 : MonoBehaviour
     [SerializeField] private Button _btnSettings;
     [SerializeField] private Button _btnListItem;
     [SerializeField] private KeepAliveView _keepAliveViewPrefab;
+    [SerializeField] private InteractionSettingsPanel _interactionSettingsPopupPrefab;
 
     private ContentListView_v2 _parentView;
     private Content _content;
@@ -73,10 +74,18 @@ public class ContentListItem_v2 : MonoBehaviour
 
     private void OpenInteractionsPanel()
     {
-        if (_content != null)
+        if (_content == null)
         {
-            InteractionSettingsPanel.Show(_content);
+            return;
         }
+
+        if (_interactionSettingsPopupPrefab == null)
+        {
+            Debug.LogError("[ContentListItem_v2] _interactionSettingsPopupPrefab is not assigned.");
+            return;
+        }
+
+        PopupsViewer.Instance.Show(_interactionSettingsPopupPrefab, _content);
     }
 
     private void ToggleLock()

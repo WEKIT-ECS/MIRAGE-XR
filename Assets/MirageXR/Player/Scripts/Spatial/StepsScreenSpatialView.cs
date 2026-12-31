@@ -10,6 +10,7 @@ namespace MirageXR
     {
         [SerializeField] private Button _buttonBack;
         [SerializeField] private Button _buttonClose;
+        [SerializeField] private Button _buttonCompletionRule;
         [SerializeField] private GameObject _augmentationToggle; // hide this in view mode
         [SerializeField] private Toggle _editModeToggle;
         [SerializeField] private Button _nextStep;
@@ -78,6 +79,14 @@ namespace MirageXR
         public void SetActionOnToggleEditModeValueChanged(UnityAction<bool> action) => _editModeToggle.SafeSetListener(action);
         public void SetActionOnButtonBackClick(UnityAction action) => _buttonBack.SafeSetListener(action);
         public void SetActionOnButtonCloseClick(UnityAction action) => _buttonClose.SafeSetListener(action);
+        public void SetActionOnButtonCompletionRuleClick(UnityAction action) => _buttonCompletionRule?.SafeSetListener(action);
+        public void SetButtonCompletionRuleActive(bool value)
+        {
+            if (_buttonCompletionRule != null)
+            {
+                _buttonCompletionRule.gameObject.SetActive(value);
+            }
+        }
         public void SetActionOnButtonAddAugmentationClick(UnityAction action) => _buttonAddAugmentation.SafeSetListener(action);
         public void SetActionOnButtonNextStepClick(UnityAction action) => _nextStep.SafeSetListener(action);
         public void SetActionOnButtonPreviousStepClick(UnityAction action) => _previousStep.SafeSetListener(action);

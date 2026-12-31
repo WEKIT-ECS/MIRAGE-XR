@@ -32,6 +32,7 @@ public class ContentListView_v2 : BaseView
     [SerializeField] private GameObject _marker;
     [SerializeField] private ContentListItem_v2 _contentListItemPrefab;
     [SerializeField] private ContentSelectorView_v2 _contentSelectorViewPrefab;
+    [SerializeField] private MirageXR.StepCompletionRulePanel _stepCompletionRulePopupPrefab;
     [SerializeField] private PopupEditorBase[] _editors;
 
     public ActivityStep currentStep => _currentStep;
@@ -225,10 +226,18 @@ public class ContentListView_v2 : BaseView
 
     private void OnCompletionRulePressed()
     {
-        if (_currentStep != null)
+        if (_currentStep == null)
         {
-            MirageXR.StepCompletionRulePanel.Show(_currentStep);
+            return;
         }
+
+        if (_stepCompletionRulePopupPrefab == null)
+        {
+            Debug.LogError("[ContentListView_v2] _stepCompletionRulePopupPrefab is not assigned.");
+            return;
+        }
+
+        PopupsViewer.Instance.Show(_stepCompletionRulePopupPrefab, _currentStep);
     }
 
     private void OnCurrentStepDelete()

@@ -29,7 +29,6 @@ namespace MirageXR
         private GameObject _runtimeFullImageOverlay;
         private RawImage _runtimeFullImageDisplay;
         private GameObject _runtimeLoadingSpinner;
-        private Button _runtimeCompletionRuleButton;
         private CancellationTokenSource _fullImageCts;
         private Dictionary<string, GameObject> hyperlinkPrefabs = new(); 
         private bool descriptionContainsLinks = false;
@@ -40,6 +39,7 @@ namespace MirageXR
             base.OnBind();
             View.SetActionOnButtonBackClick(OnButtonBackClicked);
             View.SetActionOnButtonCloseClick(OnButtonCloseClicked);
+            View.SetActionOnButtonCompletionRuleClick(OnButtonCompletionRuleClicked);
             View.SetActionOnButtonAddAugmentationClick(OnButtonAddAugmentationClicked);
             View.SetActionOnToggleEditorValueChanged(OnToggleEditorValueChanged);
             View.SetActionOnButtonMediaAddNewFileClick(OnButtonMediaAddNewFileClick);
@@ -86,11 +86,6 @@ namespace MirageXR
             {
                 Destroy(_runtimeFullImageOverlay);
                 _runtimeFullImageOverlay = null;
-            }
-            if (_runtimeCompletionRuleButton != null)
-            {
-                Destroy(_runtimeCompletionRuleButton.gameObject);
-                _runtimeCompletionRuleButton = null;
             }
             _fullImageCts?.Cancel();
             _fullImageCts?.Dispose();
@@ -246,11 +241,7 @@ namespace MirageXR
             }
 
             View.SetPanelAddNewStepActive(value);
-            EnsureCompletionRuleButton();
-            if (_runtimeCompletionRuleButton != null)
-            {
-                _runtimeCompletionRuleButton.gameObject.SetActive(value && _step != null);
-            }
+            View.SetButtonCompletionRuleActive(value && _step != null);
             View.RemoveActionOnToggleEditorValueChanged(OnToggleEditorValueChanged);
             View.SetIsToggleEditorOn(!value);
             View.SetActionOnToggleEditorValueChanged(OnToggleEditorValueChanged);
@@ -290,62 +281,17 @@ namespace MirageXR
         private void StepManagerOnStepChanged(ActivityStep step)
         {
             _step = step;
-            EnsureCompletionRuleButton();
-            if (_runtimeCompletionRuleButton != null)
-            {
-                bool isEditor = RootObject.Instance?.LEE?.ActivityManager?.IsEditorMode ?? false;
-                _runtimeCompletionRuleButton.gameObject.SetActive(isEditor && _step != null);
-            }
+            bool isEditor = RootObject.Instance?.LEE?.ActivityManager?.IsEditorMode ?? false;
+            View.SetButtonCompletionRuleActive(isEditor && _step != null);
             UpdateInfoViewAsync().Forget();
         }
 
-        private void EnsureCompletionRuleButton()
+        private void OnButtonCompletionRuleClicked()
         {
-            if (_runtimeCompletionRuleButton != null || View == null)
+            if (_step != null)
             {
-                return;
+                MenuManager.Instance?.ShowStepCompletionRuleView(_step);
             }
-
-            var btnGo = new GameObject("ButtonCompletionRule", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button));
-            btnGo.layer = View.gameObject.layer;
-            btnGo.transform.SetParent(View.transform, false);
-
-            var rt = btnGo.GetComponent<RectTransform>();
-            rt.anchorMin = new Vector2(0.5f, 0f);
-            rt.anchorMax = new Vector2(0.5f, 0f);
-            rt.pivot = new Vector2(0.5f, 0f);
-            rt.anchoredPosition = new Vector2(0f, 12f);
-            rt.sizeDelta = new Vector2(180f, 40f);
-
-            btnGo.GetComponent<Image>().color = new Color(0.24f, 0.30f, 0.56f, 0.95f);
-
-            var labelGo = new GameObject("Label", typeof(RectTransform), typeof(CanvasRenderer), typeof(TMPro.TextMeshProUGUI));
-            labelGo.layer = btnGo.layer;
-            labelGo.transform.SetParent(btnGo.transform, false);
-            var labelRt = labelGo.GetComponent<RectTransform>();
-            labelRt.anchorMin = Vector2.zero;
-            labelRt.anchorMax = Vector2.one;
-            labelRt.offsetMin = Vector2.zero;
-            labelRt.offsetMax = Vector2.zero;
-
-            var tmp = labelGo.GetComponent<TMPro.TextMeshProUGUI>();
-            tmp.text = "Completion Rule";
-            tmp.fontSize = 18f;
-            tmp.color = Color.white;
-            tmp.alignment = TMPro.TextAlignmentOptions.Center;
-            tmp.raycastTarget = false;
-
-            _runtimeCompletionRuleButton = btnGo.GetComponent<Button>();
-            _runtimeCompletionRuleButton.onClick.AddListener(() =>
-            {
-                if (_step != null)
-                {
-                    StepCompletionRulePanel.Show(_step);
-                }
-            });
-
-            bool isEditor = RootObject.Instance?.LEE?.ActivityManager?.IsEditorMode ?? false;
-            btnGo.SetActive(isEditor && _step != null);
         }
 
         private async UniTask UpdateInfoViewAsync()
@@ -1080,10 +1026,7 @@ namespace MirageXR
             _contents = null;
             _detectImagesDirty = false;
 
-            if (_runtimeCompletionRuleButton != null)
-            {
-                _runtimeCompletionRuleButton.gameObject.SetActive(false);
-            }
+            View?.SetButtonCompletionRuleActive(false);
 
             if (View != null)
             {

@@ -9,101 +9,133 @@ using UnityEngine.UI;
 namespace MirageXR
 {
     /// <summary>
-    /// Reusable authoring panel for ActivityStep.CompletionRule (Any / All prerequisite events, #1427).
+    /// Prefab-backed authoring popup for ActivityStep.CompletionRule (Any / All prerequisite events, #1427).
+    /// Opened via <see cref="PopupsViewer.Show"/> using the platform's dedicated popup prefab.
     /// </summary>
-    public class StepCompletionRulePanel : MonoBehaviour
+    public class StepCompletionRulePanel : PopupBase
     {
+        [SerializeField] private TMP_Text _txtHeader;
+        [SerializeField] private Button _btnClose;
+        [SerializeField] private Button _btnCancel;
+        [SerializeField] private Button _btnSave;
+        [SerializeField] private Toggle _toggleRequireAll;
+        [SerializeField] private TMP_InputField _inputRequiredEvents;
+        [SerializeField] private TMP_InputField _inputJumpStepId;
+        [SerializeField] private TMP_InputField _inputJumpActivityUrl;
+
         private ActivityStep _step;
-        private System.Action _onSaved;
-        private Toggle _toggleRequireAll;
-        private TMP_InputField _inputRequiredEvents;
-        private TMP_InputField _inputJumpStepId;
-        private TMP_InputField _inputJumpActivityUrl;
+        private Action _onSaved;
 
-        public static StepCompletionRulePanel Show(ActivityStep step, System.Action onSaved = null)
+        protected override bool TryToGetArguments(params object[] args)
         {
-            if (step == null)
+            _step = null;
+            _onSaved = null;
+
+            if (args == null)
             {
-                return null;
+                return false;
             }
 
-            var existing = FindFirstObjectByType<StepCompletionRulePanel>();
-            if (existing != null)
+            foreach (var arg in args)
             {
-                Destroy(existing.gameObject);
+                switch (arg)
+                {
+                    case ActivityStep step:
+                        _step = step;
+                        break;
+                    case Action callback:
+                        _onSaved = callback;
+                        break;
+                }
             }
 
-            var rootCanvas = InteractionSettingsPanel.CreateOverlayCanvas("StepCompletionRulePanelCanvas");
-            var panel = rootCanvas.AddComponent<StepCompletionRulePanel>();
-            panel._step = step;
-            panel._onSaved = onSaved;
-            panel.BuildUi(rootCanvas.transform);
-            return panel;
+            return _step != null;
         }
 
-        private void BuildUi(Transform root)
+        public override void Initialization(Action<PopupBase> onClose, params object[] args)
         {
-            var dim = InteractionSettingsPanel.CreatePanel(root, "Backdrop", new Color(0f, 0f, 0f, 0.65f));
-            InteractionSettingsPanel.StretchFull(dim.GetComponent<RectTransform>());
+            base.Initialization(onClose, args);
+            transform.localScale = Vector3.one;
 
-            var card = InteractionSettingsPanel.CreatePanel(root, "Card", new Color(0.11f, 0.12f, 0.16f, 0.98f));
-            var cardRt = card.GetComponent<RectTransform>();
-            cardRt.anchorMin = new Vector2(0.10f, 0.25f);
-            cardRt.anchorMax = new Vector2(0.90f, 0.75f);
-            cardRt.offsetMin = Vector2.zero;
-            cardRt.offsetMax = Vector2.zero;
+            if (_btnClose != null)
+            {
+                _btnClose.onClick.RemoveListener(Close);
+                _btnClose.onClick.AddListener(Close);
+            }
 
-            var layout = card.AddComponent<VerticalLayoutGroup>();
-            layout.padding = new RectOffset(28, 28, 24, 24);
-            layout.spacing = 14f;
-            layout.childControlWidth = true;
-            layout.childControlHeight = false;
-            layout.childForceExpandWidth = true;
+            if (_btnCancel != null)
+            {
+                _btnCancel.onClick.RemoveListener(Close);
+                _btnCancel.onClick.AddListener(Close);
+            }
 
-            InteractionSettingsPanel.CreateHeader(card.transform, $"Step Completion Rule — {_step.Name}");
+            if (_btnSave != null)
+            {
+                _btnSave.onClick.RemoveListener(SaveAndClose);
+                _btnSave.onClick.AddListener(SaveAndClose);
+            }
+
+            if (_step == null)
+            {
+                return;
+            }
+
+            if (_txtHeader != null)
+            {
+                _txtHeader.text = $"Step Completion Rule — {_step.Name}";
+            }
 
             var rule = _step.CompletionRule ?? new StepCompletionRule();
-            _toggleRequireAll = InteractionSettingsPanel.CreateToggleRow(card.transform, "Require ALL events (AND gate)", rule.Mode == StepCompletionMode.All);
-            _inputRequiredEvents = InteractionSettingsPanel.CreateInputRow(card.transform, "Required events (comma-sep.)", string.Join(", ", rule.RequiredEvents ?? new List<string>()));
-            _inputJumpStepId = InteractionSettingsPanel.CreateInputRow(card.transform, "JumpToStepId (GUID)", rule.JumpToStepId.HasValue ? rule.JumpToStepId.Value.ToString() : string.Empty);
-            _inputJumpActivityUrl = InteractionSettingsPanel.CreateInputRow(card.transform, "JumpToActivityId / URL", rule.JumpToActivityUrl ?? string.Empty);
+            InteractionSettingsPanel.SetToggleValue(_toggleRequireAll, rule.Mode == StepCompletionMode.All);
 
-            var footer = new GameObject("Footer", typeof(RectTransform), typeof(HorizontalLayoutGroup), typeof(LayoutElement));
-            footer.transform.SetParent(card.transform, false);
-            footer.GetComponent<LayoutElement>().preferredHeight = 56f;
-            var flg = footer.GetComponent<HorizontalLayoutGroup>();
-            flg.spacing = 16f;
-            flg.childControlWidth = true;
-            flg.childControlHeight = true;
-            flg.childForceExpandWidth = true;
+            if (_inputRequiredEvents != null)
+            {
+                _inputRequiredEvents.text = string.Join(", ", rule.RequiredEvents ?? new List<string>());
+            }
 
-            InteractionSettingsPanel.CreateButton(footer.transform, "Cancel", new Color(0.28f, 0.28f, 0.33f, 1f), () => Destroy(gameObject));
-            InteractionSettingsPanel.CreateButton(footer.transform, "Save", new Color(0.36f, 0.43f, 0.94f, 1f), SaveAndClose);
+            if (_inputJumpStepId != null)
+            {
+                _inputJumpStepId.text = rule.JumpToStepId.HasValue ? rule.JumpToStepId.Value.ToString() : string.Empty;
+            }
+
+            if (_inputJumpActivityUrl != null)
+            {
+                _inputJumpActivityUrl.text = rule.JumpToActivityUrl ?? string.Empty;
+            }
         }
 
         private void SaveAndClose()
         {
-            var required = (_inputRequiredEvents.text ?? string.Empty)
+            if (_step == null)
+            {
+                Close();
+                return;
+            }
+
+            var required = (_inputRequiredEvents != null ? _inputRequiredEvents.text ?? string.Empty : string.Empty)
                 .Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries)
                 .Select(s => s.Trim())
                 .Where(s => !string.IsNullOrEmpty(s))
                 .ToList();
 
-            Guid? jumpStep = Guid.TryParse(_inputJumpStepId.text?.Trim(), out var parsed) && parsed != Guid.Empty
+            var jumpRaw = _inputJumpStepId != null ? _inputJumpStepId.text?.Trim() : string.Empty;
+            Guid? jumpStep = Guid.TryParse(jumpRaw, out var parsed) && parsed != Guid.Empty
                 ? parsed
                 : (Guid?)null;
 
+            var jumpUrl = _inputJumpActivityUrl != null ? _inputJumpActivityUrl.text : string.Empty;
+
             _step.CompletionRule = new StepCompletionRule
             {
-                Mode = _toggleRequireAll.isOn ? StepCompletionMode.All : StepCompletionMode.Any,
+                Mode = _toggleRequireAll != null && _toggleRequireAll.isOn ? StepCompletionMode.All : StepCompletionMode.Any,
                 RequiredEvents = required,
                 JumpToStepId = jumpStep,
-                JumpToActivityUrl = string.IsNullOrWhiteSpace(_inputJumpActivityUrl.text) ? null : _inputJumpActivityUrl.text.Trim()
+                JumpToActivityUrl = string.IsNullOrWhiteSpace(jumpUrl) ? null : jumpUrl.Trim()
             };
 
             RootObject.Instance?.LEE?.StepManager?.UpdateStep(_step);
             _onSaved?.Invoke();
-            Destroy(gameObject);
+            Close();
         }
     }
 }

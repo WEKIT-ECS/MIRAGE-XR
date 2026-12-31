@@ -10,6 +10,7 @@ namespace MirageXR
     {
         [SerializeField] protected Button _btnAccept;
         [SerializeField] private Button _btnClose;
+        [SerializeField] protected Button _btnInteractions;
 
         protected Content Content;
         protected bool IsContentUpdate;
@@ -19,48 +20,21 @@ namespace MirageXR
             base.Initialization(onClose, args);
             _btnAccept?.onClick.AddListener(OnAccept);
             _btnClose?.onClick.AddListener(Close);
-            if (IsContentUpdate && Content != null)
+
+            if (_btnInteractions != null)
             {
-                EnsureInteractionsButton();
+                _btnInteractions.onClick.RemoveListener(OnInteractionsClicked);
+                _btnInteractions.onClick.AddListener(OnInteractionsClicked);
+                _btnInteractions.gameObject.SetActive(IsContentUpdate && Content != null);
             }
         }
 
-        private void EnsureInteractionsButton()
+        private void OnInteractionsClicked()
         {
-            if (_btnAccept == null || _btnAccept.transform.parent == null || transform.Find("BtnInteractions") != null)
+            if (Content != null)
             {
-                return;
+                MenuManager.Instance?.ShowInteractionSettingsView(Content);
             }
-            var btnGo = new GameObject("BtnInteractions", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button), typeof(LayoutElement));
-            btnGo.layer = gameObject.layer;
-            btnGo.transform.SetParent(_btnAccept.transform.parent, false);
-            btnGo.GetComponent<Image>().color = new Color(0.24f, 0.30f, 0.56f, 0.95f);
-            var le = btnGo.GetComponent<LayoutElement>();
-            le.preferredHeight = 40f;
-            le.preferredWidth = 140f;
-
-            var txtGo = new GameObject("Label", typeof(RectTransform), typeof(CanvasRenderer), typeof(TMPro.TextMeshProUGUI));
-            txtGo.layer = btnGo.layer;
-            txtGo.transform.SetParent(btnGo.transform, false);
-            var rt = txtGo.GetComponent<RectTransform>();
-            rt.anchorMin = Vector2.zero;
-            rt.anchorMax = Vector2.one;
-            rt.offsetMin = Vector2.zero;
-            rt.offsetMax = Vector2.zero;
-            var tmp = txtGo.GetComponent<TMPro.TextMeshProUGUI>();
-            tmp.text = "Interactions";
-            tmp.fontSize = 18f;
-            tmp.color = Color.white;
-            tmp.alignment = TMPro.TextAlignmentOptions.Center;
-            tmp.raycastTarget = false;
-
-            btnGo.GetComponent<Button>().onClick.AddListener(() =>
-            {
-                if (Content != null)
-                {
-                    InteractionSettingsPanel.Show(Content);
-                }
-            });
         }
 
         protected abstract void OnAccept();
