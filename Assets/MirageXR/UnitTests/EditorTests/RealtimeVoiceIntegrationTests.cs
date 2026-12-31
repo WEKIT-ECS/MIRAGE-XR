@@ -38,6 +38,7 @@ namespace Tests
 
             public UniTask<AudioClip> AskVirtualInstructorAudio(AudioClip inputAudio) => UniTask.FromResult<AudioClip>(null);
             public UniTask<AudioClip> AskVirtualInstructorString(string question) => UniTask.FromResult<AudioClip>(null);
+            public UniTask InjectPromptAsync(string prompt, CancellationToken ct = default) => UniTask.CompletedTask;
             public UniTask<AudioClip> AskInstructorWithStringQuestion(string message) => UniTask.FromResult<AudioClip>(null);
             public UniTask<AudioClip> ConvertTextToSpeech(string message) => UniTask.FromResult<AudioClip>(null);
             public void PlayAudio(AudioClip clip) { }

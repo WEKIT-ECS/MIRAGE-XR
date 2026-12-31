@@ -66,8 +66,17 @@ public class ContentListItem_v2 : MonoBehaviour
 
         RootView_v2.Instance.dialog.ShowBottomMultiline("Settings",
             ("Edit", EditContent, false),
+            ("Interactions", OpenInteractionsPanel, false),
             (lockText, ToggleLock, false),
             ("Delete", DeleteContent, true));
+    }
+
+    private void OpenInteractionsPanel()
+    {
+        if (_content != null)
+        {
+            InteractionSettingsPanel.Show(_content);
+        }
     }
 
     private void ToggleLock()

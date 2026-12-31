@@ -505,6 +505,37 @@ namespace MirageXR
             return mirageIRIroot + "/context/ActivityID=" + activityID;
         }
 
+        public async void LogInteractionEvent(string verbName, Guid activityId, Guid stepId, Guid contentId, string eventName, bool? success = null)
+        {
+            if (xAPIClient == null)
+            {
+                return;
+            }
+
+            try
+            {
+                var verb = new Verb(createVerbIRI(string.IsNullOrWhiteSpace(verbName) ? "interacted" : verbName));
+                var obj = new XApiObject($"{mirageIRIroot}/ContentID={contentId}");
+                obj.AddName(string.IsNullOrWhiteSpace(eventName) ? verbName : eventName);
+
+                var statement = GenerateStatement(verb, obj);
+                var context = new Context();
+                context.AddParentActivity(createActivityIRI(activityId.ToString()));
+                statement.context = context;
+
+                if (success.HasValue)
+                {
+                    statement.result = new Result { success = success.Value };
+                }
+
+                await xAPIClient.SendStatementAsync(statement);
+            }
+            catch (Exception ex)
+            {
+                AppLog.LogWarning($"[ExperienceService] LogInteractionEvent failed: {ex.Message}");
+            }
+        }
+
         private string createVerbIRI(string verbID)
         {
             return mirageIRIroot + "/verb/" + verbID;

@@ -971,5 +971,25 @@ namespace MirageXR.View
                 SetWaitingState(false);
             }
         }
+
+        public async UniTask InjectPromptAsync(string prompt, CancellationToken ct = default)
+        {
+            if (string.IsNullOrWhiteSpace(prompt))
+            {
+                return;
+            }
+
+            if (IsRealtimeSessionActive && _realtimeController != null)
+            {
+                _realtimeController.SendText(prompt);
+                return;
+            }
+
+            var clip = await AskVirtualInstructorString(prompt);
+            if (clip != null)
+            {
+                PlayAudio(clip);
+            }
+        }
     }
 }

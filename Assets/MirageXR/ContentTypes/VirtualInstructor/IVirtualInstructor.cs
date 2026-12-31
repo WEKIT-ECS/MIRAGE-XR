@@ -37,6 +37,7 @@ namespace MirageXR
         Vector3 Position { get; }
         UniTask<AudioClip> AskVirtualInstructorAudio(AudioClip inputAudio);
         UniTask<AudioClip> AskVirtualInstructorString(string question);
+        UniTask InjectPromptAsync(string prompt, CancellationToken ct = default);
         UniTask<AudioClip> ConvertTextToSpeech(string message);
         void PlayAudio(AudioClip audioClip);
         void StopAudio();

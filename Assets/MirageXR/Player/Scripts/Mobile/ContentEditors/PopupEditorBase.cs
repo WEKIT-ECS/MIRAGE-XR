@@ -118,6 +118,14 @@ public abstract class PopupEditorBase : PopupBase
 
             var copy = content.ShallowCopy();
             copy.ContentData = new T();
+            if (copy.ContentData is ModelContentData newModel && content.ContentData is ModelContentData oldModel)
+            {
+                newModel.CopyModelInteractionMetadataFrom(oldModel);
+            }
+            else
+            {
+                copy.ContentData.CopyInteractionMetadataFrom(content.ContentData);
+            }
             return copy;
         }
 

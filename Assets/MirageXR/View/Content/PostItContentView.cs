@@ -74,6 +74,18 @@ namespace MirageXR.View
             }
         }
 
+        public override InteractionCapabilities GetInteractionCapabilities()
+        {
+            return new InteractionCapabilities
+            {
+                SupportedTriggers = new[] { TriggerType.Tap, TriggerType.Detect, TriggerType.Proximity, TriggerType.Event },
+                SupportedReactions = new[] { ReactionType.SetVisibility, ReactionType.Highlight, ReactionType.EmitEvent, ReactionType.JumpToStep, ReactionType.JumpToActivity, ReactionType.InjectAiPrompt },
+                SupportsVisibleOnStepStart = true,
+                SupportsPlayOnStepStart = false,
+                SupportsPlacementTarget = false
+            };
+        }
+
         protected override void InitializeBoxCollider()
         {
             base.InitializeBoxCollider();

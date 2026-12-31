@@ -217,7 +217,18 @@ public class ContentListView_v2 : BaseView
 
     private void OnSettingsPressed()
     {
-        RootView_v2.Instance.dialog.ShowBottomMultiline("Settings", ("Delete", OnCurrentStepDelete));
+        RootView_v2.Instance.dialog.ShowBottomMultiline(
+            "Settings",
+            ("Completion Rule", OnCompletionRulePressed),
+            ("Delete", OnCurrentStepDelete));
+    }
+
+    private void OnCompletionRulePressed()
+    {
+        if (_currentStep != null)
+        {
+            MirageXR.StepCompletionRulePanel.Show(_currentStep);
+        }
     }
 
     private void OnCurrentStepDelete()
