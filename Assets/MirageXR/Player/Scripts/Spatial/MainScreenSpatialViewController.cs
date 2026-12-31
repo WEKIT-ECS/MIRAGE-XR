@@ -4,6 +4,7 @@ using System.Linq;
 using System.Text.RegularExpressions;
 using Cysharp.Threading.Tasks;
 using LearningExperienceEngine.DTOs;
+using LearningExperienceEngine.NewDataModel;
 using TMPro;
 using UnityEngine;
 using Activity = LearningExperienceEngine.DataModel.Activity;
@@ -31,6 +32,11 @@ namespace MirageXR
             View.SetBackButtonActive(false);
 
             RootObject.Instance.LEE.ActivityManager.OnActivitiesFetched += OnActivitiesFetched;
+            if (RootObject.Instance.LEE.ActivityEventManager != null)
+            {
+                RootObject.Instance.LEE.ActivityEventManager.OnSummariesUpdated += OnSummariesUpdated;
+                RootObject.Instance.LEE.ActivityEventManager.OnActivityListInvalidated += OnActivityListInvalidated;
+            }
             RootObject.Instance.LEE.ActivityManager.OnActivityLoaded += OnActivityLoaded;
             RootObject.Instance.LEE.ActivityManager.OnActivityClosed += OnActivityClosed;
             SortingScreenSpatialView.OnSortingSettingsChanged += OnSortingSettingsChanged;
@@ -45,6 +51,11 @@ namespace MirageXR
             base.OnUnbind();
             if (RootObject.Instance?.LEE != null)
             {
+                if (RootObject.Instance.LEE.ActivityEventManager != null)
+                {
+                    RootObject.Instance.LEE.ActivityEventManager.OnSummariesUpdated -= OnSummariesUpdated;
+                    RootObject.Instance.LEE.ActivityEventManager.OnActivityListInvalidated -= OnActivityListInvalidated;
+                }
                 if (RootObject.Instance.LEE.ActivityManager != null)
                 {
                     RootObject.Instance.LEE.ActivityManager.OnActivitiesFetched -= OnActivitiesFetched;
@@ -59,6 +70,9 @@ namespace MirageXR
                     RootObject.Instance.LEE.AuthorizationManager.OnPrivilegesChanged -= UpdateAddNewActivityButtonState;
                 }
             }
+            _listRefreshDebounceCts?.Cancel();
+            _listRefreshDebounceCts?.Dispose();
+            _listRefreshDebounceCts = null;
         }
 
         private void OnBackButtonClick()
@@ -151,6 +165,46 @@ namespace MirageXR
 
         private string _activeTagFilter;
         private ActivityResponse _lastResponse;
+        private readonly List<ActivitySpatialListItem> _spawnedItems = new();
+        private System.Threading.CancellationTokenSource _listRefreshDebounceCts;
+
+        private void OnSummariesUpdated(IReadOnlyDictionary<Guid, ActivityStateSummary> summaries)
+        {
+            if (summaries == null) return;
+            foreach (var item in _spawnedItems)
+            {
+                if (item != null && item.Activity != null && summaries.TryGetValue(item.Activity.Id, out var summary))
+                {
+                    item.SetActivityStateSummary(summary);
+                }
+            }
+        }
+
+        private void OnActivityListInvalidated(ActivityListInvalidatedPayload payload)
+        {
+            if (View == null || !View.gameObject.activeInHierarchy)
+            {
+                return;
+            }
+
+            _listRefreshDebounceCts?.Cancel();
+            _listRefreshDebounceCts?.Dispose();
+            _listRefreshDebounceCts = new System.Threading.CancellationTokenSource();
+            DebouncedReloadActivitiesAsync(_listRefreshDebounceCts.Token).Forget();
+        }
+
+        private async UniTaskVoid DebouncedReloadActivitiesAsync(System.Threading.CancellationToken ct)
+        {
+            try
+            {
+                await UniTask.Delay(750, cancellationToken: ct);
+                if (!ct.IsCancellationRequested && View != null && View.gameObject.activeInHierarchy)
+                {
+                    await RootObject.Instance.LEE.ActivityManager.FetchActivitiesAsync();
+                }
+            }
+            catch (OperationCanceledException) { }
+        }
 
         private void UpdateAddNewActivityButtonState()
         {
@@ -184,6 +238,7 @@ namespace MirageXR
             var prefab = View.GetActivityListItemPrefab();
             var selectedActivityId = RootObject.Instance.LEE.ActivityManager.ActivityId;
             
+            _spawnedItems.Clear();
             foreach (Transform child in container.transform)
             {
                 Destroy(child.gameObject);
@@ -213,6 +268,7 @@ namespace MirageXR
                 ActivityListItem_v2.IsCurrentUserAssigned,
                 ActivityListItem_v2.IsCurrentUserAuthor).ToList();
 
+            var evtMgr = RootObject.Instance?.LEE?.ActivityEventManager;
             if (LearningExperienceEngine.UserSettings.groupByTags)
             {
                 var taggedActivities = sorted.SelectMany(a =>
@@ -245,6 +301,11 @@ namespace MirageXR
                         var isSelected = activity.Id == selectedActivityId;
                         var item = Instantiate(prefab, container);
                         item.Initialize(activity, OnActivityListItemClicked, OnActivityListItemDeleteClicked, isSelected, OnTagClicked);
+                        if (evtMgr != null && evtMgr.TryGetSummary(activity.Id, out var summary))
+                        {
+                            item.SetActivityStateSummary(summary);
+                        }
+                        _spawnedItems.Add(item);
                     }
                 }
             }
@@ -256,6 +317,11 @@ namespace MirageXR
                     var isSelected = activity.Id == selectedActivityId;
                     var item = Instantiate(prefab, container);
                     item.Initialize(activity, OnActivityListItemClicked, OnActivityListItemDeleteClicked, isSelected, OnTagClicked);
+                    if (evtMgr != null && evtMgr.TryGetSummary(activity.Id, out var summary))
+                    {
+                        item.SetActivityStateSummary(summary);
+                    }
+                    _spawnedItems.Add(item);
                     if (isSelected)
                     {
                         selectedItem = item;
@@ -264,6 +330,8 @@ namespace MirageXR
 
                 selectedItem?.transform.SetAsFirstSibling();
             }
+
+            evtMgr?.RefreshSummariesAsync().Forget();
         }
 
         private static bool IsUntaggedOrUntitled(string tag)
@@ -347,6 +415,14 @@ namespace MirageXR
             try
             {
                 await RootObject.Instance.LEE.ActivityManager.LoadActivityAsync(activity.Id);
+#if FUSION2
+                var collab = RootObject.Instance?.CollaborationManager;
+                if (collab != null && collab.IsConnectedToServer)
+                {
+                    var nextCode = RootObject.Instance.LEE.ActivityManager.EnsureInvitationCode();
+                    collab.SwitchSessionAsync(nextCode, nextCode, activity.Id, notifyPeers: true).Forget();
+                }
+#endif
             }
             catch (Exception ex)
             {

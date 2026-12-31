@@ -14,6 +14,8 @@ namespace MirageXR
         private Texture2D _texture;
         private System.Threading.CancellationTokenSource _updateInfoCts;
         private bool _hasStartedActivity;
+        private bool _isResumable;
+        private Guid? _resumeStepId;
         private float _lastTwinStyleClickTime;
 
         public override ScreenName ScreenName => ScreenName.NewActivityScreen;
@@ -44,12 +46,23 @@ namespace MirageXR
             View.SetActionOnInputFieldActivityNameEditEnd(OnInputFieldActivityNameEditEnd);
             View.SetActionOnInputFieldActivityDescriptionEditEnd(OnInputFieldActivityDescriptionEditEnd);
             View.SetActionOnButtonStartActivityClick(OnButtonStartActivityClicked);
+            View.SetActionOnButtonResetProgressClick(OnButtonResetProgressClicked);
+            View.SetActionOnButtonUndoClick(OnButtonUndoClicked);
+            View.SetActionOnButtonRedoClick(OnButtonRedoClicked);
 
             RootObject.Instance.LEE.ActivityManager.OnActivityLoaded += OnActivityLoaded;
             RootObject.Instance.LEE.ActivityManager.OnActivityUpdated += OnActivityUpdated;
             RootObject.Instance.LEE.ActivityManager.OnActivityClosed += OnActivityClosed;
             RootObject.Instance.LEE.ActivityManager.OnEditorModeChanged += OnEditorModeChanged;
+            RootObject.Instance.LEE.ActivityManager.OnActivitySaveConflict += OnActivitySaveConflict;
             RootObject.Instance.LEE.StepManager.OnStepChanged += StepManagerOnStepChanged;
+            if (RootObject.Instance.LEE.ActivityEventManager != null)
+            {
+                RootObject.Instance.LEE.ActivityEventManager.OnRemoteStepCompletionChanged += OnRemoteStepCompletionChanged;
+                RootObject.Instance.LEE.ActivityEventManager.OnEditHistoryStateChanged += OnEditHistoryStateChanged;
+            }
+            StepVerificationController.OnStepCompletionChanged += OnLocalStepCompletionChanged;
+            StepVerificationController.OnCompletedStepsReset += OnCompletedStepsReset;
             if (roomTwinManager != null)
             {
                 roomTwinManager.OnRoomTwinStateChanged += UpdateRoomTwinToggle;
@@ -67,12 +80,20 @@ namespace MirageXR
                     RootObject.Instance.LEE.ActivityManager.OnActivityUpdated -= OnActivityUpdated;
                     RootObject.Instance.LEE.ActivityManager.OnActivityClosed -= OnActivityClosed;
                     RootObject.Instance.LEE.ActivityManager.OnEditorModeChanged -= OnEditorModeChanged;
+                    RootObject.Instance.LEE.ActivityManager.OnActivitySaveConflict -= OnActivitySaveConflict;
+                }
+                if (RootObject.Instance.LEE.ActivityEventManager != null)
+                {
+                    RootObject.Instance.LEE.ActivityEventManager.OnRemoteStepCompletionChanged -= OnRemoteStepCompletionChanged;
+                    RootObject.Instance.LEE.ActivityEventManager.OnEditHistoryStateChanged -= OnEditHistoryStateChanged;
                 }
                 if (RootObject.Instance.LEE.StepManager != null)
                 {
                     RootObject.Instance.LEE.StepManager.OnStepChanged -= StepManagerOnStepChanged;
                 }
             }
+            StepVerificationController.OnStepCompletionChanged -= OnLocalStepCompletionChanged;
+            StepVerificationController.OnCompletedStepsReset -= OnCompletedStepsReset;
 
             if (roomTwinManager != null)
             {
@@ -136,10 +157,26 @@ namespace MirageXR
             if (!_hasStartedActivity)
             {
                 _hasStartedActivity = true;
-                View.SetPlayStopButtonState(true, true);
+                bool wasResumable = _isResumable;
+                _isResumable = true;
+                View.SetPlayStopButtonState(true, true, true);
                 if (_activity?.Steps != null && _activity.Steps.Count > 0)
                 {
-                    RootObject.Instance.LEE.StepManager.GoToStep(_activity.Steps[0].Id);
+                    Guid targetStepId = _activity.Steps[0].Id;
+                    if (wasResumable)
+                    {
+                        if (_resumeStepId.HasValue && _activity.Steps.Any(s => s.Id == _resumeStepId.Value))
+                        {
+                            targetStepId = _resumeStepId.Value;
+                        }
+                        else
+                        {
+                            var firstIncomplete = _activity.Steps.FirstOrDefault(s => !StepVerificationController.IsStepCompleted(s.Id.ToString()));
+                            targetStepId = firstIncomplete != null ? firstIncomplete.Id : _activity.Steps[0].Id;
+                        }
+                    }
+                    EmitStartOrResumeSequenceAsync(_activity.Id, targetStepId, wasResumable).Forget();
+                    RootObject.Instance.LEE.StepManager.GoToStep(targetStepId, suppressSyncEvent: true);
                 }
             }
             else
@@ -148,7 +185,231 @@ namespace MirageXR
                 LearningExperienceEngine.EventManager.ClearAll();
                 // Non-destructively emit empty content list so Play can re-render step content again.
                 RootObject.Instance?.LEE?.ContentManager?.ShowContent(Guid.Empty);
-                View.SetPlayStopButtonState(true, false);
+                View.SetPlayStopButtonState(true, false, _isResumable);
+            }
+        }
+
+        private void OnButtonResetProgressClicked()
+        {
+            if (_activity == null) return;
+            var action = new System.Action(() => ResetProgressConfirmedAsync().Forget());
+            if (DialogWindow.Instance != null)
+            {
+                DialogWindow.Instance.Show("Reset Progress", "Reset your progress for this activity and start from Step 1?", new DialogButtonContent("Reset", action), new DialogButtonContent("Cancel"));
+            }
+            else if (MenuManager.Instance?.Dialog != null)
+            {
+                MenuManager.Instance.Dialog.ShowMiddle("Reset Progress", "Reset your progress for this activity and start from Step 1?", "Reset", action, "Cancel", () => { });
+            }
+            else
+            {
+                action();
+            }
+        }
+
+        private async UniTaskVoid ResetProgressConfirmedAsync()
+        {
+            if (_activity == null) return;
+            var ok = await (RootObject.Instance?.LEE?.ActivityEventManager?.ResetViewmodeStateAsync(_activity.Id) ?? UniTask.FromResult(false));
+            if (ok)
+            {
+                _isResumable = false;
+                _resumeStepId = null;
+                _hasStartedActivity = false;
+                StepVerificationController.ClearCompletedSteps();
+                if (_activity?.Steps != null && _activity.Steps.Count > 0)
+                {
+                    RootObject.Instance.LEE.StepManager.GoToStep(_activity.Steps[0].Id, suppressSyncEvent: true);
+                }
+                View.SetPlayStopButtonState(true, false, false);
+                UpdateStepsView();
+            }
+        }
+
+        private void OnButtonUndoClicked()
+        {
+            ExecuteUndoRedoAsync(isUndo: true, force: false).Forget();
+        }
+
+        private void OnButtonRedoClicked()
+        {
+            ExecuteUndoRedoAsync(isUndo: false, force: false).Forget();
+        }
+
+        private async UniTaskVoid ExecuteUndoRedoAsync(bool isUndo, bool force)
+        {
+            if (_activity == null) return;
+            var actMgr = RootObject.Instance?.LEE?.ActivityManager;
+            if (actMgr == null) return;
+
+            var resp = isUndo
+                ? await actMgr.UndoAsync(scope: "mine", force: force)
+                : await actMgr.RedoAsync(scope: "mine", force: force);
+
+            if (resp is { IsSuccess: true, Data: not null })
+            {
+                View.SetUndoRedoState(actMgr.IsEditorMode && CanUpdate(), resp.Data.CanUndo ?? false, resp.Data.CanRedo ?? false);
+            }
+            RefreshEditHistoryStateAsync().Forget();
+        }
+
+        private async UniTaskVoid RefreshEditHistoryStateAsync()
+        {
+            if (_activity == null) return;
+            var actMgr = RootObject.Instance?.LEE?.ActivityManager;
+            if (actMgr == null || !actMgr.IsEditorMode || !CanUpdate())
+            {
+                View?.SetUndoRedoState(false, false, false);
+                return;
+            }
+            var state = await (RootObject.Instance?.LEE?.ActivityEventManager?.RefreshEditmodeStateAsync(_activity.Id) ?? UniTask.FromResult<ActivityStateDto>(null));
+            if (View != null && state != null)
+            {
+                View.SetUndoRedoState(true, state.CanUndo, state.CanRedo);
+            }
+        }
+
+        private async UniTaskVoid HydrateViewmodeStateAsync(Guid activityId)
+        {
+            var evtMgr = RootObject.Instance?.LEE?.ActivityEventManager;
+            if (evtMgr == null || activityId == Guid.Empty) return;
+
+            var state = await evtMgr.RefreshViewmodeStateAsync(activityId);
+            if (_activity == null || _activity.Id != activityId || state == null) return;
+
+            _isResumable = state.Resumable || string.Equals(state.Status, "in_progress", StringComparison.OrdinalIgnoreCase);
+            _resumeStepId = ResolveResumeStepId(state);
+            StepVerificationController.SetCompletedSteps(state.CompletedStepIds);
+
+            bool isEditor = RootObject.Instance.LEE.ActivityManager.IsEditorMode;
+            View?.SetPlayStopButtonState(!isEditor, _hasStartedActivity, _isResumable);
+            if (!isEditor && _isResumable && _resumeStepId.HasValue &&
+                _activity.Steps != null && _activity.Steps.Any(s => s.Id == _resumeStepId.Value) &&
+                RootObject.Instance.LEE.StepManager.CurrentStep?.Id != _resumeStepId.Value)
+            {
+                RootObject.Instance.LEE.StepManager.GoToStep(_resumeStepId.Value, suppressSyncEvent: true);
+            }
+            UpdateStepsView();
+        }
+
+        private Guid? ResolveResumeStepId(ActivityStateDto state)
+        {
+            if (state == null || _activity?.Steps == null || _activity.Steps.Count == 0)
+            {
+                return null;
+            }
+            if (state.CurrentStepId.HasValue && _activity.Steps.Any(s => s.Id == state.CurrentStepId.Value))
+            {
+                return state.CurrentStepId.Value;
+            }
+            if (state.CompletedStepIds != null && state.CompletedStepIds.Count > 0)
+            {
+                var firstIncomplete = _activity.Steps.FirstOrDefault(s => s != null && !state.CompletedStepIds.Contains(s.Id));
+                if (firstIncomplete != null)
+                {
+                    return firstIncomplete.Id;
+                }
+            }
+            return null;
+        }
+
+        private static async UniTaskVoid EmitStartOrResumeSequenceAsync(Guid activityId, Guid targetStepId, bool isResume)
+        {
+            var evtMgr = RootObject.Instance?.LEE?.ActivityEventManager;
+            if (evtMgr == null)
+            {
+                return;
+            }
+            if (isResume)
+            {
+                await evtMgr.EmitActivityResumedAsync(activityId, targetStepId);
+            }
+            else
+            {
+                await evtMgr.EmitActivityStartedAsync(activityId);
+            }
+            if (targetStepId != Guid.Empty)
+            {
+                await evtMgr.EmitStepEnteredAsync(activityId, targetStepId);
+            }
+        }
+
+        private void OnLocalStepCompletionChanged(string stepId, bool completed)
+        {
+            if (_activity == null) return;
+            bool isEditor = RootObject.Instance?.LEE?.ActivityManager?.IsEditorMode ?? false;
+            if (isEditor) return;
+            bool anyCompleted = completed || (_activity.Steps?.Any(s => s != null && StepVerificationController.IsStepCompleted(s.Id.ToString())) ?? false);
+            bool allCompleted = _activity.Steps != null && _activity.Steps.Count > 0 &&
+                _activity.Steps.All(s => s == null || StepVerificationController.IsStepCompleted(s.Id.ToString()));
+            _isResumable = anyCompleted && !allCompleted;
+            View?.SetPlayStopButtonState(true, _hasStartedActivity, _isResumable);
+        }
+
+        private void OnRemoteStepCompletionChanged(Guid activityId, Guid stepId, bool completed)
+        {
+            if (_activity != null && _activity.Id == activityId)
+            {
+                StepVerificationController.SetStepCompleted(stepId.ToString(), completed, emitEvent: false);
+                UpdateStepsView();
+            }
+        }
+
+        private void OnCompletedStepsReset()
+        {
+            UpdateStepsView();
+        }
+
+        private void OnEditHistoryStateChanged(ActivityEventDto ev)
+        {
+            if (_activity != null && ev?.ActivityId == _activity.Id)
+            {
+                RefreshEditHistoryStateAsync().Forget();
+            }
+        }
+
+        private void OnActivitySaveConflict(ActivityConflictData conflict)
+        {
+            if (conflict == null || _activity == null) return;
+            var msg = conflict.Source == "save"
+                ? "Another editor updated this activity. Reload the latest version or overwrite?"
+                : $"Cannot {conflict.Source} cleanly because this item was modified later. Reload latest or force {conflict.Source}?";
+            System.Action onReload = () => ReloadLatestAfterConflictAsync(conflict).Forget();
+            System.Action onForce = () => ForceAfterConflictAsync(conflict).Forget();
+
+            if (DialogWindow.Instance != null)
+            {
+                DialogWindow.Instance.Show("Conflict Detected", msg, new DialogButtonContent("Reload Latest", onReload), new DialogButtonContent("Force", onForce));
+            }
+            else if (MenuManager.Instance?.Dialog != null)
+            {
+                MenuManager.Instance.Dialog.ShowMiddle("Conflict Detected", msg, "Reload Latest", onReload, "Force", onForce);
+            }
+        }
+
+        private async UniTaskVoid ReloadLatestAfterConflictAsync(ActivityConflictData conflict)
+        {
+            if (_activity == null) return;
+            var actMgr = RootObject.Instance.LEE.ActivityManager;
+            if (conflict.LatestActivity != null)
+            {
+                await actMgr.ApplyRemoteActivitySnapshotAsync(conflict.LatestActivity, conflict.LatestHash);
+            }
+            else
+            {
+                await actMgr.LoadActivityAsync(_activity.Id);
+            }
+        }
+
+        private async UniTaskVoid ForceAfterConflictAsync(ActivityConflictData conflict)
+        {
+            if (conflict.Source == "save")
+            {
+                await RootObject.Instance.LEE.ActivityManager.ForceOverwriteUploadAsync(conflict.LatestHash);
+            }
+            else
+            {
+                ExecuteUndoRedoAsync(isUndo: conflict.Source == "undo", force: true).Forget();
             }
         }
 
@@ -381,7 +642,15 @@ namespace MirageXR
             {
                 View.SetInfoCardCollapsed(false);
             }
-            View.SetPlayStopButtonState(!value, _hasStartedActivity);
+            View.SetPlayStopButtonState(!value, _hasStartedActivity, _isResumable);
+            if (value && CanUpdate())
+            {
+                RefreshEditHistoryStateAsync().Forget();
+            }
+            else
+            {
+                View.SetUndoRedoState(false, false, false);
+            }
 
             RefreshMetadataFromSettings();
             UpdateStepsView();
@@ -453,8 +722,18 @@ namespace MirageXR
         private void OnActivityLoaded(Activity activity)
         {
             _hasStartedActivity = false;
+            _isResumable = false;
+            _resumeStepId = null;
             _activity = activity;
             UpdateView();
+            if (activity != null)
+            {
+                HydrateViewmodeStateAsync(activity.Id).Forget();
+                if (RootObject.Instance.LEE.ActivityManager.IsEditorMode && CanUpdate())
+                {
+                    RefreshEditHistoryStateAsync().Forget();
+                }
+            }
         }
 
         private void OnActivityUpdated(Activity activity)
@@ -535,6 +814,21 @@ namespace MirageXR
             {
                 return;
             }
+            var stepMgr = RootObject.Instance?.LEE?.StepManager;
+            var actMgr = RootObject.Instance?.LEE?.ActivityManager;
+            if (step != null && stepMgr != null && !stepMgr.LastStepChangeWasRemote &&
+                actMgr != null && !actMgr.IsEditorMode)
+            {
+                _resumeStepId = step.Id;
+                bool allCompleted = _activity.Steps != null && _activity.Steps.Count > 0 &&
+                    _activity.Steps.All(s => s == null || StepVerificationController.IsStepCompleted(s.Id.ToString()));
+                if (!allCompleted && !_isResumable)
+                {
+                    _isResumable = true;
+                    View?.SetPlayStopButtonState(true, _hasStartedActivity, _isResumable);
+                }
+                RootObject.Instance?.LEE?.ActivityEventManager?.EmitStepEnteredAsync(_activity.Id, step.Id).Forget();
+            }
             UpdateView();
         }
 
@@ -564,7 +858,10 @@ namespace MirageXR
             View.SetViewThumbnail(null, false);
             View.SetCollapseButtonVisible(!isEditor);
             View.SetInfoCardCollapsed(false);
-            View.SetPlayStopButtonState(!isEditor, _hasStartedActivity);
+            View.SetPlayStopButtonState(!isEditor, _hasStartedActivity, _isResumable);
+            View.SetUndoRedoState(isEditor && canUpdate,
+                RootObject.Instance?.LEE?.ActivityEventManager?.CurrentEditmodeState?.CanUndo ?? false,
+                RootObject.Instance?.LEE?.ActivityEventManager?.CurrentEditmodeState?.CanRedo ?? false);
 
             if (_texture != null)
             {
@@ -648,6 +945,14 @@ namespace MirageXR
         {
             LearningExperienceEngine.EventManager.ClearAll();
             roomTwinManager?.SetRoomTwinVisibility(false);
+#if FUSION2
+            var collab = RootObject.Instance?.CollaborationManager;
+            if (collab != null && collab.IsConnectedToServer)
+            {
+                var lobbyCode = CollaborationManager.GetEffectiveLobbyInviteCode(RootObject.Instance?.LEE?.AuthorizationManager);
+                collab.SwitchSessionAsync(lobbyCode, lobbyCode, targetActivityId: null, notifyPeers: true).Forget();
+            }
+#endif
             RootObject.Instance?.LEE?.ActivityManager?.CloseActivity();
             MenuManager.Instance?.ShowScreen(ScreenName.MainScreen);
         }
@@ -655,7 +960,11 @@ namespace MirageXR
         private void OnActivityClosed()
         {
             _hasStartedActivity = false;
+            _isResumable = false;
+            _resumeStepId = null;
             _activity = null;
+            StepVerificationController.ClearCompletedSteps();
+            RootObject.Instance?.LEE?.ActivityEventManager?.RefreshSummariesAsync().Forget();
             if (_texture != null)
             {
                 Destroy(_texture);

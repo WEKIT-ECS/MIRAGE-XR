@@ -99,8 +99,16 @@ public class ContentListView_v2 : BaseView
     private void OnStepChanged(ActivityStep step)
     {
         _currentStep = step;
-        _inputFieldStepName.text = _currentStep.Name;
-        _inputFieldDescription.text = _currentStep.Description;
+        if (_currentStep == null)
+        {
+            return;
+        }
+        if (_txtStepTitle != null)
+        {
+            _txtStepTitle.text = _currentStep.Name ?? string.Empty;
+        }
+        _inputFieldStepName?.SetTextWithoutNotify(_currentStep.Name ?? string.Empty);
+        _inputFieldDescription?.SetTextWithoutNotify(_currentStep.Description ?? string.Empty);
     }
 
     private void OnContentActivated(List<Content> contents)
@@ -173,7 +181,20 @@ public class ContentListView_v2 : BaseView
 
     private void OnBackPressed()
     {
+        if (_currentStep != null)
+        {
+            if (_inputFieldStepName != null && _inputFieldStepName.text != (_currentStep.Name ?? string.Empty))
+            {
+                OnStepNameChanged(_inputFieldStepName.text);
+            }
+            if (_inputFieldDescription != null && _inputFieldDescription.text != (_currentStep.Description ?? string.Empty))
+            {
+                OnStepDescriptionChanged(_inputFieldDescription.text);
+            }
+        }
+
         _activityView.ShowStepsList();
+        _activityView.stepsListView?.RefreshStepItems();
         _augmentations.SetActive(true);
         _info.SetActive(false);
         _marker.SetActive(false);
@@ -276,11 +297,23 @@ public class ContentListView_v2 : BaseView
 
     private void OnStepNameChanged(string newTitle)
     {
+        if (_currentStep == null || newTitle == _currentStep.Name)
+        {
+            return;
+        }
+        if (_txtStepTitle != null)
+        {
+            _txtStepTitle.text = newTitle ?? string.Empty;
+        }
         RootObject.Instance.LEE.StepManager.SetStepName(_currentStep.Id, newTitle);
     }
 
     private void OnStepDescriptionChanged(string newDescription)
     {
+        if (_currentStep == null || newDescription == _currentStep.Description)
+        {
+            return;
+        }
         RootObject.Instance.LEE.StepManager.SetStepDescription(_currentStep.Id, newDescription);
     }
 

@@ -91,6 +91,11 @@ namespace MirageXR
             _onAssistantSpoken = onAssistantSpoken;
         }
 
+        public static bool ShouldSuppressLocalSessionForCollaborativeSlave(bool isConnectedToServer, bool isMasterClient)
+        {
+            return isConnectedToServer && !isMasterClient;
+        }
+
         public static bool SupportsRealtimeVoice(InstructorContentData data)
         {
             if (data == null || !data.LiveVoice)
@@ -245,6 +250,25 @@ namespace MirageXR
                 return false;
             }
 
+            bool isCollab = false;
+            bool isMaster = true;
+            string collabSessionId = null;
+#if FUSION2
+            var collab = RootObject.Instance?.CollaborationManager;
+            if (collab != null && collab.IsConnectedToServer)
+            {
+                isCollab = true;
+                isMaster = collab.IsSharedModeMasterClient;
+                collabSessionId = !string.IsNullOrWhiteSpace(collab.InvitationCode) ? collab.InvitationCode : collab.SessionName;
+            }
+#endif
+            if (ShouldSuppressLocalSessionForCollaborativeSlave(isCollab, isMaster))
+            {
+                Debug.Log("[InstructorRealtimeVoice] Observing collaborative slave — suppressing local OpenAI session; subtitles synced via LXR.");
+                SetStatus(RealtimeUiStatus.Idle, "Synced via host");
+                return false;
+            }
+
             _isConnecting = true;
             SetStatus(RealtimeUiStatus.Connecting, "Connecting Live Voice...");
 
@@ -273,6 +297,8 @@ namespace MirageXR
                     RagModel = isRag ? data.LanguageModel?.ApiName : null,
                     ActivityId = lee.ActivityManager?.Activity?.Id.ToString(),
                     StepId = lee.StepManager?.CurrentStep?.Id.ToString(),
+                    SessionId = isCollab ? collabSessionId : null,
+                    Mode = (lee.ActivityManager?.IsEditorMode ?? false) ? "editmode" : "viewmode",
                     ThreadId = data.PersistentThread == true ? data.ThreadId : null,
                     AssistantId = data.PersistentThread == true ? data.AssistantId : null,
                     BargeIn = true,
@@ -351,6 +377,22 @@ namespace MirageXR
             }
 
             _session.SetMuted(muted);
+            var lee = RootObject.Instance?.LEE;
+            var activityId = lee?.ActivityManager?.ActivityId ?? Guid.Empty;
+            if (activityId != Guid.Empty && lee?.ActivityEventManager != null)
+            {
+                var stepId = lee.StepManager?.CurrentStep?.Id;
+                var convId = _session.ReadyInfo?.ThreadId ?? _session.ReadyInfo?.SessionId;
+                var mode = (lee.ActivityManager?.IsEditorMode ?? false) ? "editmode" : "viewmode";
+                if (muted)
+                {
+                    lee.ActivityEventManager.EmitConversationPausedAsync(activityId, stepId, convId, mode).Forget();
+                }
+                else
+                {
+                    lee.ActivityEventManager.EmitConversationResumedAsync(activityId, stepId, convId, mode).Forget();
+                }
+            }
             if (_streamingPlayer != null && IsSessionActive)
             {
                 _streamingPlayer.EnsureStreamingStarted();

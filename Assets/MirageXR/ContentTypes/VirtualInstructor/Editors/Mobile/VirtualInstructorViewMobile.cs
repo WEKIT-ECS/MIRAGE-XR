@@ -315,10 +315,15 @@ namespace MirageXR
                 try
                 {
                     var aiManager = RootObject.Instance.LEE.ArtificialIntelligenceManager;
+                    var lee = RootObject.Instance.LEE;
                     var initResp = await aiManager.InitializeInstructorAsync(
                         charName,
                         prompt,
                         llm?.ApiName,
+                        lee?.ActivityManager?.Activity?.Id.ToString(),
+                        lee?.StepManager?.CurrentStep?.Id.ToString(),
+                        null,
+                        "editmode",
                         this.GetCancellationTokenOnDestroy());
                     if (initResp != null)
                     {

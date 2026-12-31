@@ -72,7 +72,10 @@ namespace MirageXR.View
 
             if (newModelContent.ContentData.ModelUid != oldModelContent.ContentData.ModelUid)
             {
-                Destroy(_model.gameObject);
+                if (_model != null)
+                {
+                    Destroy(_model.gameObject);
+                }
                 Initialized = false;
                 Initialized = await InitializeContentAsync(newModelContent);
                 if (Initialized)
@@ -80,7 +83,7 @@ namespace MirageXR.View
                     InitializeBoxCollider();
                 }
             }
-            else
+            else if (_model != null)
             {
                _model.UpdateView(newModelContent.ContentData.ResetPosition, newModelContent.ContentData.FitToScreen, newModelContent.ContentData.Scale);
                InitializeBoxCollider();
@@ -200,6 +203,11 @@ namespace MirageXR.View
         {
             await base.PlayAsync();
 
+            if (_model == null)
+            {
+                return;
+            }
+
             var animationClips = _model.AnimationClips;
             if (animationClips is { Length: > 0 })
             {
@@ -264,7 +272,7 @@ namespace MirageXR.View
                 content.ContentData.ResetPosition = false;
 
                 InitializeBoxCollider();
-                RootObject.Instance.LEE.ContentManager.UpdateContent(content);
+                CommitModelTransformUpdate(content, newScale);
             };
             
             bb.OnRotationEnded += rotation =>
@@ -284,7 +292,7 @@ namespace MirageXR.View
                 content.ContentData.ResetPosition = false;
 
                 InitializeBoxCollider();
-                RootObject.Instance.LEE.ContentManager.UpdateContent(content);
+                CommitModelTransformUpdate(content, content.ContentData.Scale);
             };
 
             var gridManager = RootObject.Instance?.GridManager;
@@ -329,7 +337,7 @@ namespace MirageXR.View
                 content.ContentData.ResetPosition = false;
 
                 InitializeBoxCollider();
-                RootObject.Instance.LEE.ContentManager.UpdateContent(content);
+                CommitModelTransformUpdate(content, newScale);
             };
 
             bb.OnRotationEnded += rotation =>
@@ -345,7 +353,7 @@ namespace MirageXR.View
                 content.ContentData.ResetPosition = false;
 
                 InitializeBoxCollider();
-                RootObject.Instance.LEE.ContentManager.UpdateContent(content);
+                CommitModelTransformUpdate(content, content.ContentData.Scale);
             };
 
             var gridManager = RootObject.Instance?.GridManager;
@@ -358,6 +366,25 @@ namespace MirageXR.View
             }
 
             return true;
+        }
+
+        private void CommitModelTransformUpdate(Content<ModelContentData> content, float modelScale)
+        {
+#if FUSION2
+            var netContent = GetComponent<NetworkContent>();
+            if (netContent != null && netContent.Object != null && !netContent.Object.HasStateAuthority)
+            {
+                netContent.RequestModelTransformUpdate(
+                    transform.localPosition,
+                    transform.localEulerAngles,
+                    transform.localScale,
+                    modelScale,
+                    fitToScreen: false,
+                    resetPosition: false);
+                return;
+            }
+#endif
+            RootObject.Instance.LEE.ContentManager.UpdateContent(content);
         }
     }
 }

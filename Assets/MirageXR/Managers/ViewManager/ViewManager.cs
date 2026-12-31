@@ -117,6 +117,21 @@ namespace MirageXR
         {
             if (_activityView)
             {
+                if (_activityView is NetworkActivityView netActivityView)
+                {
+                    netActivityView.ClearActivity();
+                    var netObj = netActivityView.GetComponent<NetworkObject>();
+                    if (netObj != null && _collaborationManager?.NetworkRunner != null && netObj.Runner == _collaborationManager.NetworkRunner)
+                    {
+                        if (netObj.HasStateAuthority)
+                        {
+                            _collaborationManager.NetworkRunner.Despawn(netObj);
+                        }
+                        _activityView = null;
+                        return;
+                    }
+                }
+
                 Object.Destroy(_activityView.gameObject);
                 _activityView = null;
             }

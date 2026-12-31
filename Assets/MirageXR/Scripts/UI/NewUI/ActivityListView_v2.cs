@@ -7,6 +7,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using Cysharp.Threading.Tasks;
 using LearningExperienceEngine.DTOs;
+using LearningExperienceEngine.NewDataModel;
 using TMPro;
 using UnityEngine;
 using UnityEngine.Networking;
@@ -79,6 +80,11 @@ public class ActivityListView_v2 : BaseView
 
         LearningExperienceEngine.EventManager.OnStartActivity += ShowBackButtons;
         RootObject.Instance.LEE.ActivityManager.OnActivitiesFetched += OnActivitiesFetched;
+        if (RootObject.Instance.LEE.ActivityEventManager != null)
+        {
+            RootObject.Instance.LEE.ActivityEventManager.OnSummariesUpdated += OnSummariesUpdated;
+            RootObject.Instance.LEE.ActivityEventManager.OnActivityListInvalidated += OnActivityListInvalidated;
+        }
         RootObject.Instance.LEE.AuthorizationManager.OnLoginCompleted += OnLoginCompleted;
         RootObject.Instance.LEE.AuthorizationManager.OnPrivilegesChanged += OnPrivilegesChanged;
         UpdateCreateButtonState();
@@ -113,6 +119,53 @@ public class ActivityListView_v2 : BaseView
 
     private string _activeTagFilter;
     private ActivityResponse _lastResponse;
+    private System.Threading.CancellationTokenSource _listRefreshDebounceCts;
+
+    private void OnSummariesUpdated(IReadOnlyDictionary<Guid, ActivityStateSummary> summaries)
+    {
+        if (summaries == null) return;
+        foreach (var item in _items)
+        {
+            if (item == null) continue;
+            var act = item.GetComponent<ActivityListItem_v2>();
+            if (act != null && RootObject.Instance?.LEE?.ActivityEventManager != null &&
+                summaries.TryGetValue(GetItemActivityId(act), out var summary))
+            {
+                act.SetActivityStateSummary(summary);
+            }
+        }
+    }
+
+    private static Guid GetItemActivityId(ActivityListItem_v2 item)
+    {
+        return item != null ? item.ActivityId : Guid.Empty;
+    }
+
+    private void OnActivityListInvalidated(ActivityListInvalidatedPayload payload)
+    {
+        if (!gameObject.activeInHierarchy)
+        {
+            return;
+        }
+
+        _listRefreshDebounceCts?.Cancel();
+        _listRefreshDebounceCts?.Dispose();
+        _listRefreshDebounceCts = new System.Threading.CancellationTokenSource();
+        DebouncedReloadActivitiesAsync(_listRefreshDebounceCts.Token).Forget();
+    }
+
+    private async UniTaskVoid DebouncedReloadActivitiesAsync(System.Threading.CancellationToken ct)
+    {
+        try
+        {
+            await UniTask.Delay(750, cancellationToken: ct);
+            if (!ct.IsCancellationRequested && this != null && gameObject.activeInHierarchy)
+            {
+                await RootObject.Instance.LEE.ActivityManager.FetchActivitiesAsync();
+            }
+        }
+        catch (OperationCanceledException) { }
+    }
 
     private void OnActivitiesFetched(ActivityResponse activityResponse)
     {
@@ -177,13 +230,19 @@ public class ActivityListView_v2 : BaseView
         }
 
         var prefab = !LearningExperienceEngine.UserSettings.showBigCards ? _smallItemPrefab : _bigItemPrefab;
+        var evtMgr = RootObject.Instance?.LEE?.ActivityEventManager;
         foreach (var activity in ordered)
         {
             var item = Instantiate(prefab, _listTransform);
             item.Init(activity, OnActivityClick, OnActivityDelete, OnTagClicked);
+            if (evtMgr != null && evtMgr.TryGetSummary(activity.Id, out var summary))
+            {
+                item.SetActivityStateSummary(summary);
+            }
             _items.Add(item);
         }
 
+        evtMgr?.RefreshSummariesAsync().Forget();
         UpdateSortLabel();
         OnShowByChanged();
     }
@@ -260,6 +319,14 @@ public class ActivityListView_v2 : BaseView
         try
         {
             await RootObject.Instance.LEE.ActivityManager.LoadActivityAsync(activity.Id);
+#if FUSION2
+            var collab = RootObject.Instance?.CollaborationManager;
+            if (collab != null && collab.IsConnectedToServer)
+            {
+                var nextCode = RootObject.Instance.LEE.ActivityManager.EnsureInvitationCode();
+                collab.SwitchSessionAsync(nextCode, nextCode, activity.Id, notifyPeers: true).Forget();
+            }
+#endif
             if (PlatformManager.GetDeviceFormat() != DeviceFormat.Tablet)
             {
                 RootView_v2.Instance?.activityView?.MinimizeMenu();
@@ -311,6 +378,14 @@ public class ActivityListView_v2 : BaseView
         {
             RootObject.Instance.LEE.ActivityManager.OnActivitiesFetched -= OnActivitiesFetched;
         }
+        if (RootObject.Instance?.LEE?.ActivityEventManager != null)
+        {
+            RootObject.Instance.LEE.ActivityEventManager.OnSummariesUpdated -= OnSummariesUpdated;
+            RootObject.Instance.LEE.ActivityEventManager.OnActivityListInvalidated -= OnActivityListInvalidated;
+        }
+        _listRefreshDebounceCts?.Cancel();
+        _listRefreshDebounceCts?.Dispose();
+        _listRefreshDebounceCts = null;
         if (RootObject.Instance?.LEE?.AuthorizationManager != null)
         {
             RootObject.Instance.LEE.AuthorizationManager.OnLoginCompleted -= OnLoginCompleted;

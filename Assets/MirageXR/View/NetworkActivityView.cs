@@ -169,7 +169,10 @@ namespace MirageXR.View
         {
             if (contentView == null) return;
             var netObj = contentView.GetComponent<NetworkObject>();
-            if (RootObject.Instance?.CollaborationManager?.NetworkRunner != null && netObj != null && netObj.Runner != null)
+            if (RootObject.Instance?.CollaborationManager?.NetworkRunner != null &&
+                netObj != null &&
+                netObj.Runner != null &&
+                netObj.HasStateAuthority)
             {
                 RootObject.Instance.CollaborationManager.NetworkRunner.Despawn(netObj);
             }
@@ -235,9 +238,12 @@ namespace MirageXR.View
             if (stepView != null)
             {
                 var netObj = stepView.GetComponent<NetworkObject>();
-                if (netObj != null && RootObject.Instance?.CollaborationManager?.NetworkRunner != null)
+                if (netObj != null && RootObject.Instance?.CollaborationManager?.NetworkRunner != null && netObj.Runner != null)
                 {
-                    RootObject.Instance.CollaborationManager.NetworkRunner.Despawn(netObj);
+                    if (netObj.HasStateAuthority)
+                    {
+                        RootObject.Instance.CollaborationManager.NetworkRunner.Despawn(netObj);
+                    }
                 }
                 else
                 {

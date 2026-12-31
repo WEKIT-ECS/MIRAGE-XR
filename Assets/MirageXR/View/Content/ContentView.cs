@@ -179,7 +179,7 @@ namespace MirageXR.View
 
         protected virtual void OnManipulation()
         {
-            _onManipulationStarted.Invoke(transform);   
+            _onManipulationEvent.Invoke(transform);   
         }
 
         protected virtual void OnManipulationEnded()

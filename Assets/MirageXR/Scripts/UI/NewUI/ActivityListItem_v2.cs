@@ -48,6 +48,7 @@ namespace MirageXR
 
         private static ActivityListItem_v2 _currentOpenItem;
 
+        public Guid ActivityId => _activity?.Id ?? Guid.Empty;
         public string activityName => _activity.Name;
 
         public string activityAuthor => _activity.Creator?.Name;
@@ -474,13 +475,41 @@ namespace MirageXR
             }
         }
 
+        private string _baseAuthorText = string.Empty;
+        private ActivityStateSummary _lastSummary;
+
         private void UpdateView()
         {
             _txtLabel.text = _activity.Name;
             //_txtDeadline.text = _container.deadline;
-            _txtAuthor.text = _activity.Creator?.Name;
+            _baseAuthorText = _activity.Creator?.Name ?? string.Empty;
+            ApplyAuthorAndSummaryText();
             UpdateTrainingDateView();
             LoadThumbnailAsync().Forget();
+        }
+
+        public void SetActivityStateSummary(ActivityStateSummary summary)
+        {
+            _lastSummary = summary;
+            ApplyAuthorAndSummaryText();
+        }
+
+        private void ApplyAuthorAndSummaryText()
+        {
+            if (_txtAuthor == null) return;
+            var text = _baseAuthorText ?? string.Empty;
+            if (_lastSummary != null)
+            {
+                if (_lastSummary.Resumable)
+                {
+                    text = string.IsNullOrEmpty(text) ? "Resume" : $"{text} • Resume";
+                }
+                if (_lastSummary.ActiveSessionsCount > 0)
+                {
+                    text = string.IsNullOrEmpty(text) ? "Live" : $"{text} • Live";
+                }
+            }
+            _txtAuthor.text = text;
         }
 
         private TMP_Text _txtTrainingDate;
