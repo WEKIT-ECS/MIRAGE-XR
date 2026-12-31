@@ -53,11 +53,10 @@ namespace MirageXR
                 {
                     _sessionNameField.characterLimit = 0;
                     _sessionNameField.onEndEdit.RemoveListener(OnActivityInviteCodeEdited);
-#if FUSION2
-                    _sessionNameField.SetTextWithoutNotify(CollaborationManager.DefaultLobbySessionName);
-#else
-                    _sessionNameField.SetTextWithoutNotify("Default Session");
-#endif
+                    var lobbyCode = CollaborationManager.GetEffectiveLobbyInviteCode(RootObject.Instance?.LEE?.AuthorizationManager);
+                    _sessionNameField.SetTextWithoutNotify(lobbyCode);
+                    _sessionNameField.onEndEdit.RemoveListener(OnLobbyInviteCodeEdited);
+                    _sessionNameField.onEndEdit.AddListener(OnLobbyInviteCodeEdited);
                 }
             }
 
@@ -145,6 +144,18 @@ namespace MirageXR
             RootObject.Instance?.LEE?.ActivityManager?.SetActivityInvitationCode(normalized);
         }
 
+        private void OnLobbyInviteCodeEdited(string rawCode)
+        {
+            if (_isActivityMode)
+            {
+                return;
+            }
+
+            var normalized = string.IsNullOrWhiteSpace(rawCode) ? string.Empty : rawCode.Trim().ToUpperInvariant();
+            LearningExperienceEngine.UserSettings.lobbyInviteCode = normalized;
+            _sessionNameField?.SetTextWithoutNotify(CollaborationManager.GetEffectiveLobbyInviteCode(RootObject.Instance?.LEE?.AuthorizationManager));
+        }
+
         private void OnStartNewClicked()
         {
             var rawName = _sessionNameField != null ? _sessionNameField.text : string.Empty;
@@ -158,12 +169,11 @@ namespace MirageXR
             }
             else
             {
-#if FUSION2
-                var roomName = string.IsNullOrWhiteSpace(rawName) ? CollaborationManager.DefaultLobbySessionName : rawName.Trim();
-#else
-                var roomName = string.IsNullOrWhiteSpace(rawName) ? "Default Session" : rawName.Trim();
-#endif
-                StartSessionAsync(roomName, string.Empty).Forget();
+                var roomName = string.IsNullOrWhiteSpace(rawName)
+                    ? CollaborationManager.GetEffectiveLobbyInviteCode(RootObject.Instance?.LEE?.AuthorizationManager)
+                    : rawName.Trim().ToUpperInvariant();
+                LearningExperienceEngine.UserSettings.lobbyInviteCode = roomName;
+                StartSessionAsync(roomName, roomName).Forget();
             }
         }
 

@@ -1,5 +1,6 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
+using Cysharp.Threading.Tasks;
 using Fusion;
 using Fusion.Sockets;
 using LearningExperienceEngine.DataModel;
@@ -86,21 +87,45 @@ namespace MirageXR.View
                 RootObject.Instance.LEE.ActivityManager.OnActivityLoaded += OnActivityLoaded;
                 RootObject.Instance.LEE.ActivityManager.OnActivityUpdated += OnActivityUpdated;
                 RootObject.Instance.LEE.ActivityManager.OnEditorModeChanged += OnEditorModeChanged;
-                RootObject.Instance.LEE.StepManager.OnStepChanged += OnStepChanged;
                 RootObject.Instance.LEE.ContentManager.OnContentUpdated += OnContentUpdated;
                 RootObject.Instance.LEE.ContentManager.OnContentActivated += OnContentActivated;
             }
 
-            OnActivityIdChanged();
-
-            //_activityView.OnContentViewChanged.AddListener(OnContentChanged);
-            //_activityView.OnStepViewChanged.AddListener(OnStepChanged);
-
-            /*if (_isSharedModeMasterClient)
+            // All collaborative participants (Master & Slave) sync step navigation (#2573).
+            RootObject.Instance.LEE.StepManager.OnStepChanged += OnStepChanged;
+            if (RootObject.Instance.LEE.ActivityEventManager != null)
             {
-                Debug.Log("[NetworkActivitySynchronizer] Shared Mode master client");
-                RootObject.Instance.LEE.ActivityManager.OnActivityUpdated += OnOnActivityUpdated;
-            }*/
+                RootObject.Instance.LEE.ActivityEventManager.OnRemoteStepEntered += OnRemoteStepEntered;
+            }
+
+            OnActivityIdChanged();
+        }
+
+        public override void Despawned(NetworkRunner runner, bool hasState)
+        {
+            if (RootObject.Instance?.LEE != null)
+            {
+                if (RootObject.Instance.LEE.ActivityManager != null)
+                {
+                    RootObject.Instance.LEE.ActivityManager.OnActivityLoaded -= OnActivityLoaded;
+                    RootObject.Instance.LEE.ActivityManager.OnActivityUpdated -= OnActivityUpdated;
+                    RootObject.Instance.LEE.ActivityManager.OnEditorModeChanged -= OnEditorModeChanged;
+                }
+                if (RootObject.Instance.LEE.ContentManager != null)
+                {
+                    RootObject.Instance.LEE.ContentManager.OnContentUpdated -= OnContentUpdated;
+                    RootObject.Instance.LEE.ContentManager.OnContentActivated -= OnContentActivated;
+                }
+                if (RootObject.Instance.LEE.StepManager != null)
+                {
+                    RootObject.Instance.LEE.StepManager.OnStepChanged -= OnStepChanged;
+                }
+                if (RootObject.Instance.LEE.ActivityEventManager != null)
+                {
+                    RootObject.Instance.LEE.ActivityEventManager.OnRemoteStepEntered -= OnRemoteStepEntered;
+                }
+            }
+            base.Despawned(runner, hasState);
         }
 
         /*private void OnDataChanged()
@@ -126,8 +151,13 @@ namespace MirageXR.View
 
         private void OnIsEditModeChanged()
         {
-            activityId = ActivityId.ToString();
-            _activityView.UpdateActivityId(ActivityId);
+            if (RootObject.Instance?.LEE?.ActivityManager != null && !CollaborationManager.IsSharedModeMasterClient)
+            {
+                if (RootObject.Instance.LEE.ActivityManager.IsEditorMode != IsEditMode)
+                {
+                    RootObject.Instance.LEE.ActivityManager.IsEditorMode = IsEditMode;
+                }
+            }
         }
 
         private void OnEditorModeChanged(bool value)
@@ -207,10 +237,54 @@ namespace MirageXR.View
 
         private void OnStepChanged(ActivityStep step)
         {
-            _activityView.ChangeStep(step);
-            //var bytes = MemoryPackSerializer.Serialize(step);
-            //RpcStepChanged(bytes);
-            //CollaborationManager.SendReliableDataToAllPlayers(_keyOnStepChanged, bytes);
+            if (step == null)
+            {
+                return;
+            }
+
+            if (CollaborationManager.IsSharedModeMasterClient)
+            {
+                _activityView.ChangeStep(step);
+            }
+
+            var stepMgr = RootObject.Instance?.LEE?.StepManager;
+            if (stepMgr != null && !stepMgr.LastStepChangeWasRemote)
+            {
+                var targetActivityId = ActivityId != Guid.Empty ? ActivityId : (RootObject.Instance?.LEE?.ActivityManager?.ActivityId ?? Guid.Empty);
+                if (targetActivityId != Guid.Empty && RootObject.Instance?.LEE?.ActivityEventManager != null)
+                {
+                    RootObject.Instance.LEE.ActivityEventManager.EmitStepEnteredAsync(targetActivityId, step.Id).Forget();
+                }
+
+                if (!CollaborationManager.IsSharedModeMasterClient)
+                {
+                    Rpc_RequestStepChange(step.Id);
+                }
+            }
+        }
+
+        [Rpc(RpcSources.All, RpcTargets.StateAuthority)]
+        private void Rpc_RequestStepChange(Guid stepId)
+        {
+            var stepMgr = RootObject.Instance?.LEE?.StepManager;
+            if (stepMgr != null && stepMgr.CurrentStep?.Id != stepId)
+            {
+                stepMgr.GoToStep(stepId, suppressSyncEvent: true);
+            }
+        }
+
+        private void OnRemoteStepEntered(Guid activityId, Guid stepId, string originPeerId)
+        {
+            var lee = RootObject.Instance?.LEE;
+            if (lee?.ActivityManager == null || lee.StepManager == null)
+            {
+                return;
+            }
+            if (activityId != lee.ActivityManager.ActivityId || lee.StepManager.CurrentStep?.Id == stepId)
+            {
+                return;
+            }
+            lee.StepManager.GoToStep(stepId, suppressSyncEvent: true);
         }
 
         /*private void OnOnActivityUpdated(Activity activity)

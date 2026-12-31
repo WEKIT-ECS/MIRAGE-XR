@@ -373,7 +373,15 @@ public class StepsListView_v2 : BaseView
         RootObject.Instance.LEE.ActivityManager.OnActivityLoaded += OnActivityUpdated;
         RootObject.Instance.LEE.ActivityManager.OnActivityUpdated += OnActivityDataUpdated;
         RootObject.Instance.LEE.ActivityManager.OnActivityClosed += OnActivityClosed;
+        RootObject.Instance.LEE.ActivityManager.OnActivitySaveConflict += OnActivitySaveConflict;
         RootObject.Instance.LEE.StepManager.OnStepChanged += OnStepChanged;
+        if (RootObject.Instance.LEE.ActivityEventManager != null)
+        {
+            RootObject.Instance.LEE.ActivityEventManager.OnRemoteStepCompletionChanged += OnRemoteStepCompletionChanged;
+            RootObject.Instance.LEE.ActivityEventManager.OnEditHistoryStateChanged += OnEditHistoryStateChanged;
+        }
+        StepVerificationController.OnStepCompletionChanged += OnLocalStepCompletionChanged;
+        StepVerificationController.OnCompletedStepsReset += OnCompletedStepsReset;
         RootObject.Instance.CalibrationManager.OnCalibrated += OnCalibrated;
         if (RootObject.Instance?.RoomTwinManager != null)
         {
@@ -448,7 +456,15 @@ public class StepsListView_v2 : BaseView
             RootObject.Instance.LEE.ActivityManager.OnActivityLoaded -= OnActivityUpdated;
             RootObject.Instance.LEE.ActivityManager.OnActivityUpdated -= OnActivityDataUpdated;
             RootObject.Instance.LEE.ActivityManager.OnActivityClosed -= OnActivityClosed;
+            RootObject.Instance.LEE.ActivityManager.OnActivitySaveConflict -= OnActivitySaveConflict;
         }
+        if (RootObject.Instance?.LEE?.ActivityEventManager != null)
+        {
+            RootObject.Instance.LEE.ActivityEventManager.OnRemoteStepCompletionChanged -= OnRemoteStepCompletionChanged;
+            RootObject.Instance.LEE.ActivityEventManager.OnEditHistoryStateChanged -= OnEditHistoryStateChanged;
+        }
+        StepVerificationController.OnStepCompletionChanged -= OnLocalStepCompletionChanged;
+        StepVerificationController.OnCompletedStepsReset -= OnCompletedStepsReset;
         if (RootObject.Instance?.LEE?.StepManager != null)
         {
             RootObject.Instance.LEE.StepManager.OnStepChanged -= OnStepChanged;
@@ -458,18 +474,43 @@ public class StepsListView_v2 : BaseView
     private void OnActivityDataUpdated(Activity activity)
     {
         _activity = activity;
-        if (_activity != null && _stepsList.Count != _activity.Steps.Count)
+        RefreshStepItems();
+        UpdateInfoFields();
+    }
+
+    public void RefreshStepItems()
+    {
+        if (_activity?.Steps == null)
+        {
+            return;
+        }
+
+        if (_stepsList.Count != _activity.Steps.Count)
         {
             UpdateView();
+            return;
         }
-        UpdateInfoFields();
+
+        for (var i = 0; i < _stepsList.Count; i++)
+        {
+            if (_stepsList[i] != null)
+            {
+                _stepsList[i].UpdateView(_activity.Steps[i], i);
+            }
+        }
     }
 
     private void OnActivityClosed()
     {
+        _hasStartedActivity = false;
+        _isResumable = false;
+        _resumeStepId = null;
+        _step = null;
+        StepVerificationController.ClearCompletedSteps();
         CloseDigitalTwinRepositionOverlay();
         CloseDigitalTwinGalleryOverlay();
         UpdateDigitalTwinButtonsUI();
+        RootObject.Instance?.LEE?.ActivityEventManager?.RefreshSummariesAsync().Forget();
     }
 
     private void OnActivityUpdated(Activity activity)
@@ -477,6 +518,8 @@ public class StepsListView_v2 : BaseView
         _activity = activity;
 
         _hasStartedActivity = false;
+        _isResumable = false;
+        _resumeStepId = null;
         bool isEditor = RootObject.Instance.LEE.ActivityManager.IsEditorMode;
         UpdateTabVisibility(isEditor);
         if (!isEditor)
@@ -493,12 +536,36 @@ public class StepsListView_v2 : BaseView
         UpdateView();
         UpdateInfoFields();
         UpdateDigitalTwinButtonsUI();
+        if (activity != null)
+        {
+            HydrateViewmodeStateAsync(activity.Id).Forget();
+            if (isEditor && CanUpdate())
+            {
+                RefreshEditHistoryStateAsync().Forget();
+            }
+        }
     }
 
     private void OnStepChanged(ActivityStep step)
     {
         _step = step;
         _currentStepId = step.Id;
+
+        var stepMgr = RootObject.Instance?.LEE?.StepManager;
+        var actMgr = RootObject.Instance?.LEE?.ActivityManager;
+        if (_activity != null && stepMgr != null && !stepMgr.LastStepChangeWasRemote &&
+            actMgr != null && !actMgr.IsEditorMode)
+        {
+            _resumeStepId = step.Id;
+            bool allCompleted = _activity.Steps != null && _activity.Steps.Count > 0 &&
+                _activity.Steps.All(s => s == null || StepVerificationController.IsStepCompleted(s.Id.ToString()));
+            if (!allCompleted && !_isResumable)
+            {
+                _isResumable = true;
+                SetPlayStopButtonState(_hasStartedActivity, _isResumable);
+            }
+            RootObject.Instance?.LEE?.ActivityEventManager?.EmitStepEnteredAsync(_activity.Id, step.Id).Forget();
+        }
 
         if (_activity != null && _stepsList.Count == _activity.Steps.Count)
         {
@@ -579,6 +646,10 @@ public class StepsListView_v2 : BaseView
         if (!isEditor)
         {
             RebuildInfoLayout();
+        }
+        if (isHorizontal && _currentStepId != Guid.Empty && _stepsList.Count > 1)
+        {
+            StartCoroutine(ShowSelectedItem(_currentStepId));
         }
     }
 
@@ -682,9 +753,19 @@ public class StepsListView_v2 : BaseView
         CloseDigitalTwinRepositionOverlay();
         CloseDigitalTwinGalleryOverlay();
         LearningExperienceEngine.EventManager.ClearAll();
+#if FUSION2
+        var collab = RootObject.Instance?.CollaborationManager;
+        if (collab != null && collab.IsConnectedToServer)
+        {
+            var lobbyCode = CollaborationManager.GetEffectiveLobbyInviteCode(RootObject.Instance?.LEE?.AuthorizationManager);
+            collab.SwitchSessionAsync(lobbyCode, lobbyCode, targetActivityId: null, notifyPeers: true).Forget();
+        }
+#endif
         RootObject.Instance?.LEE?.ActivityManager?.CloseActivity();
         _activityView.OnBackToHomePressed();
         _hasStartedActivity = false;
+        _isResumable = false;
+        _resumeStepId = null;
         SetActiveTab(steps: true, info: false, calibration: false);
     }
 
@@ -859,12 +940,24 @@ public class StepsListView_v2 : BaseView
         }
     }
 
-    private void SetPlayStopButtonState(bool isPlaying)
+    private bool _isResumable;
+    private Guid? _resumeStepId;
+    private Button _btnResetProgress;
+    private Button _btnUndoEdit;
+    private Button _btnRedoEdit;
+
+    private void SetPlayStopButtonState(bool isPlaying, bool isResumable = false)
     {
         if (_btnStartActivity == null) return;
         if (_txtStartStopLabel != null)
         {
-            _txtStartStopLabel.text = isPlaying ? "Stop activity" : "Play activity";
+            _txtStartStopLabel.text = NewActivityScreenSpatialView.GetPlayButtonLabel(isPlaying, isResumable);
+        }
+        EnsureResetProgressButton();
+        bool showReset = !isPlaying && isResumable && !RootObject.Instance.LEE.ActivityManager.IsEditorMode;
+        if (_btnResetProgress != null)
+        {
+            _btnResetProgress.gameObject.SetActive(showReset);
         }
         if (_imgStartStopIcon != null)
         {
@@ -1009,7 +1102,20 @@ public class StepsListView_v2 : BaseView
         if (_txtViewCreator != null) _txtViewCreator.text = showCreator ? creatorName : string.Empty;
         if (_txtViewTrainingDate != null) _txtViewTrainingDate.text = displayDate;
 
-        SetPlayStopButtonState(_hasStartedActivity);
+        SetPlayStopButtonState(_hasStartedActivity, _isResumable);
+        EnsureUndoRedoButtons();
+        var editState = RootObject.Instance?.LEE?.ActivityEventManager?.CurrentEditmodeState;
+        bool showUndoRedo = isEditor && canUpdate;
+        if (_btnUndoEdit != null)
+        {
+            _btnUndoEdit.gameObject.SetActive(showUndoRedo);
+            _btnUndoEdit.interactable = showUndoRedo && (editState?.CanUndo ?? false);
+        }
+        if (_btnRedoEdit != null)
+        {
+            _btnRedoEdit.gameObject.SetActive(showUndoRedo);
+            _btnRedoEdit.interactable = showUndoRedo && (editState?.CanRedo ?? false);
+        }
 
         if (_btnThumbnail != null)
         {
@@ -1238,10 +1344,26 @@ public class StepsListView_v2 : BaseView
         if (!_hasStartedActivity)
         {
             _hasStartedActivity = true;
-            SetPlayStopButtonState(true);
+            bool wasResumable = _isResumable;
+            _isResumable = true;
+            SetPlayStopButtonState(true, true);
             if (_activity?.Steps != null && _activity.Steps.Count > 0)
             {
-                RootObject.Instance.LEE.StepManager.GoToStep(_activity.Steps[0].Id);
+                Guid targetStepId = _activity.Steps[0].Id;
+                if (wasResumable)
+                {
+                    if (_resumeStepId.HasValue && _activity.Steps.Any(s => s.Id == _resumeStepId.Value))
+                    {
+                        targetStepId = _resumeStepId.Value;
+                    }
+                    else
+                    {
+                        var firstIncomplete = _activity.Steps.FirstOrDefault(s => !StepVerificationController.IsStepCompleted(s.Id.ToString()));
+                        targetStepId = firstIncomplete != null ? firstIncomplete.Id : _activity.Steps[0].Id;
+                    }
+                }
+                EmitStartOrResumeSequenceAsync(_activity.Id, targetStepId, wasResumable).Forget();
+                RootObject.Instance.LEE.StepManager.GoToStep(targetStepId, suppressSyncEvent: true);
             }
         }
         else
@@ -1249,7 +1371,274 @@ public class StepsListView_v2 : BaseView
             _hasStartedActivity = false;
             LearningExperienceEngine.EventManager.ClearAll();
             RootObject.Instance?.LEE?.ContentManager?.ShowContent(Guid.Empty);
-            SetPlayStopButtonState(false);
+            SetPlayStopButtonState(false, _isResumable);
+        }
+    }
+
+    private void EnsureResetProgressButton()
+    {
+        if (_btnResetProgress != null || _btnStartActivity == null) return;
+        var parent = _btnStartActivity.transform.parent;
+        if (parent == null) return;
+        _btnResetProgress = CreateActionButton(parent, "BtnResetProgress", "Reset progress", new Color(0.28f, 0.28f, 0.34f, 0.92f));
+        _btnResetProgress.onClick.AddListener(OnResetProgressPressed);
+    }
+
+    private void EnsureUndoRedoButtons()
+    {
+        if (_btnUndoEdit != null && _btnRedoEdit != null) return;
+        var parent = _btnShareActivityHeader != null ? _btnShareActivityHeader.transform.parent : (_btnStartActivity != null ? _btnStartActivity.transform.parent : null);
+        if (parent == null) return;
+        if (_btnUndoEdit == null)
+        {
+            _btnUndoEdit = CreateActionButton(parent, "BtnUndoEdit", "Undo", new Color(0.25f, 0.27f, 0.36f, 0.92f));
+            _btnUndoEdit.onClick.AddListener(() => ExecuteUndoRedoAsync(isUndo: true, force: false).Forget());
+        }
+        if (_btnRedoEdit == null)
+        {
+            _btnRedoEdit = CreateActionButton(parent, "BtnRedoEdit", "Redo", new Color(0.25f, 0.27f, 0.36f, 0.92f));
+            _btnRedoEdit.onClick.AddListener(() => ExecuteUndoRedoAsync(isUndo: false, force: false).Forget());
+        }
+    }
+
+    private Button CreateActionButton(Transform parent, string name, string label, Color color)
+    {
+        var go = new GameObject(name, typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button), typeof(LayoutElement));
+        go.layer = parent.gameObject.layer;
+        go.transform.SetParent(parent, false);
+        go.GetComponent<Image>().color = color;
+        var le = go.GetComponent<LayoutElement>();
+        le.preferredHeight = 44f;
+        le.preferredWidth = label.Length > 6 ? 150f : 78f;
+
+        var txtGo = new GameObject("Label", typeof(RectTransform), typeof(CanvasRenderer), typeof(TextMeshProUGUI));
+        txtGo.layer = go.layer;
+        txtGo.transform.SetParent(go.transform, false);
+        var rt = txtGo.GetComponent<RectTransform>();
+        rt.anchorMin = Vector2.zero;
+        rt.anchorMax = Vector2.one;
+        rt.offsetMin = new Vector2(6f, 0f);
+        rt.offsetMax = new Vector2(-6f, 0f);
+        var tmp = txtGo.GetComponent<TextMeshProUGUI>();
+        if (_txtStartStopLabel != null) tmp.font = _txtStartStopLabel.font;
+        tmp.text = label;
+        tmp.fontSize = 18f;
+        tmp.color = Color.white;
+        tmp.alignment = TextAlignmentOptions.Center;
+        tmp.raycastTarget = false;
+
+        var btn = go.GetComponent<Button>();
+        go.SetActive(false);
+        return btn;
+    }
+
+    private void OnResetProgressPressed()
+    {
+        if (_activity == null) return;
+        Action onConfirm = () => ResetProgressConfirmedAsync().Forget();
+        if (RootView_v2.Instance?.dialog != null)
+        {
+            RootView_v2.Instance.dialog.ShowMiddleMultiline(
+                "Reset progress?",
+                ("Reset", onConfirm, true),
+                ("Cancel", null, false));
+        }
+        else
+        {
+            onConfirm();
+        }
+    }
+
+    private async UniTaskVoid ResetProgressConfirmedAsync()
+    {
+        if (_activity == null) return;
+        var ok = await (RootObject.Instance?.LEE?.ActivityEventManager?.ResetViewmodeStateAsync(_activity.Id) ?? UniTask.FromResult(false));
+        if (ok)
+        {
+            _isResumable = false;
+            _resumeStepId = null;
+            _hasStartedActivity = false;
+            StepVerificationController.ClearCompletedSteps();
+            if (_activity?.Steps != null && _activity.Steps.Count > 0)
+            {
+                RootObject.Instance.LEE.StepManager.GoToStep(_activity.Steps[0].Id, suppressSyncEvent: true);
+            }
+            SetPlayStopButtonState(false, false);
+            UpdateView();
+        }
+    }
+
+    private async UniTaskVoid ExecuteUndoRedoAsync(bool isUndo, bool force)
+    {
+        if (_activity == null) return;
+        var actMgr = RootObject.Instance?.LEE?.ActivityManager;
+        if (actMgr == null) return;
+
+        var resp = isUndo
+            ? await actMgr.UndoAsync(scope: "mine", force: force)
+            : await actMgr.RedoAsync(scope: "mine", force: force);
+
+        if (resp is { IsSuccess: true, Data: not null })
+        {
+            bool show = actMgr.IsEditorMode && CanUpdate();
+            if (_btnUndoEdit != null) { _btnUndoEdit.gameObject.SetActive(show); _btnUndoEdit.interactable = resp.Data.CanUndo ?? false; }
+            if (_btnRedoEdit != null) { _btnRedoEdit.gameObject.SetActive(show); _btnRedoEdit.interactable = resp.Data.CanRedo ?? false; }
+        }
+        RefreshEditHistoryStateAsync().Forget();
+    }
+
+    private async UniTaskVoid RefreshEditHistoryStateAsync()
+    {
+        if (_activity == null) return;
+        var actMgr = RootObject.Instance?.LEE?.ActivityManager;
+        if (actMgr == null || !actMgr.IsEditorMode || !CanUpdate())
+        {
+            if (_btnUndoEdit != null) _btnUndoEdit.gameObject.SetActive(false);
+            if (_btnRedoEdit != null) _btnRedoEdit.gameObject.SetActive(false);
+            return;
+        }
+        var state = await (RootObject.Instance?.LEE?.ActivityEventManager?.RefreshEditmodeStateAsync(_activity.Id) ?? UniTask.FromResult<ActivityStateDto>(null));
+        if (state != null)
+        {
+            EnsureUndoRedoButtons();
+            if (_btnUndoEdit != null) { _btnUndoEdit.gameObject.SetActive(true); _btnUndoEdit.interactable = state.CanUndo; }
+            if (_btnRedoEdit != null) { _btnRedoEdit.gameObject.SetActive(true); _btnRedoEdit.interactable = state.CanRedo; }
+        }
+    }
+
+    private async UniTaskVoid HydrateViewmodeStateAsync(Guid activityId)
+    {
+        var evtMgr = RootObject.Instance?.LEE?.ActivityEventManager;
+        if (evtMgr == null || activityId == Guid.Empty) return;
+
+        var state = await evtMgr.RefreshViewmodeStateAsync(activityId);
+        if (_activity == null || _activity.Id != activityId || state == null) return;
+
+        _isResumable = state.Resumable || string.Equals(state.Status, "in_progress", StringComparison.OrdinalIgnoreCase);
+        _resumeStepId = ResolveResumeStepId(state);
+        StepVerificationController.SetCompletedSteps(state.CompletedStepIds);
+        SetPlayStopButtonState(_hasStartedActivity, _isResumable);
+        if (!_isEditorMode && _isResumable && _resumeStepId.HasValue &&
+            _activity.Steps != null && _activity.Steps.Any(s => s.Id == _resumeStepId.Value) &&
+            RootObject.Instance.LEE.StepManager.CurrentStep?.Id != _resumeStepId.Value)
+        {
+            RootObject.Instance.LEE.StepManager.GoToStep(_resumeStepId.Value, suppressSyncEvent: true);
+        }
+        UpdateView();
+    }
+
+    private Guid? ResolveResumeStepId(ActivityStateDto state)
+    {
+        if (state == null || _activity?.Steps == null || _activity.Steps.Count == 0)
+        {
+            return null;
+        }
+        if (state.CurrentStepId.HasValue && _activity.Steps.Any(s => s.Id == state.CurrentStepId.Value))
+        {
+            return state.CurrentStepId.Value;
+        }
+        if (state.CompletedStepIds != null && state.CompletedStepIds.Count > 0)
+        {
+            var firstIncomplete = _activity.Steps.FirstOrDefault(s => s != null && !state.CompletedStepIds.Contains(s.Id));
+            if (firstIncomplete != null)
+            {
+                return firstIncomplete.Id;
+            }
+        }
+        return null;
+    }
+
+    private static async UniTaskVoid EmitStartOrResumeSequenceAsync(Guid activityId, Guid targetStepId, bool isResume)
+    {
+        var evtMgr = RootObject.Instance?.LEE?.ActivityEventManager;
+        if (evtMgr == null)
+        {
+            return;
+        }
+        if (isResume)
+        {
+            await evtMgr.EmitActivityResumedAsync(activityId, targetStepId);
+        }
+        else
+        {
+            await evtMgr.EmitActivityStartedAsync(activityId);
+        }
+        if (targetStepId != Guid.Empty)
+        {
+            await evtMgr.EmitStepEnteredAsync(activityId, targetStepId);
+        }
+    }
+
+    private void OnLocalStepCompletionChanged(string stepId, bool completed)
+    {
+        if (_activity == null || _isEditorMode) return;
+        bool anyCompleted = completed || (_activity.Steps?.Any(s => s != null && StepVerificationController.IsStepCompleted(s.Id.ToString())) ?? false);
+        bool allCompleted = _activity.Steps != null && _activity.Steps.Count > 0 &&
+            _activity.Steps.All(s => s == null || StepVerificationController.IsStepCompleted(s.Id.ToString()));
+        _isResumable = anyCompleted && !allCompleted;
+        SetPlayStopButtonState(_hasStartedActivity, _isResumable);
+    }
+
+    private void OnRemoteStepCompletionChanged(Guid activityId, Guid stepId, bool completed)
+    {
+        if (_activity != null && _activity.Id == activityId)
+        {
+            StepVerificationController.SetStepCompleted(stepId.ToString(), completed, emitEvent: false);
+            UpdateView();
+        }
+    }
+
+    private void OnCompletedStepsReset()
+    {
+        UpdateView();
+    }
+
+    private void OnEditHistoryStateChanged(ActivityEventDto ev)
+    {
+        if (_activity != null && ev?.ActivityId == _activity.Id)
+        {
+            RefreshEditHistoryStateAsync().Forget();
+        }
+    }
+
+    private void OnActivitySaveConflict(ActivityConflictData conflict)
+    {
+        if (conflict == null || _activity == null) return;
+        Action onReload = () => ReloadLatestAfterConflictAsync(conflict).Forget();
+        Action onForce = () => ForceAfterConflictAsync(conflict).Forget();
+
+        if (RootView_v2.Instance?.dialog != null)
+        {
+            RootView_v2.Instance.dialog.ShowMiddleMultiline(
+                conflict.Source == "save" ? "Activity updated elsewhere" : $"Cannot {conflict.Source} cleanly",
+                ("Reload latest", onReload, false),
+                ("Force overwrite", onForce, true));
+        }
+    }
+
+    private async UniTaskVoid ReloadLatestAfterConflictAsync(ActivityConflictData conflict)
+    {
+        if (_activity == null) return;
+        var actMgr = RootObject.Instance.LEE.ActivityManager;
+        if (conflict.LatestActivity != null)
+        {
+            await actMgr.ApplyRemoteActivitySnapshotAsync(conflict.LatestActivity, conflict.LatestHash);
+        }
+        else
+        {
+            await actMgr.LoadActivityAsync(_activity.Id);
+        }
+    }
+
+    private async UniTaskVoid ForceAfterConflictAsync(ActivityConflictData conflict)
+    {
+        if (conflict.Source == "save")
+        {
+            await RootObject.Instance.LEE.ActivityManager.ForceOverwriteUploadAsync(conflict.LatestHash);
+        }
+        else
+        {
+            ExecuteUndoRedoAsync(isUndo: conflict.Source == "undo", force: true).Forget();
         }
     }
 

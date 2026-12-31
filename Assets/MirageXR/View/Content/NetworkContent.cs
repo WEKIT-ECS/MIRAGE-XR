@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using Cysharp.Threading.Tasks;
 using Fusion;
 using LearningExperienceEngine.DataModel;
@@ -57,6 +57,7 @@ namespace MirageXR.View
 
         private ContentView _contentView;
         private NetworkObject _netObject;
+        private bool _isContentInitialized;
 
         public override void Spawned()
         {
@@ -84,10 +85,23 @@ namespace MirageXR.View
 
         private void Start()
         {
-            _contentView.InitializeAsync(Content).Forget();
-            _contentView.OnManipulationStartedEvent.AddListener(OnManipulationStarted);
-            _contentView.OnManipulationStartedEvent.AddListener(OnManipulation);
-            _contentView.OnManipulationEndedEvent.AddListener(OnManipulationEnded);
+            InitializeContentViewAsync().Forget();
+        }
+
+        private async UniTaskVoid InitializeContentViewAsync()
+        {
+            var initialContent = Content;
+            if (initialContent != null && _contentView != null)
+            {
+                await _contentView.InitializeAsync(initialContent);
+                _isContentInitialized = true;
+            }
+            if (_contentView != null)
+            {
+                _contentView.OnManipulationStartedEvent.AddListener(OnManipulationStarted);
+                _contentView.OnManipulationEvent.AddListener(OnManipulation);
+                _contentView.OnManipulationEndedEvent.AddListener(OnManipulationEnded);
+            }
         }
 
         private void OnManipulationStarted(Transform target)
@@ -149,10 +163,43 @@ namespace MirageXR.View
             }
         }
 
+        public void RequestModelTransformUpdate(Vector3 localPos, Vector3 localEuler, Vector3 localScale, float modelScale, bool fitToScreen, bool resetPosition)
+        {
+            Rpc_UpdateModelTransform(localPos, localEuler, localScale, modelScale, fitToScreen, resetPosition);
+        }
+
+        [Rpc(RpcSources.All, RpcTargets.StateAuthority)]
+        private void Rpc_UpdateModelTransform(Vector3 localPos, Vector3 localEuler, Vector3 localScale, float modelScale, bool fitToScreen, bool resetPosition)
+        {
+            var content = _contentView?.GetContent();
+            if (content == null)
+            {
+                return;
+            }
+
+            content.Location.Position = localPos;
+            content.Location.Rotation = localEuler;
+            content.Location.Scale = localScale;
+            if (content is Content<ModelContentData> modelContent && modelContent.ContentData != null)
+            {
+                modelContent.ContentData.Scale = modelScale;
+                modelContent.ContentData.FitToScreen = fitToScreen;
+                modelContent.ContentData.ResetPosition = resetPosition;
+            }
+            transform.SetLocalPositionAndRotation(localPos, Quaternion.Euler(localEuler));
+            transform.localScale = localScale;
+            RootObject.Instance.LEE.ContentManager.UpdateContent(content);
+        }
+
         private void OnDataChanged()
         {
+            if (!_isContentInitialized)
+            {
+                return;
+            }
+
             var content = Content;
-            if (content != null)
+            if (content != null && _contentView != null)
             {
                 contentId = content.Id.ToString();
                 _contentView.UpdateContent(content);

@@ -311,9 +311,152 @@ namespace MirageXR
             }
         }
 
+        public static string GetPlayButtonLabel(bool isPlaying, bool isResumable)
+        {
+            return isPlaying ? "Stop activity" : (isResumable ? "Resume activity" : "Play activity");
+        }
+
+        private Button _buttonResetProgress;
+        private Button _buttonUndoEdit;
+        private Button _buttonRedoEdit;
+        private UnityAction _onResetProgressAction;
+        private UnityAction _onUndoEditAction;
+        private UnityAction _onRedoEditAction;
+
+        public void SetActionOnButtonResetProgressClick(UnityAction action)
+        {
+            _onResetProgressAction = action;
+            EnsureResetProgressButton();
+            _buttonResetProgress?.SafeSetListener(action);
+        }
+
+        public void SetActionOnButtonUndoClick(UnityAction action)
+        {
+            _onUndoEditAction = action;
+            EnsureUndoRedoButtons();
+            _buttonUndoEdit?.SafeSetListener(action);
+        }
+
+        public void SetActionOnButtonRedoClick(UnityAction action)
+        {
+            _onRedoEditAction = action;
+            EnsureUndoRedoButtons();
+            _buttonRedoEdit?.SafeSetListener(action);
+        }
+
+        public void SetResetProgressButtonVisible(bool visible)
+        {
+            if (visible) EnsureResetProgressButton();
+            if (_buttonResetProgress != null)
+            {
+                _buttonResetProgress.gameObject.SetActive(visible);
+            }
+        }
+
+        public void SetUndoRedoState(bool visible, bool canUndo, bool canRedo)
+        {
+            if (visible) EnsureUndoRedoButtons();
+            if (_buttonUndoEdit != null)
+            {
+                _buttonUndoEdit.gameObject.SetActive(visible);
+                _buttonUndoEdit.interactable = canUndo;
+            }
+            if (_buttonRedoEdit != null)
+            {
+                _buttonRedoEdit.gameObject.SetActive(visible);
+                _buttonRedoEdit.interactable = canRedo;
+            }
+        }
+
+        private void EnsureResetProgressButton()
+        {
+            if (_buttonResetProgress != null || _buttonStartActivity == null) return;
+            var parent = _buttonStartActivity.transform.parent;
+            if (parent == null) return;
+
+            var go = new GameObject("ButtonResetProgress", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button), typeof(LayoutElement));
+            go.layer = _buttonStartActivity.gameObject.layer;
+            go.transform.SetParent(parent, false);
+            var img = go.GetComponent<Image>();
+            img.color = new Color(0.28f, 0.28f, 0.34f, 0.9f);
+            var le = go.GetComponent<LayoutElement>();
+            le.preferredHeight = 40f;
+            le.minWidth = 130f;
+
+            var txtGo = new GameObject("Label", typeof(RectTransform), typeof(CanvasRenderer), typeof(TextMeshProUGUI));
+            txtGo.layer = go.layer;
+            txtGo.transform.SetParent(go.transform, false);
+            var rt = txtGo.GetComponent<RectTransform>();
+            rt.anchorMin = Vector2.zero;
+            rt.anchorMax = Vector2.one;
+            rt.offsetMin = new Vector2(8f, 0f);
+            rt.offsetMax = new Vector2(-8f, 0f);
+            var tmp = txtGo.GetComponent<TextMeshProUGUI>();
+            if (_txtStartStopLabel != null) tmp.font = _txtStartStopLabel.font;
+            tmp.text = "Reset progress";
+            tmp.fontSize = 15f;
+            tmp.color = Color.white;
+            tmp.alignment = TextAlignmentOptions.Center;
+            tmp.raycastTarget = false;
+
+            _buttonResetProgress = go.GetComponent<Button>();
+            if (_onResetProgressAction != null) _buttonResetProgress.SafeSetListener(_onResetProgressAction);
+            go.SetActive(false);
+        }
+
+        private void EnsureUndoRedoButtons()
+        {
+            if (_buttonUndoEdit != null && _buttonRedoEdit != null) return;
+            var parent = _buttonAddNewStep != null ? _buttonAddNewStep.transform.parent : (_buttonStartActivity != null ? _buttonStartActivity.transform.parent : null);
+            if (parent == null) return;
+
+            if (_buttonUndoEdit == null)
+            {
+                _buttonUndoEdit = CreateSmallActionButton(parent, "ButtonUndoEdit", "Undo");
+                if (_onUndoEditAction != null) _buttonUndoEdit.SafeSetListener(_onUndoEditAction);
+            }
+            if (_buttonRedoEdit == null)
+            {
+                _buttonRedoEdit = CreateSmallActionButton(parent, "ButtonRedoEdit", "Redo");
+                if (_onRedoEditAction != null) _buttonRedoEdit.SafeSetListener(_onRedoEditAction);
+            }
+        }
+
+        private Button CreateSmallActionButton(Transform parent, string name, string label)
+        {
+            var go = new GameObject(name, typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button), typeof(LayoutElement));
+            go.layer = parent.gameObject.layer;
+            go.transform.SetParent(parent, false);
+            var img = go.GetComponent<Image>();
+            img.color = new Color(0.25f, 0.27f, 0.36f, 0.92f);
+            var le = go.GetComponent<LayoutElement>();
+            le.preferredWidth = 72f;
+            le.preferredHeight = 36f;
+
+            var txtGo = new GameObject("Label", typeof(RectTransform), typeof(CanvasRenderer), typeof(TextMeshProUGUI));
+            txtGo.layer = go.layer;
+            txtGo.transform.SetParent(go.transform, false);
+            var rt = txtGo.GetComponent<RectTransform>();
+            rt.anchorMin = Vector2.zero;
+            rt.anchorMax = Vector2.one;
+            rt.offsetMin = Vector2.zero;
+            rt.offsetMax = Vector2.zero;
+            var tmp = txtGo.GetComponent<TextMeshProUGUI>();
+            if (_txtStartStopLabel != null) tmp.font = _txtStartStopLabel.font;
+            tmp.text = label;
+            tmp.fontSize = 14f;
+            tmp.color = Color.white;
+            tmp.alignment = TextAlignmentOptions.Center;
+            tmp.raycastTarget = false;
+
+            var btn = go.GetComponent<Button>();
+            go.SetActive(false);
+            return btn;
+        }
+
         public void SetActionOnButtonStartActivityClick(UnityAction action) => _buttonStartActivity?.SafeSetListener(action);
 
-        public void SetPlayStopButtonState(bool visible, bool isPlaying)
+        public void SetPlayStopButtonState(bool visible, bool isPlaying, bool isResumable = false)
         {
             if (_playActivityDivider != null)
             {
@@ -331,8 +474,9 @@ namespace MirageXR
             _buttonStartActivity.gameObject.SetActive(visible);
             if (_txtStartStopLabel != null)
             {
-                _txtStartStopLabel.text = isPlaying ? "Stop activity" : "Play activity";
+                _txtStartStopLabel.text = GetPlayButtonLabel(isPlaying, isResumable);
             }
+            SetResetProgressButtonVisible(visible && !isPlaying && isResumable);
             if (_imgStartStopIcon != null)
             {
                 var sprite = isPlaying ? _spriteStopIcon : _spritePlayIcon;

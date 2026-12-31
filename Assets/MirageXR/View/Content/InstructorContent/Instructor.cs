@@ -97,6 +97,11 @@ namespace MirageXR.View
 
             var data = _instructorContent.ContentData;
 
+            if (RootObject.Instance?.LEE?.ActivityEventManager != null)
+            {
+                RootObject.Instance.LEE.ActivityEventManager.OnRemoteConversationMessage += OnRemoteConversationMessage;
+            }
+
             if (data != null && HasValidRestIds(data.ThreadId, data.AssistantId))
             {
                 _threadId = data.ThreadId;
@@ -108,7 +113,7 @@ namespace MirageXR.View
                 _realtimeAssistantId = data.AssistantId;
             }
 
-            if (data == null || !data.LiveVoice || !InstructorRealtimeVoiceController.SupportsRealtimeVoice(data))
+            if (!IsObservingCollaborativeSlave() && (data == null || !data.LiveVoice || !InstructorRealtimeVoiceController.SupportsRealtimeVoice(data)))
             {
                 if (!HasValidRestIds(_threadId, _assistantId))
                 {
@@ -259,12 +264,58 @@ namespace MirageXR.View
             }
         }
 
+        private static bool IsObservingCollaborativeSlave()
+        {
+#if FUSION2
+            var collab = RootObject.Instance?.CollaborationManager;
+            if (collab != null)
+            {
+                return InstructorRealtimeVoiceController.ShouldSuppressLocalSessionForCollaborativeSlave(
+                    collab.IsConnectedToServer,
+                    collab.IsSharedModeMasterClient);
+            }
+#endif
+            return false;
+        }
+
+        private void OnRemoteConversationMessage(ActivityConversationMessageDto msg)
+        {
+            if (msg == null || !IsObservingCollaborativeSlave())
+            {
+                return;
+            }
+
+            if (msg.Interrupted)
+            {
+                CaptionManager.Instance?.Clear();
+                EventManager.HideCaption();
+                return;
+            }
+
+            if (!string.IsNullOrWhiteSpace(msg.Content))
+            {
+                string speaker = string.Equals(msg.Role, "user", StringComparison.OrdinalIgnoreCase)
+                    ? (!string.IsNullOrWhiteSpace(msg.Username) ? msg.Username : "Host")
+                    : (_instructorContent?.ContentData?.CharacterName ?? "Virtual Instructor");
+                EventManager.ShowCaption(msg.Content, 6f, speaker);
+                if (!string.Equals(msg.Role, "user", StringComparison.OrdinalIgnoreCase))
+                {
+                    OnInstructorSpokenText?.Invoke(msg.Content, 6f);
+                }
+            }
+        }
+
         private void TriggerAutoStartConversationIfNeeded(
             InstructorContentData data,
             bool isUpdate,
             bool prevStartConversation,
             bool prevLiveVoice)
         {
+            if (IsObservingCollaborativeSlave())
+            {
+                return;
+            }
+
             bool realtimeBusy = IsRealtimeSessionActive || (_realtimeController?.IsConnecting ?? false);
             var mode = InstructorRealtimeVoiceController.DetermineAutoStartConversationMode(
                 data,
@@ -754,10 +805,26 @@ namespace MirageXR.View
             try
             {
                 var destroyToken = GetDestroyToken();
+                var lee = RootObject.Instance?.LEE;
+                string activityId = lee?.ActivityManager?.Activity?.Id.ToString();
+                string stepId = lee?.StepManager?.CurrentStep?.Id.ToString();
+                string sessionId = null;
+#if FUSION2
+                var collab = RootObject.Instance?.CollaborationManager;
+                if (collab != null && collab.IsConnectedToServer)
+                {
+                    sessionId = !string.IsNullOrWhiteSpace(collab.InvitationCode) ? collab.InvitationCode : collab.SessionName;
+                }
+#endif
+                string mode = (lee?.ActivityManager?.IsEditorMode ?? false) ? "editmode" : "viewmode";
                 var response = await ArtificialIntelligenceManager.InitializeInstructorAsync(
                     data.CharacterName,
                     data.Prompt,
                     data.LanguageModel.ApiName,
+                    activityId,
+                    stepId,
+                    sessionId,
+                    mode,
                     destroyToken);
 
                 if (destroyToken.IsCancellationRequested)
@@ -851,6 +918,10 @@ namespace MirageXR.View
 
         private void OnDestroy()
         {
+            if (RootObject.Instance?.LEE?.ActivityEventManager != null)
+            {
+                RootObject.Instance.LEE.ActivityEventManager.OnRemoteConversationMessage -= OnRemoteConversationMessage;
+            }
             if (_destroyCts != null)
             {
                 _destroyCts.Cancel();

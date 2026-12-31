@@ -7,6 +7,7 @@ using System.Linq;
 using System.Text;
 using Cysharp.Threading.Tasks;
 using LearningExperienceEngine;
+using LearningExperienceEngine.NewDataModel;
 using Fusion.Sockets;
 using MirageXR.View;
 using Random = UnityEngine.Random;
@@ -39,6 +40,7 @@ namespace MirageXR
 
 		private readonly List<AudioSource> _voiceSources = new();
 		private bool _muteVoiceChat;
+		private bool _isSwitchingSession;
 
 		public const string DefaultLobbySessionName = "Default Session";
 
@@ -105,12 +107,20 @@ namespace MirageXR
 
 			_networkedUserManager.Initialize(this, authorizationManager);
 			_connectionManager.Initialize(this);
+			if (RootObject.Instance?.LEE?.ActivityEventManager != null)
+			{
+				RootObject.Instance.LEE.ActivityEventManager.OnSessionActivityChanged += OnRemoteSessionActivityChanged;
+			}
 			UnityEngine.Debug.Log("Initializing [CollaborationManager] -->");
 		}
 
 		public void Dispose()
 		{
 #if FUSION2
+			if (RootObject.Instance?.LEE?.ActivityEventManager != null)
+			{
+				RootObject.Instance.LEE.ActivityEventManager.OnSessionActivityChanged -= OnRemoteSessionActivityChanged;
+			}
 			if (_photonMicSource != null && RootObject.Instance?.LEE?.MicrophoneManager != null)
 			{
 				RootObject.Instance.LEE.MicrophoneManager.UnregisterExternalSource(_photonMicSource);
@@ -130,16 +140,167 @@ namespace MirageXR
 
 		public void Disconnect()
 		{
+			DisconnectAsync(notifyEndSession: true).Forget();
+		}
+
+		public async UniTask DisconnectAsync(bool notifyEndSession = false, string nextActivityId = null, string nextSessionId = null)
+		{
+			var lee = RootObject.Instance?.LEE;
+			var currentSessionId = !string.IsNullOrWhiteSpace(InvitationCode) ? InvitationCode : SessionName;
+			var currentActivityId = lee?.ActivityManager?.ActivityId ?? Guid.Empty;
+
+			if (lee?.ActivitySynchronizationManager != null)
+			{
+				await lee.ActivitySynchronizationManager.DisconnectAsync();
+			}
+			if (lee?.ActivityEventManager != null)
+			{
+				lee.ActivityEventManager.ActiveSessionId = null;
+			}
+			if (notifyEndSession && lee?.NetworkDataProvider != null && currentActivityId != Guid.Empty && !string.IsNullOrWhiteSpace(currentSessionId))
+			{
+				try
+				{
+					await lee.NetworkDataProvider.EndSessionAsync(currentActivityId, currentSessionId, nextActivityId, nextSessionId);
+				}
+				catch (Exception ex)
+				{
+					Debug.LogWarning($"[CollaborationManager] EndSessionAsync failed: {ex.Message}");
+				}
+			}
+
 			if (_networkRunner != null)
 			{
-				_onPlayerLeft.Invoke(_networkRunner, LocalPlayer);
-				_networkRunner.RemoveCallbacks(this);
-				_networkRunner.Shutdown();
+				var runner = _networkRunner;
 				_networkRunner = null;
+
+				if (runner.IsConnectedToServer)
+				{
+					var netViews = FindObjectsByType<NetworkActivityView>(FindObjectsSortMode.None);
+					foreach (var nv in netViews)
+					{
+						if (nv == null) continue;
+						var netObj = nv.GetComponent<NetworkObject>();
+						if (netObj != null && netObj.Runner == runner && netObj.HasStateAuthority)
+						{
+							try { runner.Despawn(netObj); } catch { }
+						}
+					}
+				}
+
+				_onPlayerLeft.Invoke(runner, LocalPlayer);
+				runner.RemoveCallbacks(this);
+				try
+				{
+					await runner.Shutdown();
+				}
+				catch (Exception ex)
+				{
+					Debug.LogWarning($"[CollaborationManager] Runner shutdown warning: {ex.Message}");
+				}
+				if (runner != null && runner.gameObject != null)
+				{
+					Destroy(runner.gameObject);
+				}
 			}
+
+			_voiceSources.Clear();
 			_fusionVoiceClient = null;
 			InvitationCode = null;
 			ConnectionManager?.ClearAdditionalSessionProperties();
+		}
+
+		public async UniTask<bool> SwitchSessionAsync(string targetRoomName, string targetInviteCode, Guid? targetActivityId = null, bool notifyPeers = true)
+		{
+			if (_isSwitchingSession)
+			{
+				return false;
+			}
+
+			_isSwitchingSession = true;
+			try
+			{
+				var lee = RootObject.Instance?.LEE;
+				var prevSessionId = !string.IsNullOrWhiteSpace(InvitationCode) ? InvitationCode : SessionName;
+				var prevActivityId = lee?.ActivityManager?.ActivityId ?? Guid.Empty;
+				var targetIdString = targetActivityId.HasValue && targetActivityId.Value != Guid.Empty
+					? targetActivityId.Value.ToString()
+					: "lobby";
+
+				if (notifyPeers && IsConnectedToServer)
+				{
+					if (lee?.ActivitySynchronizationManager != null && lee.ActivitySynchronizationManager.IsConnected)
+					{
+						await lee.ActivitySynchronizationManager.SwitchSessionActivityAsync(prevSessionId, targetIdString, targetInviteCode ?? targetRoomName);
+						await UniTask.Delay(150);
+					}
+					if (lee?.NetworkDataProvider != null && prevActivityId != Guid.Empty && !string.IsNullOrWhiteSpace(prevSessionId))
+					{
+						try
+						{
+							await lee.NetworkDataProvider.EndSessionAsync(prevActivityId, prevSessionId, targetIdString, targetInviteCode ?? targetRoomName);
+						}
+						catch (Exception ex)
+						{
+							Debug.LogWarning($"[CollaborationManager] EndSessionAsync during switch failed: {ex.Message}");
+						}
+					}
+				}
+
+				await DisconnectAsync(notifyEndSession: false);
+
+				SessionName = targetRoomName;
+				SetInvitationCode(targetInviteCode);
+				return await StartNewSession();
+			}
+			finally
+			{
+				_isSwitchingSession = false;
+			}
+		}
+
+		private void OnRemoteSessionActivityChanged(SessionActivityChangedPayload payload)
+		{
+			if (payload == null || _isSwitchingSession || !IsConnectedToServer)
+			{
+				return;
+			}
+			HandleRemoteSessionActivityChangedAsync(payload).Forget();
+		}
+
+		private async UniTaskVoid HandleRemoteSessionActivityChangedAsync(SessionActivityChangedPayload payload)
+		{
+			var initiator = string.IsNullOrWhiteSpace(payload.InitiatedBy) ? "A collaborator" : payload.InitiatedBy;
+			var lee = RootObject.Instance?.LEE;
+			if (string.Equals(payload.TargetActivityId, "lobby", StringComparison.OrdinalIgnoreCase) ||
+				string.IsNullOrWhiteSpace(payload.TargetActivityId))
+			{
+				Toast.Instance?.Show($"{initiator} returned the session to the lobby.");
+				var lobbyCode = !string.IsNullOrWhiteSpace(payload.TargetSessionId)
+					? payload.TargetSessionId
+					: GetEffectiveLobbyInviteCode(lee?.AuthorizationManager);
+				lee?.ActivityManager?.CloseActivity();
+				MenuManager.Instance?.ShowScreen(ScreenName.MainScreen);
+				await SwitchSessionAsync(lobbyCode, lobbyCode, targetActivityId: null, notifyPeers: false);
+				return;
+			}
+
+			if (Guid.TryParse(payload.TargetActivityId, out var nextActivityId) && nextActivityId != Guid.Empty)
+			{
+				Toast.Instance?.Show($"{initiator} switched the session to another activity.");
+				try
+				{
+					await lee.ActivityManager.LoadActivityAsync(nextActivityId);
+					var nextCode = !string.IsNullOrWhiteSpace(payload.TargetSessionId)
+						? payload.TargetSessionId
+						: lee.ActivityManager.EnsureInvitationCode();
+					await SwitchSessionAsync(nextCode, nextCode, targetActivityId: nextActivityId, notifyPeers: false);
+				}
+				catch (Exception ex)
+				{
+					Debug.LogWarning($"[CollaborationManager] Failed following session switch to {nextActivityId}: {ex.Message}");
+				}
+			}
 		}
 
 		public void AddVoiceSpeaker(Speaker speaker, object userData)
@@ -214,8 +375,62 @@ namespace MirageXR
 				{
 					_fusionVoiceClient.ConnectAndJoinRoom();
 				}
+
+				ConnectLxrSyncForCurrentContextAsync().Forget();
 			}
 			return result;
+		}
+
+		private async UniTaskVoid ConnectLxrSyncForCurrentContextAsync()
+		{
+			var lee = RootObject.Instance?.LEE;
+			if (lee?.ActivitySynchronizationManager == null)
+			{
+				return;
+			}
+
+			var sessionId = !string.IsNullOrWhiteSpace(InvitationCode) ? InvitationCode : SessionName;
+			if (lee.ActivityEventManager != null)
+			{
+				lee.ActivityEventManager.ActiveSessionId = sessionId;
+			}
+
+			var activity = lee.ActivityManager?.Activity;
+			if (activity != null && activity.Id != Guid.Empty)
+			{
+				var mode = lee.ActivityManager.IsEditorMode ? "editmode" : "viewmode";
+				if (lee.NetworkDataProvider != null && !string.IsNullOrWhiteSpace(sessionId))
+				{
+					try
+					{
+						await lee.NetworkDataProvider.StartSessionAsync(activity.Id, mode, sessionId);
+					}
+					catch (Exception ex)
+					{
+						Debug.LogWarning($"[CollaborationManager] StartSessionAsync warning: {ex.Message}");
+					}
+				}
+
+				await lee.ActivitySynchronizationManager.ConnectToActivityAsync(activity.Id, sessionId, mode, lee.ActivityManager.LastSeq);
+
+				if (!IsSharedModeMasterClient && lee.ActivityEventManager != null)
+				{
+					var state = await lee.ActivityEventManager.RefreshViewmodeStateAsync(activity.Id, sessionId);
+					if (state != null)
+					{
+						StepVerificationController.SetCompletedSteps(state.CompletedStepIds);
+						if (state.CurrentStepId.HasValue && state.CurrentStepId.Value != Guid.Empty)
+						{
+							lee.StepManager?.TryGoToStep(state.CurrentStepId.Value);
+						}
+					}
+					await lee.ActivitySynchronizationManager.RequestCatchupAsync(mode, lee.ActivitySynchronizationManager.LastReceivedSeq, sessionId);
+				}
+			}
+			else
+			{
+				await lee.ActivitySynchronizationManager.ConnectToLobbyAsync(sessionId);
+			}
 		}
 
 		private async UniTaskVoid WaitForRecordingToFinishAndJoinVoice()
@@ -327,5 +542,22 @@ namespace MirageXR
 		public void OnObjectExitAOI(NetworkRunner runner, NetworkObject obj, PlayerRef player) { }
 		public void OnObjectEnterAOI(NetworkRunner runner, NetworkObject obj, PlayerRef player) { }
 #endregion
+
+		public static string GetEffectiveLobbyInviteCode(LearningExperienceEngine.IAuthorizationManager auth)
+		{
+			var custom = LearningExperienceEngine.UserSettings.lobbyInviteCode;
+			if (!string.IsNullOrWhiteSpace(custom))
+			{
+				return custom.Trim().ToUpperInvariant();
+			}
+
+			var scopes = auth?.AllowedCustomerScopes;
+			if (scopes != null && scopes.Count > 0 && !string.IsNullOrWhiteSpace(scopes[0]))
+			{
+				return $"{scopes[0].Trim().ToUpperInvariant()}-LOBBY";
+			}
+
+			return "DEFAULT SESSION";
+		}
 	}
 }

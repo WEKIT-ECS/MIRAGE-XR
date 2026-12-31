@@ -14,12 +14,31 @@ namespace MirageXR
     {
         private static readonly HashSet<string> _completedStepIds = new();
 
+        public static event System.Action<string, bool> OnStepCompletionChanged;
+        public static event System.Action OnCompletedStepsReset;
+
         public static bool IsStepCompleted(string stepId)
         {
             return !string.IsNullOrEmpty(stepId) && _completedStepIds.Contains(stepId);
         }
 
-        public static void SetStepCompleted(string stepId, bool completed)
+        public static void SetCompletedSteps(IEnumerable<Guid> stepIds)
+        {
+            _completedStepIds.Clear();
+            if (stepIds != null)
+            {
+                foreach (var id in stepIds)
+                {
+                    if (id != Guid.Empty)
+                    {
+                        _completedStepIds.Add(id.ToString());
+                    }
+                }
+            }
+            OnCompletedStepsReset?.Invoke();
+        }
+
+        public static void SetStepCompleted(string stepId, bool completed, bool emitEvent = true)
         {
             if (string.IsNullOrEmpty(stepId)) return;
             if (completed)
@@ -30,11 +49,61 @@ namespace MirageXR
             {
                 _completedStepIds.Remove(stepId);
             }
+
+            OnStepCompletionChanged?.Invoke(stepId, completed);
+
+            if (!emitEvent || !Guid.TryParse(stepId, out var parsedStepId))
+            {
+                return;
+            }
+
+            var lee = RootObject.Instance?.LEE;
+            var activity = lee?.ActivityManager?.Activity;
+            if (activity == null || lee.ActivityManager.IsEditorMode || lee.ActivityEventManager == null)
+            {
+                return;
+            }
+
+            if (completed)
+            {
+                bool allDone = false;
+                if (activity.Steps != null && activity.Steps.Count > 0)
+                {
+                    allDone = true;
+                    foreach (var s in activity.Steps)
+                    {
+                        if (s != null && !_completedStepIds.Contains(s.Id.ToString()))
+                        {
+                            allDone = false;
+                            break;
+                        }
+                    }
+                }
+                EmitStepCompletionSequenceAsync(lee.ActivityEventManager, activity.Id, parsedStepId, allDone).Forget();
+            }
+            else
+            {
+                lee.ActivityEventManager.EmitStepUncompletedAsync(activity.Id, parsedStepId).Forget();
+            }
+        }
+
+        private static async UniTaskVoid EmitStepCompletionSequenceAsync(
+            LearningExperienceEngine.NewDataModel.IActivityEventManager eventManager,
+            Guid activityId,
+            Guid stepId,
+            bool allDone)
+        {
+            await eventManager.EmitStepCompletedAsync(activityId, stepId);
+            if (allDone)
+            {
+                await eventManager.EmitActivityCompletedAsync(activityId);
+            }
         }
 
         public static void ClearCompletedSteps()
         {
             _completedStepIds.Clear();
+            OnCompletedStepsReset?.Invoke();
         }
 
         public static async UniTask<bool> CheckStepCompletedAsync(

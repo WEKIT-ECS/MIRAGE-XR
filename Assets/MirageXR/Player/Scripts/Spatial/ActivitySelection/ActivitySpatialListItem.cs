@@ -162,13 +162,43 @@ namespace MirageXR
             backgroundImage.color = _isSelected ? selectedColor : defaultColor;
             gameObject.name = _activity.Name;
             textLabel.text = _activity.Name;
-            author.text = _activity.Creator?.Name;
+            _baseAuthorText = _activity.Creator?.Name ?? string.Empty;
+            ApplyAuthorAndSummaryText();
             UpdateTrainingDateView();
 
             UpdateThumbnailViewAsync().Forget();
         }
 
         private TMP_Text _txtTrainingDate;
+
+        private string _baseAuthorText = string.Empty;
+        private ActivityStateSummary _lastSummary;
+
+        public Activity Activity => _activity;
+
+        public void SetActivityStateSummary(ActivityStateSummary summary)
+        {
+            _lastSummary = summary;
+            ApplyAuthorAndSummaryText();
+        }
+
+        private void ApplyAuthorAndSummaryText()
+        {
+            if (author == null) return;
+            var text = _baseAuthorText ?? string.Empty;
+            if (_lastSummary != null)
+            {
+                if (_lastSummary.Resumable)
+                {
+                    text = string.IsNullOrEmpty(text) ? "Resume" : $"{text} • Resume";
+                }
+                if (_lastSummary.ActiveSessionsCount > 0)
+                {
+                    text = string.IsNullOrEmpty(text) ? "Live" : $"{text} • Live";
+                }
+            }
+            author.text = text;
+        }
 
         private void UpdateTrainingDateView()
         {
