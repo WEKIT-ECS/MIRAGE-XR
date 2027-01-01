@@ -1,4 +1,4 @@
-﻿using LearningExperienceEngine;
+using LearningExperienceEngine;
 using System;
 using UnityEngine;
 using MirageXR;
