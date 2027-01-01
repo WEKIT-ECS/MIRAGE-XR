@@ -126,7 +126,12 @@ namespace MirageXR.View
 
         public virtual async UniTask InitializeAsync(Content content)
         {
-            await UniTask.WaitUntil(() => RootObject.Instance.ViewManager.ActivityView.ActivityId != Guid.Empty);
+            var ct = this.GetCancellationTokenOnDestroy();
+            await UniTask.WaitUntil(() => this == null || (RootObject.Instance?.ViewManager?.ActivityView != null && RootObject.Instance.ViewManager.ActivityView.ActivityId != Guid.Empty));
+            if (this == null || ct.IsCancellationRequested)
+            {
+                return;
+            }
 
             name = $"Content_{content.Type}_{content.Id}";
             transform.SetLocalPositionAndRotation(content.Location.Position, Quaternion.Euler(content.Location.Rotation));
@@ -134,6 +139,10 @@ namespace MirageXR.View
             Content = content;
 
             await InitializeContentAsync(content);
+            if (this == null || ct.IsCancellationRequested)
+            {
+                return;
+            }
 
             InitializeBoxCollider();
             InitializeManipulator();
@@ -226,6 +235,11 @@ namespace MirageXR.View
 
         protected virtual void InitializeBoxCollider()
         {
+            if (this == null)
+            {
+                return;
+            }
+
             BoxCollider = gameObject.GetComponent<BoxCollider>();
             if (BoxCollider == null)
             {
@@ -236,6 +250,11 @@ namespace MirageXR.View
 
         protected virtual void InitializeManipulator()
         {
+            if (this == null)
+            {
+                return;
+            }
+
             var rigidBody = gameObject.AddComponent<Rigidbody>();
             rigidBody.isKinematic = true;
             rigidBody.useGravity = false;

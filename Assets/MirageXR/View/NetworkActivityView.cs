@@ -188,7 +188,16 @@ namespace MirageXR.View
                 }
                 if (_stepView == null)
                 {
+                    _step ??= RootObject.Instance?.LEE?.StepManager?.CurrentStep;
+                    if (_step == null)
+                    {
+                        return null;
+                    }
                     _stepView = CreateStepView(_step);
+                    if (_stepView == null)
+                    {
+                        return null;
+                    }
                 }
 
                 var prefab = RootObject.Instance.AssetBundleManager.GetContentViewPrefab(content.Type, true);
@@ -207,6 +216,11 @@ namespace MirageXR.View
 
         protected override StepView CreateStepView(ActivityStep step)
         {
+            if (step == null)
+            {
+                return null;
+            }
+
             if (RootObject.Instance.CollaborationManager.IsSharedModeMasterClient)
             {
                 var prefab = RootObject.Instance.AssetBundleManager.GetStepViewPrefab(true);

@@ -388,6 +388,10 @@ namespace MirageXR.View
             if (!sketchfabManager.IsModelCached(content.ContentData.ModelUid))
             {
                 var result = await sketchfabManager.TryCacheModelFromServerUntilSuccessAsync(activityId, content.ContentData.ModelUid, _cancellationToken);
+                if (this == null || _cancellationToken.IsCancellationRequested)
+                {
+                    return false;
+                }
                 if (!result)
                 {
                     AppLog.LogError($"model {content.ContentData.ModelUid} doesn't cached");
@@ -396,8 +400,13 @@ namespace MirageXR.View
             }
             _model = await sketchfabManager.LoadCachedModelAsync(content.ContentData.ModelUid, transform, _cancellationToken);
 
-            if (_cancellationToken.IsCancellationRequested)
+            if (this == null || _cancellationToken.IsCancellationRequested)
             {
+                if (_model != null)
+                {
+                    Destroy(_model.gameObject);
+                    _model = null;
+                }
                 return false;
             }
 
@@ -477,6 +486,10 @@ namespace MirageXR.View
 
             var prefabName = $"Library/{content.ContentData.LibraryModel.Catalog}/{content.ContentData.LibraryModel.ModelName}";
             var prefab = await Addressables.LoadAssetAsync<GameObject>(prefabName).Task;
+            if (this == null || _cancellationToken.IsCancellationRequested || prefab == null)
+            {
+                return false;
+            }
             var item = Instantiate(prefab, transform);
             _model = item.AddComponent<GltfModelController>();
             
