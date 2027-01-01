@@ -23,35 +23,73 @@ namespace MirageXR
 			_avatarToggle.onValueChanged.AddListener(OnAvatarToggleChanged);
 		}
 
+		private void OnDestroy()
+		{
+			UnsubscribeFromVisibility();
+		}
+
+		private void UnsubscribeFromVisibility()
+		{
+			if (_avatarRefs != null &&
+			    _avatarRefs.OfflineReferences != null &&
+			    _avatarRefs.OfflineReferences.VisibilityController != null)
+			{
+				_avatarRefs.OfflineReferences.VisibilityController.VisibilityChanged -= OnVisibilityChanged;
+			}
+		}
+
 		public void Initialize(PlayerRef playerRef, NetworkedUserData userData)
 		{
-			//if (UserData != null)
-			//{
-			//	UserData.AvatarReferences.OfflineReferences.VisibilityController.VisibilityChanged -= OnVisibilityChanged;
-			//}
+			UnsubscribeFromVisibility();
+
 			PlayerRef = playerRef;
 			UserData = userData;
-			_avatarRefs = UserData.AvatarReferences;
-			_avatarRefs.OfflineReferences.VisibilityController.VisibilityChanged += OnVisibilityChanged;
+			_avatarRefs = UserData != null ? UserData.AvatarReferences : null;
+
+			if (_avatarRefs != null &&
+			    _avatarRefs.OfflineReferences != null &&
+			    _avatarRefs.OfflineReferences.VisibilityController != null)
+			{
+				_avatarRefs.OfflineReferences.VisibilityController.VisibilityChanged += OnVisibilityChanged;
+			}
 			UpdateView();
 		}
 
 		private void UpdateView()
 		{
-			var text = UserData.UserName;
-			if (PlayerRef == RootObject.Instance.CollaborationManager.LocalPlayer)
+			var text = UserData != null && !string.IsNullOrWhiteSpace(UserData.UserName)
+				? UserData.UserName
+				: $"User {PlayerRef.PlayerId}";
+			if (RootObject.Instance?.CollaborationManager != null &&
+			    PlayerRef == RootObject.Instance.CollaborationManager.LocalPlayer)
 			{
 				text += " (you)";
 			}
-			_avatarToggle.SetIsOnWithoutNotify(_avatarRefs.OfflineReferences.VisibilityController.Visible);
-			_userNameLabel.text = text;
+
+			var visible = _avatarRefs != null &&
+			              _avatarRefs.OfflineReferences != null &&
+			              _avatarRefs.OfflineReferences.VisibilityController != null &&
+			              _avatarRefs.OfflineReferences.VisibilityController.Visible;
+			if (_avatarToggle != null)
+			{
+				_avatarToggle.SetIsOnWithoutNotify(visible);
+			}
+			if (_userNameLabel != null)
+			{
+				_userNameLabel.text = text;
+			}
 		}
 #endif
 
 		private void OnAvatarToggleChanged(bool value)
 		{
 #if FUSION2
-			_avatarRefs.OfflineReferences.VisibilityController.Visible = value;
+			if (_avatarRefs != null &&
+			    _avatarRefs.OfflineReferences != null &&
+			    _avatarRefs.OfflineReferences.VisibilityController != null)
+			{
+				_avatarRefs.OfflineReferences.VisibilityController.Visible = value;
+			}
 #endif
 		}
 

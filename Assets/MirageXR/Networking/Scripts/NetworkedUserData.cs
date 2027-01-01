@@ -12,7 +12,7 @@ namespace MirageXR
 		public event Action<string> NetworkedUserNameChanged;
 		public event Action<string> NetworkedAvatarUrlChanged;
 
-		[Networked, Capacity(25), OnChangedRender(nameof(OnNetworkedUserNameChanged))]
+		[Networked, Capacity(128), OnChangedRender(nameof(OnNetworkedUserNameChanged))]
 		public string UserName { get; set; }
 
 		[Networked, Capacity(512), OnChangedRender(nameof(OnNetworkedAvatarUrlChanged))]
@@ -92,6 +92,7 @@ namespace MirageXR
 		public override void Despawned(NetworkRunner runner, bool hasState)
 		{
 			base.Despawned(runner, hasState);
+			RootObject.Instance?.CollaborationManager?.UserManager?.UnregisterNetworkedUserData(Object.StateAuthority, this);
 			UnsubscribeFromLocalData();
 		}
 

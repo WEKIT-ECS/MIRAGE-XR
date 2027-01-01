@@ -60,7 +60,7 @@ namespace MirageXR
 			collaborationManager.UserManager.LocalUserData.UserNameChanged += OnUserNameChanged;
 			collaborationManager.UserManager.UserListChanged += OnNetworkedUserDataListChanged;
 			collaborationManager.UserManager.AnyUserNameChanged += OnAnyUserNameChanged;
-			_userListItems = _userListContainer.GetComponentsInChildren<UserListItem>().ToList();
+			_userListItems = _userListContainer.GetComponentsInChildren<UserListItem>(true).ToList();
 			UpdatePlayerList();
 #endif
 		}
@@ -127,6 +127,7 @@ namespace MirageXR
 			var collaborationManager = RootObject.Instance.CollaborationManager;
 			if (collaborationManager != null && collaborationManager.UserManager != null)
 			{
+				collaborationManager.UserManager.LocalUserData.UserNameChanged -= OnUserNameChanged;
 				collaborationManager.UserManager.UserListChanged -= OnNetworkedUserDataListChanged;
 				collaborationManager.UserManager.AnyUserNameChanged -= OnAnyUserNameChanged;
 			}
@@ -156,11 +157,23 @@ namespace MirageXR
 
 		private void UpdatePlayerList()
 		{
-			List<PlayerRef> users = RootObject.Instance.CollaborationManager.UserManager.UserList.ToList();
+			var userManager = RootObject.Instance?.CollaborationManager?.UserManager;
+			if (userManager == null || _userListContainer == null)
+			{
+				return;
+			}
+
+			var localPlayer = RootObject.Instance.CollaborationManager.LocalPlayer;
+			var users = userManager.UserList
+				.Select(player => (Player: player, Data: userManager.GetNetworkedUserDataOrDefault(player)))
+				.Where(entry => entry.Data != null)
+				.OrderBy(entry => entry.Player == localPlayer ? 0 : 1)
+				.ThenBy(entry => entry.Player.PlayerId)
+				.ToList();
+
 			// fill every list view item with content
 			for (int i = 0; i < users.Count; i++)
 			{
-				NetworkedUserData networkedUserData = RootObject.Instance.CollaborationManager.UserManager.GetNetworkedUserDataOrDefault(users[i]);
 				UserListItem userListItem;
 				if (i < _userListItems.Count)
 				{
@@ -173,13 +186,21 @@ namespace MirageXR
 					_userListItems.Add(userListItem);
 				}
 				userListItem.gameObject.SetActive(true);
-				userListItem.Initialize(users[i], networkedUserData);
+				userListItem.Initialize(users[i].Player, users[i].Data);
 			}
 
 			// disable unneeded list items
 			for (int i = users.Count; i < _userListItems.Count; i++)
 			{
-				_userListItems[i].gameObject.SetActive(false);
+				if (_userListItems[i] != null)
+				{
+					_userListItems[i].gameObject.SetActive(false);
+				}
+			}
+
+			if (_userListContainer is RectTransform containerRect)
+			{
+				LayoutRebuilder.ForceRebuildLayoutImmediate(containerRect);
 			}
 		}
 #endif

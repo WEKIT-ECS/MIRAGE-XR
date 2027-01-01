@@ -13,7 +13,8 @@ public class Toast : MonoBehaviour
     private const float FADE_TIME = 0.2f;
     private const int MAX_MESSAGE_QUEUE = 3;
 
-    public static Toast Instance { get; private set; }
+    private static Toast _instance;
+    public static Toast Instance => _instance != null ? _instance : null;
 
     [SerializeField] private TMP_Text _message;
     [SerializeField] private CanvasGroup _canvasGroup;
@@ -27,13 +28,21 @@ public class Toast : MonoBehaviour
 
     private void Awake()
     {
-        if (Instance != null)
+        if (_instance != null && _instance != this)
         {
-            Debug.LogError($"{Instance.GetType().FullName} must only be a single copy!");
+            Debug.LogError($"{_instance.GetType().FullName} must only be a single copy!");
             return;
         }
 
-        Instance = this;
+        _instance = this;
+    }
+
+    private void OnDestroy()
+    {
+        if (_instance == this)
+        {
+            _instance = null;
+        }
     }
 
     private void Start()
@@ -52,12 +61,15 @@ public class Toast : MonoBehaviour
 
     public void Show(string message, bool showIcon = false)
     {
-        if (_activeMessage == message)
+        if (this == null || _activeMessage == message)
         {
             return;
         }
-        
-        _icon.SetActive(showIcon);
+
+        if (_icon != null)
+        {
+            _icon.SetActive(showIcon);
+        }
         _queue.Enqueue(message);
     }
 

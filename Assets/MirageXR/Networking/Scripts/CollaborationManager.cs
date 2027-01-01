@@ -41,6 +41,7 @@ namespace MirageXR
 		private readonly List<AudioSource> _voiceSources = new();
 		private bool _muteVoiceChat;
 		private bool _isSwitchingSession;
+		private bool _isHandlingRemoteSessionSwitch;
 
 		public const string DefaultLobbySessionName = "Default Session";
 
@@ -126,6 +127,7 @@ namespace MirageXR
 				RootObject.Instance.LEE.MicrophoneManager.UnregisterExternalSource(_photonMicSource);
 			}
 			_networkedUserManager.Dispose();
+			DisconnectAndDisableVoiceClient();
 			if (_networkRunner != null)
 			{
 				_networkRunner.RemoveCallbacks(this);
@@ -136,6 +138,26 @@ namespace MirageXR
 				_networkRunner = null;
 			}
 #endif
+		}
+
+		private void DisconnectAndDisableVoiceClient()
+		{
+			if (_fusionVoiceClient == null)
+			{
+				return;
+			}
+
+			var voiceClient = _fusionVoiceClient;
+			_fusionVoiceClient = null;
+			try
+			{
+				voiceClient.enabled = false;
+				voiceClient.Disconnect();
+			}
+			catch (Exception ex)
+			{
+				Debug.LogWarning($"[CollaborationManager] Voice disconnect warning: {ex.Message}");
+			}
 		}
 
 		public void Disconnect()
@@ -169,9 +191,12 @@ namespace MirageXR
 				}
 			}
 
+			DisconnectAndDisableVoiceClient();
+
 			if (_networkRunner != null)
 			{
 				var runner = _networkRunner;
+				var localPlayer = runner.LocalPlayer;
 				_networkRunner = null;
 
 				if (runner.IsConnectedToServer)
@@ -188,7 +213,8 @@ namespace MirageXR
 					}
 				}
 
-				_onPlayerLeft.Invoke(runner, LocalPlayer);
+				_onPlayerLeft.Invoke(runner, localPlayer);
+				_networkedUserManager?.ClearAllUsers();
 				runner.RemoveCallbacks(this);
 				try
 				{
@@ -202,6 +228,10 @@ namespace MirageXR
 				{
 					Destroy(runner.gameObject);
 				}
+			}
+			else
+			{
+				_networkedUserManager?.ClearAllUsers();
 			}
 
 			_voiceSources.Clear();
@@ -231,7 +261,7 @@ namespace MirageXR
 				{
 					if (lee?.ActivitySynchronizationManager != null && lee.ActivitySynchronizationManager.IsConnected)
 					{
-						await lee.ActivitySynchronizationManager.SwitchSessionActivityAsync(prevSessionId, targetIdString, targetInviteCode ?? targetRoomName);
+						await lee.ActivitySynchronizationManager.SwitchSessionActivityAsync(prevSessionId, targetIdString, targetInviteCode ?? targetRoomName, lee.ActivityEventManager?.LocalPeerId);
 						await UniTask.Delay(150);
 					}
 					if (lee?.NetworkDataProvider != null && prevActivityId != Guid.Empty && !string.IsNullOrWhiteSpace(prevSessionId))
@@ -261,45 +291,68 @@ namespace MirageXR
 
 		private void OnRemoteSessionActivityChanged(SessionActivityChangedPayload payload)
 		{
-			if (payload == null || _isSwitchingSession || !IsConnectedToServer)
+			if (payload == null || _isSwitchingSession || _isHandlingRemoteSessionSwitch || !IsConnectedToServer)
 			{
 				return;
 			}
+			_isHandlingRemoteSessionSwitch = true;
 			HandleRemoteSessionActivityChangedAsync(payload).Forget();
 		}
 
 		private async UniTaskVoid HandleRemoteSessionActivityChangedAsync(SessionActivityChangedPayload payload)
 		{
-			var initiator = string.IsNullOrWhiteSpace(payload.InitiatedBy) ? "A collaborator" : payload.InitiatedBy;
-			var lee = RootObject.Instance?.LEE;
-			if (string.Equals(payload.TargetActivityId, "lobby", StringComparison.OrdinalIgnoreCase) ||
-				string.IsNullOrWhiteSpace(payload.TargetActivityId))
+			try
 			{
-				Toast.Instance?.Show($"{initiator} returned the session to the lobby.");
-				var lobbyCode = !string.IsNullOrWhiteSpace(payload.TargetSessionId)
-					? payload.TargetSessionId
-					: GetEffectiveLobbyInviteCode(lee?.AuthorizationManager);
-				lee?.ActivityManager?.CloseActivity();
-				MenuManager.Instance?.ShowScreen(ScreenName.MainScreen);
-				await SwitchSessionAsync(lobbyCode, lobbyCode, targetActivityId: null, notifyPeers: false);
-				return;
-			}
+				var initiator = string.IsNullOrWhiteSpace(payload.InitiatedBy) ? "A collaborator" : payload.InitiatedBy;
+				var lee = RootObject.Instance?.LEE;
+				var currentActivityId = lee?.ActivityManager?.ActivityId ?? Guid.Empty;
+				var currentSessionCode = (!string.IsNullOrWhiteSpace(InvitationCode) ? InvitationCode : SessionName)?.Trim().ToUpperInvariant() ?? string.Empty;
 
-			if (Guid.TryParse(payload.TargetActivityId, out var nextActivityId) && nextActivityId != Guid.Empty)
-			{
-				Toast.Instance?.Show($"{initiator} switched the session to another activity.");
-				try
+				if (string.Equals(payload.TargetActivityId, "lobby", StringComparison.OrdinalIgnoreCase) ||
+					string.IsNullOrWhiteSpace(payload.TargetActivityId))
 				{
-					await lee.ActivityManager.LoadActivityAsync(nextActivityId);
-					var nextCode = !string.IsNullOrWhiteSpace(payload.TargetSessionId)
+					var lobbyCode = (!string.IsNullOrWhiteSpace(payload.TargetSessionId)
 						? payload.TargetSessionId
-						: lee.ActivityManager.EnsureInvitationCode();
-					await SwitchSessionAsync(nextCode, nextCode, targetActivityId: nextActivityId, notifyPeers: false);
+						: GetEffectiveLobbyInviteCode(lee?.AuthorizationManager))?.Trim().ToUpperInvariant() ?? string.Empty;
+					if (currentActivityId == Guid.Empty && string.Equals(currentSessionCode, lobbyCode, StringComparison.OrdinalIgnoreCase))
+					{
+						return;
+					}
+
+					Toast.Instance?.Show($"{initiator} returned the session to the lobby.");
+					lee?.ActivityManager?.CloseActivity();
+					MenuManager.Instance?.ShowScreen(ScreenName.MainScreen);
+					await SwitchSessionAsync(lobbyCode, lobbyCode, targetActivityId: null, notifyPeers: false);
+					return;
 				}
-				catch (Exception ex)
+
+				if (Guid.TryParse(payload.TargetActivityId, out var nextActivityId) && nextActivityId != Guid.Empty)
 				{
-					Debug.LogWarning($"[CollaborationManager] Failed following session switch to {nextActivityId}: {ex.Message}");
+					var targetSessionCode = payload.TargetSessionId?.Trim().ToUpperInvariant();
+					if (currentActivityId == nextActivityId &&
+						(string.IsNullOrWhiteSpace(targetSessionCode) || string.Equals(currentSessionCode, targetSessionCode, StringComparison.OrdinalIgnoreCase)))
+					{
+						return;
+					}
+
+					Toast.Instance?.Show($"{initiator} switched the session to another activity.");
+					try
+					{
+						await lee.ActivityManager.LoadActivityAsync(nextActivityId);
+						var nextCode = !string.IsNullOrWhiteSpace(payload.TargetSessionId)
+							? payload.TargetSessionId
+							: lee.ActivityManager.EnsureInvitationCode();
+						await SwitchSessionAsync(nextCode, nextCode, targetActivityId: nextActivityId, notifyPeers: false);
+					}
+					catch (Exception ex)
+					{
+						Debug.LogWarning($"[CollaborationManager] Failed following session switch to {nextActivityId}: {ex.Message}");
+					}
 				}
+			}
+			finally
+			{
+				_isHandlingRemoteSessionSwitch = false;
 			}
 		}
 
@@ -365,7 +418,7 @@ namespace MirageXR
 			Debug.Log($"Photon Voice is now using the following microphone: {_recorder.MicrophoneDevice.Name}");
 
 			var result = await ConnectionManager.ConnectAsync(_networkRunner);
-			if (result)
+			if (result && _networkRunner != null && _networkRunner.IsRunning && _fusionVoiceClient != null)
 			{
 				if (RootObject.Instance.LEE.MicrophoneManager.IsRecording)
 				{

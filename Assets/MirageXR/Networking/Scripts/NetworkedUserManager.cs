@@ -28,21 +28,69 @@ namespace MirageXR
 
 		public void RegisterNetworkedUserDataAsync(PlayerRef owner, NetworkedUserData networkedUserData)
 		{
-			if (networkedUserData != null && !_networkedUserData.ContainsKey(owner))
+			if (networkedUserData == null)
 			{
-				if (owner == _collaborationManager.LocalPlayer)
+				return;
+			}
+
+			if (_networkedUserData.TryGetValue(owner, out var existing))
+			{
+				if (ReferenceEquals(existing, networkedUserData))
 				{
-					Debug.Log($"{owner} is the local user, so it gets the prepared local user data");
-					LocalUserData.UpdateAllData();
-					networkedUserData.LocalUserDataSource = LocalUserData;
+					return;
 				}
 
-				Debug.Log($"Adding user {owner} ({networkedUserData.UserName}) to the user data list");
+				if (existing != null)
+				{
+					existing.NetworkedUserNameChanged -= OnUserNameChanged;
+				}
+				_networkedUserData.Remove(owner);
+			}
 
-				_networkedUserData.Add(owner, networkedUserData);
-				networkedUserData.NetworkedUserNameChanged += OnUserNameChanged;
+			if (owner == _collaborationManager.LocalPlayer)
+			{
+				Debug.Log($"{owner} is the local user, so it gets the prepared local user data");
+				LocalUserData.UpdateAllData();
+				networkedUserData.LocalUserDataSource = LocalUserData;
+			}
+
+			Debug.Log($"Adding user {owner} ({networkedUserData.UserName}) to the user data list");
+
+			_networkedUserData[owner] = networkedUserData;
+			networkedUserData.NetworkedUserNameChanged += OnUserNameChanged;
+			UserListChanged?.Invoke();
+		}
+
+		public void UnregisterNetworkedUserData(PlayerRef owner, NetworkedUserData networkedUserData)
+		{
+			if (_networkedUserData.TryGetValue(owner, out var existing) &&
+			    (existing == null || ReferenceEquals(existing, networkedUserData)))
+			{
+				if (existing != null)
+				{
+					existing.NetworkedUserNameChanged -= OnUserNameChanged;
+				}
+				_networkedUserData.Remove(owner);
 				UserListChanged?.Invoke();
 			}
+		}
+
+		public void ClearAllUsers()
+		{
+			if (_networkedUserData.Count == 0)
+			{
+				return;
+			}
+
+			foreach (var kvp in _networkedUserData)
+			{
+				if (kvp.Value != null)
+				{
+					kvp.Value.NetworkedUserNameChanged -= OnUserNameChanged;
+				}
+			}
+			_networkedUserData.Clear();
+			UserListChanged?.Invoke();
 		}
 
 		private void OnUserNameChanged(string userName)
@@ -52,16 +100,21 @@ namespace MirageXR
 
 		private void OnPlayerLeft(NetworkRunner networkRunner, PlayerRef leftPlayer)
 		{
-			if (_networkedUserData.ContainsKey(leftPlayer))
+			if (_networkedUserData.TryGetValue(leftPlayer, out var existing))
 			{
-				_networkedUserData[leftPlayer].NetworkedUserNameChanged -= OnUserNameChanged;
+				if (existing != null)
+				{
+					existing.NetworkedUserNameChanged -= OnUserNameChanged;
+				}
 				_networkedUserData.Remove(leftPlayer);
 				UserListChanged?.Invoke();
 			}
 
-			if (leftPlayer == RootObject.Instance.CollaborationManager.LocalPlayer)
+			if (leftPlayer == default ||
+			    (networkRunner != null && leftPlayer == networkRunner.LocalPlayer) ||
+			    leftPlayer == _collaborationManager.LocalPlayer)
 			{
-				_networkedUserData.Clear();
+				ClearAllUsers();
 			}
 		}
 
