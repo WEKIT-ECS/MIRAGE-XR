@@ -13,11 +13,10 @@
     <assembly fullname="ZstdSharp" preserve="all"/>
     <assembly fullname="Gsplat.ZstdSharp" preserve="all"/>
     <assembly fullname="Unity.PolySpatial.Core">
-        <type fullname="Unity.PolySpatial.InputDevices.PolySpatialInputDeviceInitialization" preserve="all"/>
-        <type fullname="Unity.PolySpatial.InputDevices.SpatialPointerDevice" preserve="all"/>
-        <type fullname="Unity.PolySpatial.InputDevices.TouchscreenPolySpatial" preserve="all"/>
-        <type fullname="Unity.PolySpatial.InputDevices.MousePolySpatial" preserve="all"/>
-        <type fullname="Unity.PolySpatial.InputDevices.KeyboardPolySpatial" preserve="all"/>
+        <namespace fullname="Unity.PolySpatial.InputDevices" preserve="all"/>
+        <type fullname="Unity.PolySpatial.Internals.PolySpatialCore" preserve="all"/>
+        <type fullname="Unity.PolySpatial.Internals.PolySpatialUnitySimulation" preserve="all"/>
+        <type fullname="Unity.PolySpatial.Internals.UnitySimulationHostCommandHandler" preserve="all"/>
         <type fullname="UnityEngine.InputSystem.LowLevel.SpatialPointerControl" preserve="all"/>
         <type fullname="UnityEngine.InputSystem.LowLevel.SpatialPointerState" preserve="all"/>
     </assembly>
