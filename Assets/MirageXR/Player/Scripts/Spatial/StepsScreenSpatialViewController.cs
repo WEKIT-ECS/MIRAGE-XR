@@ -39,6 +39,7 @@ namespace MirageXR
             base.OnBind();
             View.SetActionOnButtonBackClick(OnButtonBackClicked);
             View.SetActionOnButtonCloseClick(OnButtonCloseClicked);
+            View.SetActionOnButtonCompletionRuleClick(OnButtonCompletionRuleClicked);
             View.SetActionOnButtonAddAugmentationClick(OnButtonAddAugmentationClicked);
             View.SetActionOnToggleEditorValueChanged(OnToggleEditorValueChanged);
             View.SetActionOnButtonMediaAddNewFileClick(OnButtonMediaAddNewFileClick);
@@ -240,6 +241,7 @@ namespace MirageXR
             }
 
             View.SetPanelAddNewStepActive(value);
+            View.SetButtonCompletionRuleActive(value && _step != null);
             View.RemoveActionOnToggleEditorValueChanged(OnToggleEditorValueChanged);
             View.SetIsToggleEditorOn(!value);
             View.SetActionOnToggleEditorValueChanged(OnToggleEditorValueChanged);
@@ -279,7 +281,17 @@ namespace MirageXR
         private void StepManagerOnStepChanged(ActivityStep step)
         {
             _step = step;
+            bool isEditor = RootObject.Instance?.LEE?.ActivityManager?.IsEditorMode ?? false;
+            View.SetButtonCompletionRuleActive(isEditor && _step != null);
             UpdateInfoViewAsync().Forget();
+        }
+
+        private void OnButtonCompletionRuleClicked()
+        {
+            if (_step != null)
+            {
+                MenuManager.Instance?.ShowStepCompletionRuleView(_step);
+            }
         }
 
         private async UniTask UpdateInfoViewAsync()
@@ -1013,6 +1025,8 @@ namespace MirageXR
             _step = null;
             _contents = null;
             _detectImagesDirty = false;
+
+            View?.SetButtonCompletionRuleActive(false);
 
             if (View != null)
             {

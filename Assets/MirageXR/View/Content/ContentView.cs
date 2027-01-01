@@ -1,6 +1,8 @@
 using System;
+using System.Threading;
 using Cysharp.Threading.Tasks;
 using LearningExperienceEngine.DataModel;
+using LearningExperienceEngine.NewDataModel;
 using UnityEngine;
 using UnityEngine.Events;
 using UnityEngine.XR.Interaction.Toolkit.Interactables;
@@ -8,12 +10,17 @@ using UnityEngine.XR.Interaction.Toolkit.Transformers;
 
 namespace MirageXR.View
 {
-    public class ContentView : MonoBehaviour
+    public class ContentView : MonoBehaviour, IInteractionCapable
     {
         public Guid Id => Content?.Id ?? Guid.Empty;
+        public Guid ContentId => Id;
         public UnityEvent<Transform> OnManipulationStartedEvent => _onManipulationStarted;
         public UnityEvent<Transform> OnManipulationEvent => _onManipulationEvent;
         public UnityEvent<Transform> OnManipulationEndedEvent => _onManipulationEnded;
+
+        public bool PlayModeGrabEnabled { get; set; }
+        public bool PlayModeTapEnabled { get; set; }
+        public bool PlayModeLocked { get; set; }
         
         public bool Interactable
         {
@@ -31,10 +38,100 @@ namespace MirageXR.View
         private readonly UnityEvent<Transform> _onManipulationStarted = new();
         private readonly UnityEvent<Transform> _onManipulationEvent = new();
         private readonly UnityEvent<Transform> _onManipulationEnded = new();
+        private bool _isHighlighted;
+
+        public virtual InteractionCapabilities GetInteractionCapabilities()
+        {
+            return new InteractionCapabilities
+            {
+                SupportedTriggers = new[] { TriggerType.Tap, TriggerType.Event, TriggerType.Proximity },
+                SupportedReactions = new[] { ReactionType.SetVisibility, ReactionType.Highlight, ReactionType.EmitEvent, ReactionType.JumpToStep, ReactionType.JumpToActivity, ReactionType.InjectAiPrompt },
+                SupportsVisibleOnStepStart = true,
+                SupportsPlayOnStepStart = false,
+                SupportsPlacementTarget = false
+            };
+        }
+
+        public virtual UniTask ExecuteReactionAsync(LearningExperienceEngine.DataModel.Trigger rule, InteractionEventEnvelope evt, CancellationToken ct = default)
+        {
+            if (rule == null)
+            {
+                return UniTask.CompletedTask;
+            }
+
+            switch (rule.ReactionType)
+            {
+                case ReactionType.SetVisibility:
+                    bool visible = !string.Equals(rule.OutputEventParameterValue, "false", StringComparison.OrdinalIgnoreCase);
+                    SetRuntimeVisibility(visible);
+                    break;
+
+                case ReactionType.Highlight:
+                    bool on = !string.Equals(rule.OutputEventParameterValue, "false", StringComparison.OrdinalIgnoreCase);
+                    SetHighlight(on);
+                    break;
+            }
+
+            return UniTask.CompletedTask;
+        }
+
+        public virtual void SetRuntimeVisibility(bool visible)
+        {
+            if (gameObject != null && gameObject.activeSelf != visible)
+            {
+                gameObject.SetActive(visible);
+            }
+        }
+
+        public virtual void SetHighlight(bool highlighted)
+        {
+            if (_isHighlighted == highlighted)
+            {
+                return;
+            }
+            _isHighlighted = highlighted;
+            var renderers = GetComponentsInChildren<Renderer>(true);
+            foreach (var r in renderers)
+            {
+                if (r == null || r.material == null) continue;
+                if (highlighted)
+                {
+                    if (r.material.HasProperty("_EmissionColor"))
+                    {
+                        r.material.EnableKeyword("_EMISSION");
+                        r.material.SetColor("_EmissionColor", new Color(0.25f, 0.55f, 1f, 1f) * 0.6f);
+                    }
+                }
+                else
+                {
+                    if (r.material.HasProperty("_EmissionColor"))
+                    {
+                        r.material.SetColor("_EmissionColor", Color.black);
+                    }
+                }
+            }
+        }
+
+        public virtual void ApplyInitialVisibilityForMode(bool isEditorMode)
+        {
+            if (isEditorMode)
+            {
+                SetRuntimeVisibility(true);
+            }
+            else if (Content != null && !Content.VisibleOnStepStart)
+            {
+                SetRuntimeVisibility(false);
+            }
+        }
 
         public virtual async UniTask InitializeAsync(Content content)
         {
-            await UniTask.WaitUntil(() => RootObject.Instance.ViewManager.ActivityView.ActivityId != Guid.Empty);
+            var ct = this.GetCancellationTokenOnDestroy();
+            await UniTask.WaitUntil(() => this == null || (RootObject.Instance?.ViewManager?.ActivityView != null && RootObject.Instance.ViewManager.ActivityView.ActivityId != Guid.Empty));
+            if (this == null || ct.IsCancellationRequested)
+            {
+                return;
+            }
 
             name = $"Content_{content.Type}_{content.Id}";
             transform.SetLocalPositionAndRotation(content.Location.Position, Quaternion.Euler(content.Location.Rotation));
@@ -42,9 +139,16 @@ namespace MirageXR.View
             Content = content;
 
             await InitializeContentAsync(content);
+            if (this == null || ct.IsCancellationRequested)
+            {
+                return;
+            }
 
             InitializeBoxCollider();
             InitializeManipulator();
+
+            var isEditor = RootObject.Instance?.LEE?.ActivityManager?.IsEditorMode ?? false;
+            ApplyInitialVisibilityForMode(isEditor);
 
             RootObject.Instance.LEE.ActivityManager.OnEditorModeChanged += OnEditorModeChanged;
         }
@@ -52,6 +156,7 @@ namespace MirageXR.View
         private void OnEditorModeChanged(bool value)
         {
             Interactable = value;
+            ApplyInitialVisibilityForMode(value);
         }
 
         public Content GetContent() => Content;
@@ -89,21 +194,31 @@ namespace MirageXR.View
             SetInteractable(IsInteractable);
         }
 
+        public virtual void SetPlayModeInteraction(bool grabEnabled, bool tapEnabled, bool playModeLocked)
+        {
+            PlayModeGrabEnabled = grabEnabled;
+            PlayModeTapEnabled = tapEnabled;
+            PlayModeLocked = playModeLocked;
+            SetInteractable(IsInteractable);
+        }
+
         protected virtual void SetInteractable(bool value)
         {
             IsInteractable = value;
-            bool shouldBeManipulatable = value && !IsLocked;
+            bool shouldBeEditManipulatable = value && !IsLocked;
+            bool shouldBePlayGrabbable = !value && PlayModeGrabEnabled && !PlayModeLocked;
 
             var generalGrabTransformer = gameObject.GetComponent<XRGeneralGrabTransformer>();
             if (generalGrabTransformer != null)
             {
-                generalGrabTransformer.enabled = shouldBeManipulatable;
+                generalGrabTransformer.enabled = shouldBeEditManipulatable || shouldBePlayGrabbable;
+                generalGrabTransformer.allowTwoHandedScaling = shouldBeEditManipulatable;
             }
 
             var xrGrabInteractable = gameObject.GetComponent<XRGrabInteractable>();
             if (xrGrabInteractable)
             {
-                xrGrabInteractable.enabled = shouldBeManipulatable;
+                xrGrabInteractable.enabled = shouldBeEditManipulatable || shouldBePlayGrabbable;
             }
         }
 
@@ -120,6 +235,11 @@ namespace MirageXR.View
 
         protected virtual void InitializeBoxCollider()
         {
+            if (this == null)
+            {
+                return;
+            }
+
             BoxCollider = gameObject.GetComponent<BoxCollider>();
             if (BoxCollider == null)
             {
@@ -130,6 +250,11 @@ namespace MirageXR.View
 
         protected virtual void InitializeManipulator()
         {
+            if (this == null)
+            {
+                return;
+            }
+
             var rigidBody = gameObject.AddComponent<Rigidbody>();
             rigidBody.isKinematic = true;
             rigidBody.useGravity = false;
@@ -186,15 +311,19 @@ namespace MirageXR.View
         {
             _isSelected = false;
 
-            var gridManager = RootObject.Instance?.GridManager;
-            if (gridManager != null && (gridManager.snapEnabled || gridManager.snapToSurface))
+            var isEditorMode = RootObject.Instance?.LEE?.ActivityManager?.IsEditorMode ?? true;
+            if (isEditorMode)
             {
-                gridManager.onManipulationEnded?.Invoke(gameObject);
-            }
+                var gridManager = RootObject.Instance?.GridManager;
+                if (gridManager != null && (gridManager.snapEnabled || gridManager.snapToSurface))
+                {
+                    gridManager.onManipulationEnded?.Invoke(gameObject);
+                }
 
-            Content.Location.Position = transform.localPosition;
-            Content.Location.Rotation = transform.localEulerAngles;
-            Content.Location.Scale = transform.localScale;
+                Content.Location.Position = transform.localPosition;
+                Content.Location.Rotation = transform.localEulerAngles;
+                Content.Location.Scale = transform.localScale;
+            }
             _onManipulationEnded.Invoke(transform);
         }
 

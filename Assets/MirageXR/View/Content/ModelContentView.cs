@@ -18,7 +18,100 @@ namespace MirageXR.View
         public Guid Id => Content?.Id ?? Guid.Empty;
         private static ISketchfabManager sketchfabManager => RootObject.Instance.LEE.SketchfabManager;
         private GltfModelController _model;
+        private PlacementTargetController _placementTargetController;
+        private GameObject _primitiveFallback;
         private CancellationToken _cancellationToken;
+
+        public override InteractionCapabilities GetInteractionCapabilities()
+        {
+            var animNames = Array.Empty<string>();
+            if (_model?.AnimationClips is { Length: > 0 } clips)
+            {
+                animNames = new string[clips.Length];
+                for (int i = 0; i < clips.Length; i++)
+                {
+                    animNames[i] = clips[i] != null ? clips[i].name : string.Empty;
+                }
+            }
+
+            return new InteractionCapabilities
+            {
+                SupportedTriggers = new[]
+                {
+                    TriggerType.Tap,
+                    TriggerType.Grab,
+                    TriggerType.Release,
+                    TriggerType.PlacedCorrect,
+                    TriggerType.PlacedIncorrect,
+                    TriggerType.Proximity,
+                    TriggerType.CameraCollision,
+                    TriggerType.CollisionWithOtherObject,
+                    TriggerType.Event
+                },
+                SupportedReactions = new[]
+                {
+                    ReactionType.SetVisibility,
+                    ReactionType.PlayAnimation,
+                    ReactionType.Highlight,
+                    ReactionType.EmitEvent,
+                    ReactionType.JumpToStep,
+                    ReactionType.JumpToActivity,
+                    ReactionType.InjectAiPrompt
+                },
+                SupportsPlacementTarget = true,
+                SupportsVisibleOnStepStart = true,
+                SupportsPlayOnStepStart = true,
+                AvailableAnimationNames = animNames
+            };
+        }
+
+        public override async UniTask ExecuteReactionAsync(LearningExperienceEngine.DataModel.Trigger rule, InteractionEventEnvelope evt, CancellationToken ct = default)
+        {
+            if (rule == null) return;
+            if (rule.ReactionType == ReactionType.PlayAnimation)
+            {
+                PlayAnimationByName(rule.OutputEventParameterValue);
+                return;
+            }
+            await base.ExecuteReactionAsync(rule, evt, ct);
+        }
+
+        public bool PlayAnimationByName(string clipName)
+        {
+            if (_model?.AnimationClips == null || _model.AnimationClips.Length == 0)
+            {
+                return false;
+            }
+            AnimationClip target = null;
+            if (!string.IsNullOrWhiteSpace(clipName))
+            {
+                foreach (var c in _model.AnimationClips)
+                {
+                    if (c != null && string.Equals(c.name, clipName.Trim(), StringComparison.OrdinalIgnoreCase))
+                    {
+                        target = c;
+                        break;
+                    }
+                }
+            }
+            target ??= _model.AnimationClips[0];
+            if (target == null) return false;
+            _model.PlayAnimationClip(target, WrapMode.Once);
+            return true;
+        }
+
+        public override void ApplyInitialVisibilityForMode(bool isEditorMode)
+        {
+            base.ApplyInitialVisibilityForMode(isEditorMode);
+            if (Content is Content<ModelContentData> modelContent && modelContent.ContentData?.PrimitiveShape != PrimitiveShape.None)
+            {
+                bool hideMesh = !isEditorMode && modelContent.ContentData.InvisibleInPlayMode;
+                if (_primitiveFallback != null && _primitiveFallback.TryGetComponent<Renderer>(out var r))
+                {
+                    r.enabled = !hideMesh;
+                }
+            }
+        }
             
         protected override async UniTask InitializeContentAsync(Content content)
         {
@@ -37,12 +130,78 @@ namespace MirageXR.View
 
         private async UniTask<bool> InitializeContentAsync(Content<ModelContentData> content)
         {
-            if (content.ContentData.IsLibraryModel)
+            bool ok;
+            if (content.ContentData.PrimitiveShape != PrimitiveShape.None && string.IsNullOrWhiteSpace(content.ContentData.ModelUid) && content.ContentData.LibraryModel == null)
             {
-                return await InitializeLibraryModelAsync(content);
+                ok = InitializePrimitiveZone(content);
+            }
+            else if (content.ContentData.IsLibraryModel)
+            {
+                ok = await InitializeLibraryModelAsync(content);
+            }
+            else
+            {
+                ok = await InitializeModelAsync(content);
             }
 
-            return await InitializeModelAsync(content);
+            if (ok)
+            {
+                EnsurePlacementTarget(content);
+            }
+            return ok;
+        }
+
+        private bool InitializePrimitiveZone(Content<ModelContentData> content)
+        {
+            if (_primitiveFallback != null)
+            {
+                Destroy(_primitiveFallback);
+            }
+            var unityPrimitive = content.ContentData.PrimitiveShape switch
+            {
+                PrimitiveShape.Sphere => PrimitiveType.Sphere,
+                PrimitiveShape.Quad => PrimitiveType.Quad,
+                _ => PrimitiveType.Cube
+            };
+            _primitiveFallback = GameObject.CreatePrimitive(unityPrimitive);
+            _primitiveFallback.name = $"PrimitiveZone_{content.ContentData.PrimitiveShape}";
+            _primitiveFallback.transform.SetParent(transform, false);
+            var primCol = _primitiveFallback.GetComponent<Collider>();
+            if (primCol != null) Destroy(primCol);
+            var mr = _primitiveFallback.GetComponent<MeshRenderer>();
+            if (mr != null)
+            {
+                var shader = Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Standard");
+                if (shader != null)
+                {
+                    var mat = new Material(shader);
+                    var col = new Color(0.3f, 0.7f, 1f, 0.25f);
+                    if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", col);
+                    if (mat.HasProperty("_Color")) mat.SetColor("_Color", col);
+                    if (mat.HasProperty("_Surface")) mat.SetFloat("_Surface", 1f);
+                    if (mat.HasProperty("_ZWrite")) mat.SetInt("_ZWrite", 0);
+                    mat.renderQueue = 3000;
+                    mr.sharedMaterial = mat;
+                }
+            }
+            return true;
+        }
+
+        private void EnsurePlacementTarget(Content<ModelContentData> content)
+        {
+            if (content?.ContentData?.PlacementTarget?.Enabled == true)
+            {
+                if (_placementTargetController == null)
+                {
+                    _placementTargetController = gameObject.GetComponent<PlacementTargetController>() ?? gameObject.AddComponent<PlacementTargetController>();
+                }
+                _placementTargetController.Initialize(this, content, _model != null ? _model.transform : (_primitiveFallback != null ? _primitiveFallback.transform : null));
+            }
+            else if (_placementTargetController != null)
+            {
+                _placementTargetController.Initialize(this, content, null);
+            }
+            GetComponent<ContentInteractionController>()?.RefreshBindings();
         }
 
         protected override void InitializeBoxCollider()
@@ -90,6 +249,7 @@ namespace MirageXR.View
             }
 
             await base.OnContentUpdatedAsync(content);
+            EnsurePlacementTarget(newModelContent);
         }
 
         private Bounds GetModelRendererBounds()
@@ -203,7 +363,7 @@ namespace MirageXR.View
         {
             await base.PlayAsync();
 
-            if (_model == null)
+            if (_model == null || (Content != null && !Content.PlayOnStepStart))
             {
                 return;
             }
@@ -228,6 +388,10 @@ namespace MirageXR.View
             if (!sketchfabManager.IsModelCached(content.ContentData.ModelUid))
             {
                 var result = await sketchfabManager.TryCacheModelFromServerUntilSuccessAsync(activityId, content.ContentData.ModelUid, _cancellationToken);
+                if (this == null || _cancellationToken.IsCancellationRequested)
+                {
+                    return false;
+                }
                 if (!result)
                 {
                     AppLog.LogError($"model {content.ContentData.ModelUid} doesn't cached");
@@ -236,8 +400,13 @@ namespace MirageXR.View
             }
             _model = await sketchfabManager.LoadCachedModelAsync(content.ContentData.ModelUid, transform, _cancellationToken);
 
-            if (_cancellationToken.IsCancellationRequested)
+            if (this == null || _cancellationToken.IsCancellationRequested)
             {
+                if (_model != null)
+                {
+                    Destroy(_model.gameObject);
+                    _model = null;
+                }
                 return false;
             }
 
@@ -317,6 +486,10 @@ namespace MirageXR.View
 
             var prefabName = $"Library/{content.ContentData.LibraryModel.Catalog}/{content.ContentData.LibraryModel.ModelName}";
             var prefab = await Addressables.LoadAssetAsync<GameObject>(prefabName).Task;
+            if (this == null || _cancellationToken.IsCancellationRequested || prefab == null)
+            {
+                return false;
+            }
             var item = Instantiate(prefab, transform);
             _model = item.AddComponent<GltfModelController>();
             

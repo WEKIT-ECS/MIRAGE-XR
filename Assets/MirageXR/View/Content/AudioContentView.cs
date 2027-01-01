@@ -34,9 +34,42 @@ namespace MirageXR.View
             }
         }
 
+        public override InteractionCapabilities GetInteractionCapabilities()
+        {
+            return new InteractionCapabilities
+            {
+                SupportedTriggers = new[] { TriggerType.Event, TriggerType.Proximity, TriggerType.SpeechKeyword },
+                SupportedReactions = new[] { ReactionType.PlayMedia, ReactionType.StopMedia, ReactionType.SetVisibility, ReactionType.EmitEvent },
+                SupportsVisibleOnStepStart = true,
+                SupportsPlayOnStepStart = true,
+                SupportsPlacementTarget = false
+            };
+        }
+
+        public override async UniTask ExecuteReactionAsync(LearningExperienceEngine.DataModel.Trigger rule, InteractionEventEnvelope evt, System.Threading.CancellationToken ct = default)
+        {
+            if (rule == null) return;
+            switch (rule.ReactionType)
+            {
+                case ReactionType.PlayMedia:
+                    PlayAudioClip();
+                    return;
+                case ReactionType.StopMedia:
+                    if (audioSource != null) audioSource.Stop();
+                    HideOwnedCaption();
+                    return;
+            }
+            await base.ExecuteReactionAsync(rule, evt, ct);
+        }
+
         public override async UniTask PlayAsync()
         {
             await base.PlayAsync();
+
+            if (Content != null && !Content.PlayOnStepStart)
+            {
+                return;
+            }
 
             PlayAudioClip();
         }

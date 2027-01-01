@@ -230,6 +230,7 @@ namespace MirageXR.View
             var prefab = RootObject.Instance.AssetBundleManager.GetContentViewPrefab(content.Type);
             var contentView = Instantiate(prefab, _stepView.transform, false);
             contentView.gameObject.AddComponent<ContentManipulationSynchronizer>();
+            contentView.gameObject.AddComponent<ContentInteractionController>();
             contentView.InitializeAsync(content).Forget();
             return contentView;
         }

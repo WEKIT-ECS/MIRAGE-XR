@@ -610,7 +610,8 @@ namespace MirageXR.View
                 return;
             }
 
-            if (_autoPlay && !_hasPlayedOnce)
+            bool shouldPlay = _autoPlay && (Content == null || Content.PlayOnStepStart);
+            if (shouldPlay && !_hasPlayedOnce)
             {
                 _hasPlayedOnce = true;
                 videoPlayer.Play();
@@ -1262,6 +1263,43 @@ namespace MirageXR.View
         {
             HideOwnedCaption();
             CloseFullscreen();
+        }
+
+        public override InteractionCapabilities GetInteractionCapabilities()
+        {
+            return new InteractionCapabilities
+            {
+                SupportedTriggers = new[] { TriggerType.Tap, TriggerType.Event, TriggerType.Proximity, TriggerType.SpeechKeyword },
+                SupportedReactions = new[] { ReactionType.PlayMedia, ReactionType.StopMedia, ReactionType.SetVisibility, ReactionType.EmitEvent, ReactionType.JumpToStep },
+                SupportsVisibleOnStepStart = true,
+                SupportsPlayOnStepStart = true,
+                SupportsPlacementTarget = false
+            };
+        }
+
+        public override async UniTask ExecuteReactionAsync(LearningExperienceEngine.DataModel.Trigger rule, InteractionEventEnvelope evt, System.Threading.CancellationToken ct = default)
+        {
+            if (rule == null) return;
+            switch (rule.ReactionType)
+            {
+                case ReactionType.PlayMedia:
+                    if (videoPlayer != null && _isPrepared)
+                    {
+                        _hasPlayedOnce = true;
+                        videoPlayer.Play();
+                        UpdateControlIcons();
+                    }
+                    return;
+                case ReactionType.StopMedia:
+                    if (videoPlayer != null)
+                    {
+                        videoPlayer.Pause();
+                        HideOwnedCaption();
+                        UpdateControlIcons();
+                    }
+                    return;
+            }
+            await base.ExecuteReactionAsync(rule, evt, ct);
         }
 
         private void OnDestroy()

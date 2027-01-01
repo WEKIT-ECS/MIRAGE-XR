@@ -10,6 +10,7 @@ namespace MirageXR
     {
         [SerializeField] protected Button _btnAccept;
         [SerializeField] private Button _btnClose;
+        [SerializeField] protected Button _btnInteractions;
 
         protected Content Content;
         protected bool IsContentUpdate;
@@ -19,6 +20,21 @@ namespace MirageXR
             base.Initialization(onClose, args);
             _btnAccept?.onClick.AddListener(OnAccept);
             _btnClose?.onClick.AddListener(Close);
+
+            if (_btnInteractions != null)
+            {
+                _btnInteractions.onClick.RemoveListener(OnInteractionsClicked);
+                _btnInteractions.onClick.AddListener(OnInteractionsClicked);
+                _btnInteractions.gameObject.SetActive(IsContentUpdate && Content != null);
+            }
+        }
+
+        private void OnInteractionsClicked()
+        {
+            if (Content != null)
+            {
+                MenuManager.Instance?.ShowInteractionSettingsView(Content);
+            }
         }
 
         protected abstract void OnAccept();
@@ -55,6 +71,14 @@ namespace MirageXR
 
                 var copy = content.ShallowCopy();
                 copy.ContentData = new T();
+                if (copy.ContentData is ModelContentData newModel && content.ContentData is ModelContentData oldModel)
+                {
+                    newModel.CopyModelInteractionMetadataFrom(oldModel);
+                }
+                else
+                {
+                    copy.ContentData.CopyInteractionMetadataFrom(content.ContentData);
+                }
                 return copy;
             }
 

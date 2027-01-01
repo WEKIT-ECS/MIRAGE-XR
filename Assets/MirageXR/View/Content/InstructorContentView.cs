@@ -127,5 +127,36 @@ namespace MirageXR.View
         protected override void InitializeBoxCollider() { }
 
         protected override void InitializeManipulator() { }
+
+        public override LearningExperienceEngine.NewDataModel.InteractionCapabilities GetInteractionCapabilities()
+        {
+            return new LearningExperienceEngine.NewDataModel.InteractionCapabilities
+            {
+                SupportedTriggers = new[] { TriggerType.SpeechKeyword, TriggerType.Event },
+                SupportedReactions = new[] { ReactionType.InjectAiPrompt, ReactionType.SetVisibility, ReactionType.EmitEvent },
+                SupportsVisibleOnStepStart = true,
+                SupportsPlayOnStepStart = false,
+                SupportsPlacementTarget = false
+            };
+        }
+
+        public override async UniTask ExecuteReactionAsync(LearningExperienceEngine.DataModel.Trigger rule, LearningExperienceEngine.NewDataModel.InteractionEventEnvelope evt, System.Threading.CancellationToken ct = default)
+        {
+            if (rule == null) return;
+            if (rule.ReactionType == ReactionType.InjectAiPrompt)
+            {
+                var prompt = !string.IsNullOrWhiteSpace(rule.PromptInjectionText) ? rule.PromptInjectionText : rule.OutputEventParameterValue;
+                if (!string.IsNullOrWhiteSpace(prompt) && _instructor != null)
+                {
+                    var inst = _instructor.GetComponentInChildren<Instructor>();
+                    if (inst != null)
+                    {
+                        await inst.InjectPromptAsync(prompt, ct);
+                    }
+                }
+                return;
+            }
+            await base.ExecuteReactionAsync(rule, evt, ct);
+        }
     }
 }

@@ -1,6 +1,7 @@
 using Cysharp.Threading.Tasks;
 using i5.Toolkit.Core.VerboseLogging;
 using LearningExperienceEngine.DataModel;
+using LearningExperienceEngine.NewDataModel;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
@@ -72,6 +73,18 @@ namespace MirageXR.View
                 noteText.color = data.FontColor;
                 noteText.fontSize = data.FontSize > 0 ? data.FontSize : 18;
             }
+        }
+
+        public override InteractionCapabilities GetInteractionCapabilities()
+        {
+            return new InteractionCapabilities
+            {
+                SupportedTriggers = new[] { TriggerType.Tap, TriggerType.Detect, TriggerType.Proximity, TriggerType.Event },
+                SupportedReactions = new[] { ReactionType.SetVisibility, ReactionType.Highlight, ReactionType.EmitEvent, ReactionType.JumpToStep, ReactionType.JumpToActivity, ReactionType.InjectAiPrompt },
+                SupportsVisibleOnStepStart = true,
+                SupportsPlayOnStepStart = false,
+                SupportsPlacementTarget = false
+            };
         }
 
         protected override void InitializeBoxCollider()

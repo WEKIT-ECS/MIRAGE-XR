@@ -29,6 +29,8 @@ namespace MirageXR
         [SerializeField] private ActivitySharePopupSpatialView _activitySharePopupSpatialViewPrefab;
         [SerializeField] private ActivitySettingsSpatialView _activitySettingsSpatialViewPrefab;
         [SerializeField] private GrantAccessSpatialView _grantAccessSpatialViewPrefab;
+        [SerializeField] private InteractionSettingsPanel _interactionSettingsSpatialPrefab;
+        [SerializeField] private StepCompletionRulePanel _stepCompletionRuleSpatialPrefab;
         [SerializeField] private RoomScanSettingsSpatialView _roomScanSettingsSpatialViewPrefab;
         [SerializeField] private RoomScanRepositionSpatialView _roomScanRepositionSpatialViewPrefab;
         [SerializeField] private RoomScanGallerySpatialView _roomScanGallerySpatialViewPrefab;
@@ -155,6 +157,38 @@ namespace MirageXR
             }
 
             PopupsViewer.Instance.Show(_grantAccessSpatialViewPrefab, onGrantSubmitted);
+        }
+
+        public void ShowInteractionSettingsView(Content content, LearningExperienceEngine.NewDataModel.InteractionCapabilities capabilities = null, Action onSaved = null)
+        {
+            if (_interactionSettingsSpatialPrefab == null)
+            {
+                Debug.LogError("[MenuManager] _interactionSettingsSpatialPrefab is not assigned.");
+                return;
+            }
+
+            if (content == null)
+            {
+                return;
+            }
+
+            PopupsViewer.Instance.Show(_interactionSettingsSpatialPrefab, content, capabilities, onSaved);
+        }
+
+        public void ShowStepCompletionRuleView(ActivityStep step, Action onSaved = null)
+        {
+            if (_stepCompletionRuleSpatialPrefab == null)
+            {
+                Debug.LogError("[MenuManager] _stepCompletionRuleSpatialPrefab is not assigned.");
+                return;
+            }
+
+            if (step == null)
+            {
+                return;
+            }
+
+            PopupsViewer.Instance.Show(_stepCompletionRuleSpatialPrefab, step, onSaved);
         }
 
         private QRCodeScannerSpatialView _activeQRCodeScannerView;

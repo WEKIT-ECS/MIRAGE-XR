@@ -87,12 +87,18 @@ namespace MirageXR.View
                 RootObject.Instance.LEE.ActivityManager.OnActivityLoaded += OnActivityLoaded;
                 RootObject.Instance.LEE.ActivityManager.OnActivityUpdated += OnActivityUpdated;
                 RootObject.Instance.LEE.ActivityManager.OnEditorModeChanged += OnEditorModeChanged;
+            }
+
+            // All collaborative participants (Master & Slave) sync step navigation (#2573).
+            // Subscribe BEFORE OnContentActivated so NetworkActivityView._step is populated before contents replay.
+            RootObject.Instance.LEE.StepManager.OnStepChanged += OnStepChanged;
+
+            if (CollaborationManager.IsSharedModeMasterClient)
+            {
                 RootObject.Instance.LEE.ContentManager.OnContentUpdated += OnContentUpdated;
                 RootObject.Instance.LEE.ContentManager.OnContentActivated += OnContentActivated;
             }
 
-            // All collaborative participants (Master & Slave) sync step navigation (#2573).
-            RootObject.Instance.LEE.StepManager.OnStepChanged += OnStepChanged;
             if (RootObject.Instance.LEE.ActivityEventManager != null)
             {
                 RootObject.Instance.LEE.ActivityEventManager.OnRemoteStepEntered += OnRemoteStepEntered;

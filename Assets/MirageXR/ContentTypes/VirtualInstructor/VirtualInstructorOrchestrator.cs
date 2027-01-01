@@ -103,6 +103,23 @@ namespace MirageXR
             return clip;
         }
 
+        public async UniTask InjectPromptAsync(string prompt, CancellationToken ct = default)
+        {
+            if (string.IsNullOrWhiteSpace(prompt))
+            {
+                return;
+            }
+
+            var instructor = DetermineVirtualInstructor();
+            if (instructor == null)
+            {
+                AddToNextMessage(prompt);
+                return;
+            }
+
+            await instructor.InjectPromptAsync(prompt, ct);
+        }
+
         public async Task<AudioClip> ConvertTextToSpeechWithInstructor(string message)
         {
             var instructor = DetermineVirtualInstructor();

@@ -112,6 +112,11 @@ namespace MirageXR.View
 
         public void Initialize(ActivityStep step)
         {
+            if (step == null || Object == null || Object.Runner == null)
+            {
+                return;
+            }
+
             if (Object.Runner.IsSharedModeMasterClient)
             {
                 StepId = step.Id;
@@ -149,6 +154,11 @@ namespace MirageXR.View
         
         public void UpdateView(ActivityStep step)
         {
+            if (step == null || Object == null || Object.Runner == null)
+            {
+                return;
+            }
+
             if (Object.Runner.IsSharedModeMasterClient)
             {
                 StepId = step.Id;
